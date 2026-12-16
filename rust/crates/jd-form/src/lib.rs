@@ -2,6 +2,7 @@ pub mod action;
 pub mod binary;
 pub mod boundary;
 mod case;
+pub mod collision;
 pub mod context;
 mod document;
 pub mod entities;

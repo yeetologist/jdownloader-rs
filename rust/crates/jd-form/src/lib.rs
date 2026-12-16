@@ -1,4 +1,5 @@
 pub mod extract;
+pub mod header;
 pub mod image;
 mod metadata;
 pub mod method;

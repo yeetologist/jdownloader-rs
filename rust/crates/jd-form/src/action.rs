@@ -46,7 +46,8 @@ impl Url {
         let spec = java_trim(spec);
         let colon = spec.find([':', '/'])?;
         let protocol = spec[..colon].to_ascii_lowercase();
-        if !spec[colon..].starts_with(':') || !matches!(protocol.as_str(), "http" | "https") {
+        if !spec[colon..].starts_with(':') || !matches!(protocol.as_str(), "http" | "https" | "ftp")
+        {
             return None;
         }
         let rest = &spec[colon + 1..];

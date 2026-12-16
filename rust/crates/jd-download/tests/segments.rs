@@ -6,7 +6,7 @@ use http::{
 };
 use jd_download::{
     integrity::Digest,
-    segments::{Error, Input, run},
+    segments::{Error, Input, cleanup, resume, run},
     validators::Validator,
 };
 use jd_form::cancel::CancelToken;
@@ -354,5 +354,223 @@ fn body_failure_stops_siblings_without_cancelling_caller() -> Result {
     assert!(!format!("{error} {error:?}").contains("synthetic-private-body"));
     assert!((1..=2).contains(&calls.load(SeqCst)));
     assert!(!token.is_cancelled());
+    empty(dir.path())
+}
+
+fn no_fetch(_: &HeaderMap) -> io::Result<Response> {
+    Err(io::ErrorKind::InvalidInput.into())
+}
+
+#[test]
+fn reopen_only_requests_failed_range_after_retry_exhaustion() -> Result {
+    let dir = tempfile::tempdir()?;
+    let token = CancelToken::default();
+    let data = vec![0; SIZE + 1];
+    let mut job = input(dir.path(), &token, &data)?;
+    job.connections = 1;
+    let attempts = AtomicUsize::new(0);
+    let mut progress = Vec::new();
+    let result = resume(
+        job,
+        |headers| {
+            assert_eq!(headers[IF_RANGE], TAG);
+            if headers[RANGE] == "bytes=0-1048575" {
+                return part("bytes 0-1048575/1048577", io::repeat(0).take(SIZE as u64));
+            }
+            assert_eq!(headers[RANGE], "bytes=1048576-1048576");
+            attempts.fetch_add(1, SeqCst);
+            part("bytes 1048576-1048576/1048577", BrokenBody)
+        },
+        |n| progress.push(n),
+    );
+    assert!(matches!(
+        result,
+        Err(Error::Read(io::ErrorKind::ConnectionReset))
+    ));
+    assert_eq!(attempts.load(SeqCst), 3);
+    assert_eq!(progress, [SIZE as u64]);
+    progress.clear();
+    let mut file = resume(
+        input(dir.path(), &token, &data)?,
+        |headers| {
+            assert_eq!(headers[RANGE], "bytes=1048576-1048576");
+            assert_eq!(headers[IF_RANGE], TAG);
+            part("bytes 1048576-1048576/1048577", &[0][..])
+        },
+        |n| progress.push(n),
+    )?;
+    let mut actual = Vec::new();
+    file.read_to_end(&mut actual)?;
+    assert_eq!(actual, data);
+    assert_eq!(progress.len(), 2);
+    assert_eq!(progress[1], data.len() as u64);
+    drop(file);
+    drop(resume(input(dir.path(), &token, &data)?, no_fetch, |_| {})?);
+    cleanup(dir.path())?;
+    cleanup(dir.path())?;
+    empty(dir.path())
+}
+
+#[test]
+fn cancelled_progress_is_durable_and_corrupt_chunk_is_repaired() -> Result {
+    let dir = tempfile::tempdir()?;
+    let token = CancelToken::default();
+    let job = input(dir.path(), &token, b"abc")?;
+    let attempts = AtomicUsize::new(0);
+    let result = resume(
+        job,
+        |_| match attempts.fetch_add(1, SeqCst) {
+            0 => Err(io::ErrorKind::TimedOut.into()),
+            1 => part("bytes 0-2/3", &b"ab"[..]),
+            _ => part("bytes 0-2/3", &b"abc"[..]),
+        },
+        |_| token.cancel(),
+    );
+    assert!(matches!(result, Err(Error::Cancelled)));
+    assert_eq!(attempts.load(SeqCst), 3);
+    let token = CancelToken::default();
+    drop(resume(
+        input(dir.path(), &token, b"abc")?,
+        no_fetch,
+        |_| {},
+    )?);
+    let cache = dir.path().join("segments");
+    let chunk = cache.join("0000000000000000.chunk");
+    let original = fs::read(&chunk)?;
+    assert!(!original.windows(TAG.len()).any(|w| w == TAG.as_bytes()));
+    let mut corrupt = original.clone();
+    *corrupt.last_mut().ok_or("missing payload")? ^= 1;
+    fs::write(cache.join(".pending-abcdef"), &original)?;
+    for damaged in [corrupt.as_slice(), &original[..5]] {
+        fs::write(&chunk, damaged)?;
+        let calls = AtomicUsize::new(0);
+        drop(resume(
+            input(dir.path(), &token, b"abc")?,
+            |_| {
+                calls.fetch_add(1, SeqCst);
+                part("bytes 0-2/3", &b"abc"[..])
+            },
+            |_| {},
+        )?);
+        assert_eq!(calls.load(SeqCst), 1);
+        assert_eq!(fs::read(&chunk)?, original);
+    }
+    cleanup(dir.path())?;
+    empty(dir.path())
+}
+
+#[test]
+fn cache_is_bound_to_validator_digest_and_total() -> Result {
+    let dir = tempfile::tempdir()?;
+    let token = CancelToken::default();
+    let data = vec![1; SIZE + 1];
+    let mut job = input(dir.path(), &token, &data)?;
+    job.connections = 1;
+    let result = resume(
+        job,
+        |_| part("bytes 0-1048575/1048577", io::repeat(1).take(SIZE as u64)),
+        |_| token.cancel(),
+    );
+    assert!(matches!(result, Err(Error::Cancelled)));
+    let token = CancelToken::default();
+    let mut changed_tag = input(dir.path(), &token, &data)?;
+    let mut headers = HeaderMap::new();
+    headers.insert(ETAG, "\"new\"".parse()?);
+    changed_tag.validator = Validator::capture(StatusCode::OK, &headers)?;
+    let mut changed_length = input(dir.path(), &token, &data)?;
+    changed_length.total += 1;
+    let mut changed_digest = input(dir.path(), &token, &data)?;
+    changed_digest.digest = Digest::from([0; 32]);
+    for mut job in [changed_tag, changed_length, changed_digest] {
+        job.connections = 1;
+        let mut progress = Vec::new();
+        let result = resume(
+            job,
+            |headers| {
+                assert_eq!(headers[RANGE], "bytes=0-1048575");
+                no_fetch(headers)
+            },
+            |n| progress.push(n),
+        );
+        assert!(matches!(result, Err(Error::Fetch(_))));
+        assert_eq!(progress, [] as [u64; 0]);
+    }
+    Ok(())
+}
+
+#[test]
+fn bad_digest_cannot_poison_future_attempts() -> Result {
+    let dir = tempfile::tempdir()?;
+    let token = CancelToken::default();
+    let result = resume(
+        input(dir.path(), &token, b"abc")?,
+        |_| part("bytes 0-2/3", &b"bad"[..]),
+        |_| {},
+    );
+    assert!(matches!(result, Err(Error::Integrity)));
+    empty(dir.path())?;
+    drop(resume(
+        input(dir.path(), &token, b"abc")?,
+        |_| part("bytes 0-2/3", &b"abc"[..]),
+        |_| {},
+    )?);
+    cleanup(dir.path())?;
+    empty(dir.path())
+}
+
+#[cfg(unix)]
+#[test]
+fn rejects_linked_state_without_touching_target() -> Result {
+    let dir = tempfile::tempdir()?;
+    let other = tempfile::tempdir()?;
+    let token = CancelToken::default();
+    let link = dir.path().join("segments");
+    std::os::unix::fs::symlink(other.path(), &link)?;
+    let result = resume(input(dir.path(), &token, b"abc")?, no_fetch, |_| {});
+    assert!(matches!(result, Err(Error::State(_))));
+    assert!(cleanup(dir.path()).is_err());
+    empty(other.path())
+}
+
+#[test]
+fn parallel_reopen_keeps_completed_tail_across_a_hole() -> Result {
+    let dir = tempfile::tempdir()?;
+    let token = CancelToken::default();
+    let mut data = vec![1; SIZE];
+    data.push(2);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let rx = Mutex::new(rx);
+    let result = resume(
+        input(dir.path(), &token, &data)?,
+        |headers| {
+            if headers[RANGE] == "bytes=1048576-1048576" {
+                return part("bytes 1048576-1048576/1048577", &[2][..]);
+            }
+            rx.lock()
+                .map_err(|_| io::ErrorKind::Other)?
+                .recv_timeout(Duration::from_secs(5))
+                .map_err(io::Error::other)?;
+            Err(io::ErrorKind::PermissionDenied.into())
+        },
+        |n| {
+            assert_eq!(n, 1);
+            let _ = tx.send(());
+        },
+    );
+    assert!(matches!(
+        result,
+        Err(Error::Fetch(io::ErrorKind::PermissionDenied))
+    ));
+    let file = resume(
+        input(dir.path(), &token, &data)?,
+        |headers| {
+            assert_eq!(headers[RANGE], "bytes=0-1048575");
+            part("bytes 0-1048575/1048577", io::repeat(1).take(SIZE as u64))
+        },
+        |_| {},
+    )?;
+    assert_eq!(fs::read(file.path())?, data);
+    drop(file);
+    cleanup(dir.path())?;
     empty(dir.path())
 }

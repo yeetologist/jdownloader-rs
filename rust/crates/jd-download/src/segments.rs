@@ -1,10 +1,15 @@
+mod cache;
+
 use crate::{
     assembly::{self, Assembly},
     contentrange::{self, Segment},
     integrity::Digest,
     ranges::{ByteRange, Segments},
+    retry::{Disposition, Failure, Transport},
     validators::{self, Validator},
 };
+use cache::Cache;
+pub use cache::cleanup;
 use http::{HeaderMap, Method, header::IF_RANGE};
 use jd_form::cancel::{CancelToken, Cancellable};
 use std::{
@@ -41,6 +46,7 @@ pub enum Error {
     Restart,
     Range(contentrange::Error),
     Read(io::ErrorKind),
+    State(io::ErrorKind),
     Assembly,
     Integrity,
 }
@@ -57,6 +63,7 @@ impl fmt::Display for Error {
             Self::Restart => f.write_str("server did not honor the conditional range"),
             Self::Range(error) => error.fmt(f),
             Self::Read(kind) => write!(f, "segment read failed: {kind}"),
+            Self::State(kind) => write!(f, "segment state failed: {kind}"),
             Self::Assembly => f.write_str("cannot assemble segments"),
             Self::Integrity => f.write_str("assembled file verification failed"),
         }
@@ -64,6 +71,26 @@ impl fmt::Display for Error {
 }
 
 impl std::error::Error for Error {}
+
+impl From<io::Error> for Error {
+    fn from(error: io::Error) -> Self {
+        Self::State(error.kind())
+    }
+}
+
+impl Error {
+    fn retryable(&self) -> bool {
+        match self {
+            Self::Read(kind) | Self::Fetch(kind) => {
+                Failure::Transport(Transport::Io(*kind)).disposition() == Disposition::Retryable
+            }
+            Self::Range(contentrange::Error::DeliveryMismatch { expected, actual }) => {
+                actual < expected
+            }
+            _ => false,
+        }
+    }
+}
 
 impl From<assembly::Error> for Error {
     fn from(error: assembly::Error) -> Self {
@@ -126,7 +153,53 @@ fn download(
 pub fn run(
     input: Input<'_>,
     fetch: impl Fn(&HeaderMap) -> io::Result<Response> + Sync,
+    progress: impl FnMut(u64),
+) -> Result<NamedTempFile, Error> {
+    execute(input, fetch, progress, false)
+}
+
+pub fn resume(
+    input: Input<'_>,
+    fetch: impl Fn(&HeaderMap) -> io::Result<Response> + Sync,
+    progress: impl FnMut(u64),
+) -> Result<NamedTempFile, Error> {
+    execute(input, fetch, progress, true)
+}
+
+fn recover(
+    cache: &Cache,
+    range: ByteRange,
+    token: &CancelToken,
+    stop: &CancelToken,
+    request: impl Fn() -> Result<(Segment, Vec<u8>), Error>,
+) -> Result<(Segment, Vec<u8>), Error> {
+    let ByteRange::Closed(bounds) = range else {
+        return Err(Error::Request);
+    };
+    if let Some(chunk) = cache.load(bounds)? {
+        return Ok(chunk);
+    }
+    let mut retries = 2;
+    loop {
+        if token.is_cancelled() || stop.is_cancelled() {
+            return Err(Error::Cancelled);
+        }
+        match request() {
+            Err(e) if retries > 0 && e.retryable() => retries -= 1,
+            Err(e) => return Err(e),
+            Ok((segment, bytes)) => {
+                cache.store(segment, &bytes)?;
+                return Ok((segment, bytes));
+            }
+        }
+    }
+}
+
+fn execute(
+    input: Input<'_>,
+    fetch: impl Fn(&HeaderMap) -> io::Result<Response> + Sync,
     mut progress: impl FnMut(u64),
+    durable: bool,
 ) -> Result<NamedTempFile, Error> {
     if input.token.is_cancelled() {
         return Err(Error::Cancelled);
@@ -134,7 +207,11 @@ pub fn run(
     if input.connections == 0 {
         return Err(Error::Connections);
     }
-    let mut assembly = Assembly::new(input.dir, input.total, SIZE, input.digest)?;
+    let cache = (durable && input.total != 0)
+        .then(|| Cache::open(&input))
+        .transpose()?;
+    let workspace = cache.as_ref().map_or(input.dir, Cache::workspace);
+    let mut assembly = Assembly::new(workspace, input.total, SIZE, input.digest)?;
     let plan = Segments::new(0, Some(input.total), SIZE).map_err(|_| Error::Request)?;
     let workers = input.connections.min(MAX_WORKERS).min(plan.size_hint().0);
     let pending = Mutex::new(plan);
@@ -150,7 +227,12 @@ pub fn run(
                 break;
             };
             let result = catch_unwind(AssertUnwindSafe(|| {
-                download(&validator, input.total, input.token, &fetch, range, &stop)
+                let request =
+                    || download(&validator, input.total, input.token, &fetch, range, &stop);
+                match &cache {
+                    Some(cache) => recover(cache, range, input.token, &stop, request),
+                    None => request(),
+                }
             }))
             .unwrap_or(Err(Error::Worker));
             if stop.is_cancelled() {
@@ -189,5 +271,13 @@ pub fn run(
         }
         Ok::<_, Error>(())
     })?;
-    assembly.seal(input.token).map_err(Error::from)
+    match assembly.seal(input.token) {
+        Err(assembly::Error::Verify(crate::integrity::Error::Mismatch { .. }))
+            if cache.is_some() =>
+        {
+            cleanup(input.dir)?;
+            Err(Error::Integrity)
+        }
+        result => result.map_err(Error::from),
+    }
 }

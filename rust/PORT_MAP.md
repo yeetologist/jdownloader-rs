@@ -1,11 +1,12 @@
 # JDownloader migration checkpoint
 
-Baseline: `224b8d9d`, rust-anything 6.1.0. **1 of 636 source units gated, 1 additional package partially checked, 0 integrated into a runnable app.** The desktop app is not ported. No app replay, shadow, switch or lift has taken place.
+Baseline: `224b8d9d`, rust-anything 6.1.0. **1 of 636 source units gated, 3 additional packages partially checked, 0 integrated into a runnable app.** The desktop app is not ported. No app replay, shadow, switch or lift has taken place.
 
 | Source | Native library | Verification | Status |
 | --- | --- | --- | --- |
 | [EditDistance](../svn_browser/src/jd/utils/EditDistance.java) | [jd-distance](crates/jd-distance) | [JNI](ports/edit-distance), [audit](evidence/edit-distance-audit.jsonl) | 3/3 methods gated, not enabled |
 | [Form and InputField](../svn_browser/src/jd/parser/html/) | [jd-form](crates/jd-form) using jd-distance | [Custom Java comparison](evidence/forms.md) | Ordered operations, [partial HTML parsing](evidence/parser.md), [metadata and preferred submit](evidence/selection.md) and [ordered form data](evidence/parts.md), [document forms and HTTP(S) actions](evidence/document.md); no Form gate |
+| [Browser and RequestHeader](../svn_browser/src/jd/http/) and [requests](../svn_browser/src/jd/http/requests/) | [jd-form](crates/jd-form/src/plan.rs) | [Custom Java comparison](evidence/requests.md) | Partial offline GET, POST and multipart plans; neither HTTP package gated |
 
 `units.jsonl` is the source inventory, not completion evidence. Analyzer results: 7,202 sources (1,046,970 LOC), 204 ready and 432 caution units; 223 tests and one build-path file outside source units are listed in `outside-analysis.txt`. One parse error in `svn_trunk/src/org/jdownloader/crosssystem/macos/` makes that unit partial. The server classification and zero UI files are not reliable for Swing. Hoster/decrypter directories contain 1,436/865 Java files; none verified.
 

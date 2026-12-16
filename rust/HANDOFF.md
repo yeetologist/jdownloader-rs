@@ -14,4 +14,6 @@ The [ordered form caller](evidence/forms.md) now uses `jd-distance` directly. Th
 
 [Document forms](evidence/document.md): five parallel ports integrated. 4,362 fixed and seeded Java comparisons passed (FORM_SEED=1910751274), plus previous suites. EditDistance gate passed, 740 recorded and 565 separately fuzzed (94417660). Form remains custom-verified only.
 
-Next: record Browser base selection and GET query merging, POST key/value construction and multipart routing independently. Validate URL destinations separately from Java-compatible string resolution. Keep fixtures synthetic, local and isolated. No live uploads or requests. Review unsupported IPv6, URL errors and source licensing before broader use.
+[Offline request plans](evidence/requests.md): 8,279 comparisons across ten parallel jobs and integrated plans (FORM_SEED=16122026); 2,560 additional URL checks. EditDistance gate passed, 740 recorded and 555 separate fuzz cases (324654893). 40 workspace tests. No HTTP gate or network submission.
+
+Next: separate compatibility output from validated destinations and safe request headers. Record Browser URL fallback and header precedence. Check multipart delimiter generation and collisions, then explicit in-memory file content before any transport. Keep all fixtures synthetic; no live traffic, implicit file reads or personal data. Review source licensing before broader use.

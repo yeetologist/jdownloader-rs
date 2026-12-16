@@ -49,7 +49,20 @@ public final class ExchangeCases extends HTTPConnectionImpl {
     }
 
     public static void main(String[] args) throws Exception {
-        if (args.length == 0) {
+        if (args.length == 1 && args[0].equals("bench")) {
+            byte[] data = ("HTTP/1.1 200 OK\r\nContent-Length: 5\r\nContent-Type: text/plain; charset=UTF-8\r\n"
+                + "X-Test: first\r\nx-test: second\r\n\r\nhello").getBytes(StandardCharsets.US_ASCII);
+            for (int round = 0; round < 6; round++) {
+                long start = System.nanoTime();
+                long sum = 0;
+                for (int i = 0; i < 2000; i++) {
+                    var r = new ExchangeCases(data);
+                    sum += r.getResponseCode() + r.getHeaderFields("X-Test").size() + r.getCharset().length()
+                        + r.getContentLength() + r.inputStream.readAllBytes().length;
+                }
+                System.out.println(sum + " " + (System.nanoTime() - start) / 2000);
+            }
+        } else if (args.length == 0) {
             for (int code : CODES) for (int id : new int[]{0, 123}) record(code, id);
         } else {
             var rng = new Random(Long.parseLong(args[0]));

@@ -2,6 +2,7 @@ pub mod assembly;
 pub mod atomic;
 pub mod checkpoint;
 pub mod contentrange;
+pub mod destination;
 pub mod integrity;
 pub mod lifecycle;
 pub mod progress;

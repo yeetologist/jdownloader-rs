@@ -7,6 +7,7 @@ pub mod collision;
 pub mod context;
 pub mod delimiter;
 pub mod destination;
+pub mod disposition;
 mod document;
 pub mod entities;
 pub mod expiry;

@@ -209,13 +209,20 @@ fn every_event_from_every_reachable_phase_including_all_terminal_outcomes() -> R
     for path in paths {
         for event in CONTROLS.into_iter().chain(UPDATES.map(cb)) {
             let mut job = Job::new(id, 5);
+            let mut active = a;
+            let bind = |event, attempt: Attempt| match event {
+                Event::Callback(_, update) => attempt.event(update),
+                control => control,
+            };
             for &step in *path {
-                job.apply(step)?;
+                job.apply(bind(step, active))?;
                 if step == Event::Start {
-                    job.apply(cb(Update::Progress(5)))?;
-                    job.apply(cb(Update::Durable(5)))?;
+                    active = job.attempt().ok_or("missing attempt")?;
+                    job.apply(active.event(Update::Progress(5)))?;
+                    job.apply(active.event(Update::Durable(5)))?;
                 }
             }
+            let event = bind(event, active);
             let before = job.state();
             let token = job.attempt();
             let result = job.apply(event);
@@ -237,5 +244,102 @@ fn every_event_from_every_reachable_phase_including_all_terminal_outcomes() -> R
             assert_eq!((job.durable(), job.position()), (prefix, prefix));
         }
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn failed_checkpoint_after_sync_recovers_only_the_stored_prefix() -> Result {
+    use jd_download::{
+        checkpoint::{self, Repository},
+        integrity,
+        publish::{self, Collision},
+        rollback::{AppendTransaction, Decision, Recovery},
+    };
+    use std::io::{Seek, Write};
+
+    let dir = tempfile::tempdir()?;
+    let repo = Repository::create(dir.path().join("jobs.db")).await?;
+    let file = tempfile::NamedTempFile::new_in(dir.path())?;
+    let id = JobId(8);
+    let mut job = Job::new(id, 3);
+    let original = repo.insert(id, job.total()).await?;
+    let a = start(&mut job)?;
+    let mut tx = AppendTransaction::begin(file.reopen()?, 0)?;
+    tx.write_all(b"a")?;
+    job.apply(a.event(Update::Progress(tx.offset())))?;
+    tx.checkpoint(0, tx.offset())?;
+    let saved = repo.advance(id, original.generation, tx.baseline()).await?;
+    job.apply(a.event(Update::Durable(saved.prefix)))?;
+    tx.write_all(b"xx")?;
+    job.apply(a.event(Update::Progress(tx.offset())))?;
+    let synced = tx.commit(job.total())?;
+    assert!(matches!(
+        repo.advance(id, original.generation, job.position()).await,
+        Err(checkpoint::Error::Stale)
+    ));
+    assert_eq!(
+        job.apply(a.event(Update::CheckpointFailed))?,
+        State::Failed(Failure::Checkpoint)
+    );
+    assert_eq!(job.position(), 1);
+    assert!(!dir.path().join("output").exists());
+
+    let stored = repo.read(id).await?.ok_or("checkpoint lost")?;
+    assert_eq!(stored, saved);
+    let mut resumed = Job::from_checkpoint(stored)?;
+    assert_eq!(resumed.state(), State::Queued);
+    assert_eq!((resumed.id(), resumed.total()), (id, 3));
+    assert_eq!((resumed.position(), resumed.durable()), (1, 1));
+    let recovery = Recovery::inspect(synced, resumed.durable())?;
+    assert_eq!(recovery.decision(), Decision::Ahead { excess: 2 });
+    let mut tail = recovery.discard_tail(resumed.durable())?;
+    let b = start(&mut resumed)?;
+    reject_all(&mut resumed, a, Error::StaleAttempt);
+    tail.write_all(b"bc")?;
+    resumed.apply(b.event(Update::Progress(tail.offset())))?;
+    let mut complete = tail.commit(resumed.total())?;
+    let final_row = repo
+        .advance(id, stored.generation, resumed.position())
+        .await?;
+    resumed.apply(b.event(Update::Durable(final_row.prefix)))?;
+    resumed.apply(b.event(Update::Verify))?;
+    complete.rewind()?;
+    integrity::verify(
+        &mut complete,
+        resumed.total(),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad".parse()?,
+    )?;
+    drop(complete);
+    resumed.apply(b.event(Update::Verified))?;
+    let path = publish::publish(file, "output", Collision::Fail)?;
+    assert_eq!(resumed.apply(b.event(Update::Published))?, State::Succeeded);
+    assert_eq!(std::fs::read(path)?, b"abc");
+    Ok(())
+}
+
+#[tokio::test]
+async fn restoring_a_complete_prefix_still_requires_verification_and_rejects_old_callbacks()
+-> Result {
+    use jd_download::checkpoint::{Checkpoint, Repository};
+    let dir = tempfile::tempdir()?;
+    let repo = Repository::create(dir.path().join("jobs.db")).await?;
+    let row = repo.insert(JobId(100), 2).await?;
+    let complete = repo.advance(row.job, row.generation, 2).await?;
+    assert!(matches!(
+        Job::from_checkpoint(Checkpoint {
+            prefix: 3,
+            ..complete
+        }),
+        Err(Error::ExceedsTotal)
+    ));
+    let expired = start(&mut Job::from_checkpoint(complete)?)?;
+    let mut job = Job::from_checkpoint(complete)?;
+    let current = start(&mut job)?;
+    reject_all(&mut job, expired, Error::StaleAttempt);
+    assert_eq!(job.apply(current.event(Update::Verify))?, State::Verifying);
+    assert_eq!(
+        job.apply(current.event(Update::VerificationFailed))?,
+        State::Failed(Failure::Verification)
+    );
     Ok(())
 }

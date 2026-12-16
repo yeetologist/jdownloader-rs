@@ -1,5 +1,6 @@
-use crate::checkpoint::JobId;
+use crate::checkpoint::{Checkpoint, JobId};
 use std::fmt;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Failure {
@@ -33,6 +34,7 @@ impl State {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub struct Attempt {
     id: JobId,
+    instance: u64,
     generation: u64,
 }
 
@@ -126,12 +128,44 @@ impl Job {
     #[must_use]
     pub fn new(id: JobId, total: u64) -> Self {
         Self {
-            latest: Attempt { id, generation: 0 },
+            latest: Attempt {
+                id,
+                instance: 0,
+                generation: 0,
+            },
             total,
             state: State::Queued,
             durable: 0,
             position: 0,
         }
+    }
+
+    pub fn from_checkpoint(checkpoint: Checkpoint) -> Result<Self, Error> {
+        if checkpoint.prefix > checkpoint.total {
+            return Err(Error::ExceedsTotal);
+        }
+        Ok(Self {
+            durable: checkpoint.prefix,
+            position: checkpoint.prefix,
+            ..Self::new(checkpoint.job, checkpoint.total)
+        })
+    }
+
+    fn begin_attempt(&mut self) -> Result<(), Error> {
+        static LAST_INSTANCE: AtomicU64 = AtomicU64::new(0);
+        let generation = self
+            .latest
+            .generation
+            .checked_add(1)
+            .ok_or(Error::GenerationExhausted)?;
+        if generation == 1 {
+            let previous = LAST_INSTANCE
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
+                .map_err(|_| Error::GenerationExhausted)?;
+            self.latest.instance = previous + 1;
+        }
+        self.latest.generation = generation;
+        Ok(())
     }
 
     #[must_use]
@@ -191,11 +225,7 @@ impl Job {
             (Queued, Event::Start)
             | (Paused, Event::Resume)
             | (RetryWait, Callback(_, Update::RetryReady)) => {
-                self.latest.generation = self
-                    .latest
-                    .generation
-                    .checked_add(1)
-                    .ok_or(Error::GenerationExhausted)?;
+                self.begin_attempt()?;
                 Running
             }
             (Running, Event::Pause) => Paused,

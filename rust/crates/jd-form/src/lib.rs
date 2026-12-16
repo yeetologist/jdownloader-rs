@@ -11,6 +11,7 @@ pub mod entities;
 pub mod extract;
 pub mod fallback;
 pub mod filebytes;
+pub mod forward;
 pub mod getquery;
 pub mod header;
 pub mod headers;

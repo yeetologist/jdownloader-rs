@@ -334,9 +334,12 @@ fn missing_parent_before_staging_releases_claim_without_recreating_it() -> TestR
 fn replaced_directory_link_is_rejected_before_creating_a_stage() -> TestResult {
     use std::os::unix::{ffi::OsStrExt, fs::symlink};
     let dir = tempdir()?;
-    let path = dir
-        .path()
-        .join(std::ffi::OsStr::from_bytes(b"approved\xff"));
+    let path = if cfg!(target_vendor = "apple") {
+        dir.path().join("approved-日本語")
+    } else {
+        dir.path()
+            .join(std::ffi::OsStr::from_bytes(b"approved\xff"))
+    };
     let moved = dir.path().join("moved");
     fs::create_dir(&path)?;
     let root = Root::approve_trusted(&path)?;

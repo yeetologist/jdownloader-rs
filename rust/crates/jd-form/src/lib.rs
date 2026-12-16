@@ -19,6 +19,7 @@ pub mod headers;
 pub mod image;
 pub mod inherit;
 pub mod length;
+pub mod mediatype;
 mod metadata;
 pub mod method;
 mod parser;

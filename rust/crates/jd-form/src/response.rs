@@ -148,7 +148,7 @@ fn parse_code(line: &[u8], (start, end): (usize, usize)) -> Result<(i32, Option<
     Ok((status, message))
 }
 
-pub fn parse(bytes: &[u8]) -> Result<Response, Error> {
+pub(crate) fn parse_head(bytes: &[u8]) -> Result<(Response, &[u8]), Error> {
     if bytes.is_empty() {
         return Err(Error::Empty);
     }
@@ -163,20 +163,35 @@ pub fn parse(bytes: &[u8]) -> Result<Response, Error> {
         }
     }
     let Some(code) = code else {
-        return Ok(Response {
-            status: INVALID_STATUS,
-            message: Some(UNKNOWN_RESPONSE.to_owned()),
-            header_block: String::new(),
-            body: bytes.to_vec(),
-        });
+        return Ok((
+            Response {
+                status: INVALID_STATUS,
+                message: Some(UNKNOWN_RESPONSE.to_owned()),
+                header_block: String::new(),
+                body: Vec::new(),
+            },
+            bytes,
+        ));
     };
     let (status, message) = parse_code(line, code)?;
     let rest = &bytes[first..];
     let split = header_end(rest);
     let text = decode(&rest[..split]);
     let header_block = split_lines(&text).join("\n");
-    let headers = ResponseHeaders::parse(&header_block);
-    let remaining = &rest[split..];
+    Ok((
+        Response {
+            status,
+            message,
+            header_block,
+            body: Vec::new(),
+        },
+        &rest[split..],
+    ))
+}
+
+pub fn parse(bytes: &[u8]) -> Result<Response, Error> {
+    let (mut response, remaining) = parse_head(bytes)?;
+    let headers = ResponseHeaders::parse(&response.header_block);
     let chunked = headers
         .get("Transfer-Encoding")
         .is_some_and(|value| value.to_ascii_lowercase().contains("chunked"));
@@ -189,15 +204,11 @@ pub fn parse(bytes: &[u8]) -> Result<Response, Error> {
     let body = if length >= 0 {
         let limit = usize::try_from(length).unwrap_or(usize::MAX);
         &remaining[..limit.min(remaining.len())]
-    } else if status == 204 {
+    } else if response.status == 204 {
         &[]
     } else {
         remaining
     };
-    Ok(Response {
-        status,
-        message,
-        header_block,
-        body: body.to_vec(),
-    })
+    response.body = body.to_vec();
+    Ok(response)
 }

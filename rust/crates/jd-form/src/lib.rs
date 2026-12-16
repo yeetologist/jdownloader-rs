@@ -11,6 +11,7 @@ pub mod getquery;
 pub mod header;
 pub mod headers;
 pub mod image;
+pub mod inherit;
 mod metadata;
 pub mod method;
 mod parser;

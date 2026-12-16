@@ -177,7 +177,8 @@ fn inclusive_budget_and_cleanup_on_abandonment() -> TestResult {
 #[test]
 fn suffix_too_long_does_not_truncate_or_publish() -> TestResult {
     let dir = tempdir()?;
-    let name = "x".repeat(252);
+    let name = "文".repeat(84);
+    assert_eq!(name.len(), 252);
     let target = dir.path().join(&name);
     fs::write(&target, b"old")?;
     let err = publish(

@@ -359,3 +359,56 @@ fn simultaneous_ranges_publish_in_order() -> io::Result<()> {
     assert!(fs::read(queue.output())?.iter().eq(&queue.data));
     queue.state("Completed")
 }
+
+fn parallel_start(queue: &Queue) -> io::Result<Process> {
+    let child = queue.cli(&["start", "--connections", "2"])?;
+    let (mut stream, headers) = queue.request()?;
+    assert_eq!(header(&headers, "range"), Some("bytes=0-0"));
+    queue.partial(&mut stream, 0, 1)?;
+    Ok(child)
+}
+
+#[test]
+fn killed_parallel_download_reuses_out_of_order_durable_segment() -> io::Result<()> {
+    let queue = Queue::new()?;
+    let child = parallel_start(&queue)?;
+    let mut held = Vec::new();
+    for _ in 0..2 {
+        let (mut stream, headers) = queue.request()?;
+        match header(&headers, "range") {
+            Some("bytes=1048576-2097151") => queue.partial(&mut stream, MIB, MIB)?,
+            Some("bytes=0-1048575") => held.push(stream),
+            _ => return Err(io::Error::other("unexpected initial range")),
+        }
+    }
+    held.push(queue.range(2 * MIB)?);
+    poll(|| {
+        let output = Command::new(env!("CARGO_BIN_EXE_jd-cli"))
+            .current_dir(queue.dir.path())
+            .args(["--state", "queue", "status"])
+            .output()?;
+        Ok(String::from_utf8_lossy(&output.stdout)
+            .contains("1048576/")
+            .then_some(()))
+    })?;
+    child.kill()?;
+    drop(held);
+    assert!(!queue.output().exists());
+    let resumed = parallel_start(&queue)?;
+    let mut seen = Vec::new();
+    for _ in 0..2 {
+        let (mut stream, headers) = queue.request()?;
+        let start = match header(&headers, "range") {
+            Some("bytes=0-1048575") => 0,
+            Some("bytes=2097152-2097155") => 2 * MIB,
+            _ => return Err(io::Error::other("re-fetched a durable segment")),
+        };
+        seen.push(start);
+        queue.partial(&mut stream, start, MIB.min(TOTAL - start))?;
+    }
+    assert_ne!(seen[0], seen[1]);
+    resumed.success()?;
+    assert!(!queue.dir.path().join("queue/1/segments").exists());
+    assert!(fs::read(queue.output())?.iter().eq(&queue.data));
+    queue.state("Completed")
+}

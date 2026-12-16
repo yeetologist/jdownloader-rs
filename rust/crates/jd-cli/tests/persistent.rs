@@ -382,3 +382,142 @@ fn saved_bunkr_page_queues_only_the_download() -> io::Result<()> {
     assert!(list(&state)?.contains("example.zip"));
     Ok(())
 }
+
+#[test]
+fn batch_selection_package_edit_and_removal_survive_reopen() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    let state = root.join("state");
+    let input = root.join("input.txt");
+    fs::write(
+        &input,
+        "https://one.test/first.pdf\nhttps://two.test/skipped.zip\nhttps://one.test/last.pdf\n",
+    )?;
+    successful(
+        &state,
+        &["grab", input.to_str().ok_or(io::ErrorKind::InvalidInput)?],
+    )?;
+    let filtered = successful(&state, &["links", "host:one.test"])?;
+    assert_eq!(filtered.lines().count(), 2);
+    assert!(filtered.contains("3 https://one.test/last.pdf"));
+    assert!(!run(&state, &["remove-links", "1,4"])?.status.success());
+    assert_eq!(successful(&state, &["links"])?.lines().count(), 3);
+    let docs = root.join("docs");
+    successful(
+        &state,
+        &[
+            "add-package",
+            "docs",
+            "--folder",
+            docs.to_str().ok_or(io::ErrorKind::InvalidInput)?,
+        ],
+    )?;
+    successful(&state, &["add-links", "1,3", "--package", "docs"])?;
+    let files = list(&state)?;
+    assert_eq!(files.lines().count(), 2);
+    assert!(files.contains("first.pdf"));
+    assert!(!files.contains("skipped.zip"));
+    successful(
+        &state,
+        &[
+            "edit-package",
+            "docs",
+            "--name",
+            "manuals",
+            "--priority",
+            "12",
+            "--folder",
+            root.to_str().ok_or(io::ErrorKind::InvalidInput)?,
+        ],
+    )?;
+    assert!(successful(&state, &["packages"])?.starts_with("12 manuals "));
+    assert_eq!(files, list(&state)?);
+    assert!(
+        !run(&state, &["remove-package", "manuals"])?
+            .status
+            .success()
+    );
+    for id in ["1", "2"] {
+        successful(&state, &["unbind", id])?;
+    }
+    successful(&state, &["remove-package", "manuals"])?;
+    assert_eq!(successful(&state, &["packages"])?, "");
+    successful(&state, &["remove-links", "text:pdf"])?;
+    assert_eq!(
+        successful(&state, &["links"])?.trim(),
+        "1 https://two.test/skipped.zip"
+    );
+    assert_eq!(files, list(&state)?);
+    Ok(())
+}
+
+#[test]
+fn invalid_temporary_input_never_enters_queue_or_diagnostics() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let state = dir.path().join("state");
+    let mut child = cli(&state, &["download-temporary", "--output", "file.bin"])
+        .current_dir(dir.path())
+        .stdin(Stdio::piped())
+        .spawn()?;
+    child
+        .stdin
+        .take()
+        .ok_or(io::ErrorKind::BrokenPipe)?
+        .write_all(b"https://unrelated.test/x?value=private-marker\n")?;
+    let result = finish(child)?;
+    assert!(!result.status.success());
+    assert!(!String::from_utf8_lossy(&result.stderr).contains("private-marker"));
+    assert!(!state.exists());
+    assert!(!dir.path().join("file.bin").exists());
+    Ok(())
+}
+
+#[test]
+fn serve_starts_only_after_binding() -> io::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let state = directory.path().join("state");
+    let output = directory.path().join("result.bin");
+    let busy = listener()?;
+    let port = busy.local_addr()?.port().to_string();
+    let source = listener()?;
+    assert!(
+        add(&state, &url(&source, "/file")?, &output)?
+            .status
+            .success()
+    );
+    let server = serve(source, vec![response("200 OK", "abc", None)]);
+    assert!(!run(&state, &["serve", &port, "--start"])?.status.success());
+    assert!(list(&state)?.contains("Queued"));
+    let report = successful(&state, &["serve", "0", "--start"])?;
+    assert!(report.contains("Listening on http://127.0.0.1:"));
+    assert!(report.contains("Completed"));
+    assert_eq!(
+        server.join().map_err(|_| io::ErrorKind::Other)??,
+        vec!["/file"]
+    );
+    assert_eq!(fs::read(output)?, b"abc");
+    Ok(())
+}
+
+#[test]
+fn check_reports_metadata_without_queuing() -> io::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let state = directory.path().join("state");
+    let input = directory.path().join("links.txt");
+    let source = listener()?;
+    fs::write(&input, url(&source, "/sample.bin")?)?;
+    successful(
+        &state,
+        &["grab", input.to_str().ok_or(io::ErrorKind::InvalidInput)?],
+    )?;
+    let server = serve(source, vec![response("200 OK", "abc", None)]);
+    let report = successful(&state, &["check", "1"])?;
+    assert!(report.contains("status=200 available=true"));
+    assert!(report.contains("length=3 filename=sample.bin"));
+    assert_eq!(
+        server.join().map_err(|_| io::ErrorKind::Other)??,
+        vec!["/sample.bin"]
+    );
+    assert!(!state.join("catalog.db").exists());
+    Ok(())
+}

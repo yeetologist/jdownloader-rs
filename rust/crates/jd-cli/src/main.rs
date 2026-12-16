@@ -48,6 +48,14 @@ enum Error {
     Probe(#[from] jd_download::probe::Error),
     #[error(transparent)]
     Segments(#[from] jd_download::segments::Error),
+    #[error(transparent)]
+    Bulk(#[from] jd_download::bulk::Error),
+    #[error(transparent)]
+    Archive(#[from] jd_download::archive::Error),
+    #[error(transparent)]
+    Metadata(#[from] jd_download::metadata::Error),
+    #[error("one or more selected links could not be queued")]
+    Promotion,
     #[error("one or more downloads failed")]
     Failed,
     #[error("expected an HTTP or HTTPS URL without credentials")]
@@ -201,6 +209,21 @@ async fn download(job: Download) -> Result<(), Error> {
     })
     .await
     .map_err(Error::Run)?;
+    println!("Saved {total} bytes to {}", path.display());
+    Ok(())
+}
+
+fn temporary(output: &Path) -> Result<(), Error> {
+    let slot = reserve(output)?;
+    let mut raw = String::new();
+    io::stdin().take(8193).read_to_string(&mut raw)?;
+    if raw.len() > 8192 {
+        return Err(Error::Url);
+    }
+    let response = jd_download::ephemeral::get(raw.trim_end_matches(['\r', '\n']))?;
+    drop(raw);
+    let total = length(&response)?;
+    let path = save(response.into_body(), slot, total, None)?;
     println!("Saved {total} bytes to {}", path.display());
     Ok(())
 }

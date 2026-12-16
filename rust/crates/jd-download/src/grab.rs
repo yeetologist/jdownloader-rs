@@ -394,13 +394,14 @@ pub fn bunkr_media(input: &str, base: &Url) -> Result<Url, Error> {
     })
 }
 
-fn media_url(url: &Url) -> bool {
+pub(crate) fn media_url(url: &Url) -> bool {
     let Some(host) = url.host_str() else {
         return false;
     };
     if url.scheme() != "https"
         || url.port().is_some()
         || url.as_str().len() > MAX_URL
+        || host.split('.').any(str::is_empty)
         || !(host == "bunkr.cr"
             || host.ends_with(".bunkr.cr")
             || host.ends_with(".bunkr.ru")
@@ -415,24 +416,25 @@ fn media_url(url: &Url) -> bool {
     !matches!(
         leaf.as_str(),
         "maintenance-vid.mp4" | "maintenance-kek-bunkr.webm" | "maintenance.mp4" | "maint.mp4"
-    ) && leaf.rsplit_once('.').is_some_and(|(_, ext)| {
-        matches!(
-            ext,
-            "mp4"
-                | "webm"
-                | "mov"
-                | "mkv"
-                | "jpg"
-                | "jpeg"
-                | "gif"
-                | "png"
-                | "webp"
-                | "zip"
-                | "rar"
-                | "7z"
-                | "mp3"
-                | "flac"
-                | "pdf"
-        )
+    ) && leaf.rsplit_once('.').is_some_and(|(name, ext)| {
+        !name.is_empty()
+            && matches!(
+                ext,
+                "mp4"
+                    | "webm"
+                    | "mov"
+                    | "mkv"
+                    | "jpg"
+                    | "jpeg"
+                    | "gif"
+                    | "png"
+                    | "webp"
+                    | "zip"
+                    | "rar"
+                    | "7z"
+                    | "mp3"
+                    | "flac"
+                    | "pdf"
+            )
     })
 }

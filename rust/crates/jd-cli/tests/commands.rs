@@ -142,3 +142,62 @@ fn only_explicit_bunkr_pages_enable_remote_collection() -> Result<(), Error> {
     assert!(parsed(&["grab", "https://bunkr.cr/a/Example?token=x"]).is_err());
     Ok(())
 }
+
+#[test]
+fn parses_batch_operations_and_rejects_mixed_options() -> Result<(), Error> {
+    assert!(
+        matches!(parsed(&["add-links","2-4","--package","docs"])?.command,Command::Promote{selection,package:Some(p)} if selection=="2-4" && p=="docs")
+    );
+    assert!(
+        matches!(parsed(&["edit-package","docs","--name","files","--priority","-2"])?.command,Command::Edit{name,rename:Some(rename),priority:Some(-2),folder:None} if name=="docs" && rename=="files")
+    );
+    assert!(matches!(
+        parsed(&["serve", "0", "--start"])?.command,
+        Command::Serve {
+            port: 0,
+            start: true
+        }
+    ));
+    for args in [
+        &["edit-package", "docs"][..],
+        &["add-package", "docs", "--name", "oops"],
+        &["serve", "65536"],
+        &["serve", "8080", "--public"],
+        &["add-links", "all", "--output", "one"],
+        &["check", "0"],
+        &["extract", "file.zip"],
+        &["download-temporary", "https://example.test/secret"],
+    ] {
+        assert!(parsed(args).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn passes_resource_and_selection_arguments_intact() -> Result<(), Error> {
+    use std::path::Path;
+    assert!(
+        matches!(parsed(&["links","text:zip"])?.command,Command::Links(Some(spec)) if spec=="text:zip")
+    );
+    assert!(matches!(
+        parsed(&["check", "7"])?.command,
+        Command::Check(7)
+    ));
+    assert!(
+        matches!(parsed(&["remove-links","3-8"])?.command,Command::RemoveLinks(spec) if spec=="3-8")
+    );
+    assert!(
+        matches!(parsed(&["remove-package","My files"])?.command,Command::RemovePackage(name) if name=="My files")
+    );
+    assert!(matches!(
+        parsed(&["unbind", "5"])?.command,
+        Command::Unbind(5)
+    ));
+    assert!(
+        matches!(parsed(&["extract","data.zip","folder"])?.command,Command::Extract{source,dest} if source==Path::new("data.zip") && dest==Path::new("folder"))
+    );
+    assert!(
+        matches!(parsed(&["download-temporary","--output","new.bin"])?.command,Command::Temporary(path) if path==Path::new("new.bin"))
+    );
+    Ok(())
+}

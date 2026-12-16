@@ -60,52 +60,10 @@ fn link(raw: &str) -> Result<Url, Error> {
         .syntax_violation_callback(Some(&|_| violation.set(true)))
         .parse(raw)
         .map_err(|_| Error::InvalidLink)?;
-    let host = url.host_str().ok_or(Error::InvalidLink)?;
-    if violation.get()
-        || url.scheme() != "https"
-        || url.port().is_some()
-        || url.as_str().len() > MAX_URL
-        || host.split('.').any(str::is_empty)
-        || !(host == "bunkr.cr"
-            || host.ends_with(".bunkr.cr")
-            || host.ends_with(".bunkr.ru")
-            || host.ends_with(".bunkr.is"))
-        || !file_path(&url)
-    {
+    if violation.get() || !crate::grab::media_url(&url) {
         return Err(Error::InvalidLink);
     }
     Ok(url)
-}
-
-fn file_path(url: &Url) -> bool {
-    let Some(leaf) = url.path_segments().and_then(|mut parts| parts.next_back()) else {
-        return false;
-    };
-    let leaf = leaf.to_ascii_lowercase();
-    !matches!(
-        leaf.as_str(),
-        "maintenance-vid.mp4" | "maintenance-kek-bunkr.webm" | "maintenance.mp4" | "maint.mp4"
-    ) && leaf.rsplit_once('.').is_some_and(|(name, ext)| {
-        !name.is_empty()
-            && matches!(
-                ext,
-                "mp4"
-                    | "webm"
-                    | "mov"
-                    | "mkv"
-                    | "jpg"
-                    | "jpeg"
-                    | "gif"
-                    | "png"
-                    | "webp"
-                    | "zip"
-                    | "rar"
-                    | "7z"
-                    | "mp3"
-                    | "flac"
-                    | "pdf"
-            )
-    })
 }
 
 pub fn get(raw: &str) -> io::Result<Response> {

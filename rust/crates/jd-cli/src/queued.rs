@@ -4,6 +4,7 @@ use crate::{
     reserve, transfer,
 };
 use jd_download::{
+    bulk,
     catalog::{Catalog, Job, State},
     checkpoint::JobId,
     direct::Inbox,
@@ -67,14 +68,53 @@ fn control(command: &Command) -> Option<(u64, Signal)> {
 }
 
 pub async fn run(args: Args) -> Result {
+    match &args.command {
+        Command::Extract { source, dest } => {
+            return Ok(jd_download::archive::extract(source, dest)?);
+        }
+        Command::Temporary(path) => return crate::temporary(path),
+        _ => (),
+    }
     let root = directory(&args.root)?;
     match &args.command {
+        Command::Serve { port, start } => return serve(&root, *port, *start).await,
         Command::Status => print!("{}", monitor::status(&root)?),
         Command::Events => print!("{}", monitor::events(&root)?),
         Command::Limit { job, rate } => throttle::set(&root, job.map(JobId), *rate)?,
         _ => return locked(&root, args.command).await,
     }
     Ok(())
+}
+
+async fn serve(root: &Path, port: u16, start: bool) -> Result {
+    use jd_download::local;
+    let token = CancelToken::default();
+    if !start {
+        return Ok(local::serve(root, port, &token)?);
+    }
+    let listener = local::bind(port)?;
+    let command = commands::start(&mut std::iter::empty())?;
+    let stop = token.clone();
+    let path = root.to_owned();
+    let server =
+        std::thread::Builder::new().spawn(move || local::serve_bound(&path, &listener, &stop))?;
+    let result = locked(root, command).await;
+    token.cancel();
+    server
+        .join()
+        .map_err(|_| io::Error::other("server stopped"))??;
+    result
+}
+
+async fn links(root: &Path) -> Result<Vec<Url>> {
+    Ok(Inbox::open(&root.join("links.db")).await?.list().await?)
+}
+
+fn link(urls: &[Url], id: u64) -> Result<&Url> {
+    let index = usize::try_from(id.checked_sub(1).ok_or(commands::Error::Id)?)
+        .map_err(|_| commands::Error::Id)?;
+    urls.get(index)
+        .ok_or_else(|| io::Error::other("unknown link").into())
 }
 
 async fn locked(root: &Path, command: Command) -> Result {
@@ -95,22 +135,78 @@ async fn locked(root: &Path, command: Command) -> Result {
     }
     match command {
         Command::BunkrPage(url) => {
+            if grab::is_file_page(&url) {
+                return collect(root, vec![resolve_page(url)?]).await;
+            }
             let text = fetch_page(&url)?;
             return collect(root, page_links(&url, &text)?).await;
         }
         Command::Grab { input, base } => return grab_file(root, &input, base.as_ref()).await,
-        Command::Links => {
-            for (index, url) in Inbox::open(&root.join("links.db"))
-                .await?
-                .list()
-                .await?
-                .iter()
-                .enumerate()
-            {
-                println!("{} {url}", index + 1);
+        Command::Links(selection) => {
+            let urls = links(root).await?;
+            let ids = match selection {
+                Some(spec) => bulk::select(&urls, &spec)?,
+                None => (1..=u64::try_from(urls.len()).map_err(|_| Error::Usage)?).collect(),
+            };
+            for id in ids {
+                println!("{id} {}", link(&urls, id)?);
             }
             return Ok(());
         }
+        Command::RemoveLinks(spec) => {
+            let inbox = Inbox::open(&root.join("links.db")).await?;
+            let ids = bulk::select(&inbox.list().await?, &spec)?;
+            bulk::remove(&inbox, &ids).await?;
+            println!("Removed {} links", ids.len());
+            return Ok(());
+        }
+        Command::Check(id) => {
+            let urls = links(root).await?;
+            let url = resolve_page(link(&urls, id)?.clone())?;
+            println!("{id} {}", jd_download::metadata::check(&url)?);
+            return Ok(());
+        }
+        command @ (Command::Package { .. }
+        | Command::Packages
+        | Command::Edit { .. }
+        | Command::RemovePackage(_)
+        | Command::Unbind(_)) => return packages(root, command).await,
+        _ => (),
+    }
+    dispatch(root, command).await
+}
+
+async fn packages(root: &Path, command: Command) -> Result {
+    let store = Packages::open(&root.join("packages.db")).await?;
+    match command {
+        Command::Edit {
+            name,
+            rename,
+            folder,
+            priority,
+        } => {
+            let mut p = store
+                .list()
+                .await?
+                .into_iter()
+                .find(|p| p.name == name)
+                .ok_or(jd_download::packages::Error::Missing)?;
+            if let Some(folder) = folder {
+                p.folder = directory(&folder)?;
+                if p.folder.starts_with(root) {
+                    return Err(Error::Path);
+                }
+            }
+            if let Some(rename) = rename {
+                p.name = rename;
+            }
+            if let Some(priority) = priority {
+                p.priority = priority;
+            }
+            store.edit(&name, &p).await?;
+        }
+        Command::RemovePackage(name) => store.remove(&name).await?,
+        Command::Unbind(id) => store.unbind(JobId(id)).await?,
         Command::Package {
             name,
             folder,
@@ -120,29 +216,22 @@ async fn locked(root: &Path, command: Command) -> Result {
             if folder.starts_with(root) {
                 return Err(Error::Path);
             }
-            Packages::open(&root.join("packages.db"))
-                .await?
+            store
                 .add(&Package {
                     name,
                     folder,
                     priority,
                 })
                 .await?;
-            return Ok(());
         }
         Command::Packages => {
-            for p in Packages::open(&root.join("packages.db"))
-                .await?
-                .list()
-                .await?
-            {
+            for p in store.list().await? {
                 println!("{} {} {}", p.priority, p.name, p.folder.display());
             }
-            return Ok(());
         }
-        _ => (),
+        _ => return Err(Error::Usage),
     }
-    dispatch(root, command).await
+    Ok(())
 }
 
 async fn dispatch(root: &Path, command: Command) -> Result {
@@ -167,6 +256,27 @@ async fn dispatch(root: &Path, command: Command) -> Result {
             let job = enqueue(root, &catalog, source, output, digest, package).await?;
             snapshot(&monitor, job.id, job.state, &job.output);
             println!("{} Queued {}", job.id.0, job.output.display());
+        }
+        Command::Promote { selection, package } => {
+            let urls = links(root).await?;
+            let ids = bulk::select(&urls, &selection)?;
+            let mut failed = false;
+            for id in ids {
+                let source = Source::Url(link(&urls, id)?.clone());
+                match enqueue(root, &catalog, source, None, None, package.clone()).await {
+                    Ok(job) => {
+                        snapshot(&monitor, job.id, job.state, &job.output);
+                        println!("{} Queued {}", job.id.0, job.output.display());
+                    }
+                    Err(error) => {
+                        failed = true;
+                        eprintln!("link {id}: {error}");
+                    }
+                }
+            }
+            if failed {
+                return Err(Error::Promotion);
+            }
         }
         Command::List => {
             for job in jobs {
@@ -201,6 +311,7 @@ async fn dispatch(root: &Path, command: Command) -> Result {
                 .find(|j| j.id.0 == id)
                 .ok_or_else(|| io::Error::other("unknown job"))?;
             catalog.transition(job.id, job.state, to).await?;
+            cleanup(&root.join(id.to_string()), to)?;
             snapshot(&monitor, job.id, to, &job.output);
             println!("{id} {to:?}");
         }
@@ -213,6 +324,13 @@ fn requested(dir: &Path) -> io::Result<Option<State>> {
         Signal::Pause => State::Paused,
         Signal::Cancel => State::Cancelled,
     }))
+}
+
+fn cleanup(dir: &Path, state: State) -> io::Result<()> {
+    if matches!(state, State::Completed | State::Cancelled) {
+        jd_download::segments::cleanup(dir)?;
+    }
+    Ok(())
 }
 
 async fn recover(catalog: &Catalog, job: &mut Job, dir: &Path) -> Result {
@@ -232,6 +350,7 @@ async fn recover(catalog: &Catalog, job: &mut Job, dir: &Path) -> Result {
         catalog.transition(job.id, job.state, to).await?;
         job.state = to;
     }
+    cleanup(dir, to)?;
     if signal.is_some() {
         signals::clear(dir)?;
     }
@@ -300,6 +419,7 @@ async fn start(
             }
         };
         catalog.transition(id, State::Running, state).await?;
+        cleanup(&dir, state)?;
         signals::clear(&dir)?;
         println!("{} {state:?}", id.0);
     }
@@ -357,7 +477,14 @@ pub fn resolve_page(url: Url) -> Result<Url> {
         return Err(io::Error::other("album page: use grab ALBUM_URL").into());
     }
     if grab::is_file_page(&url) {
-        return Ok(grab::bunkr_media(&fetch_page(&url)?, &url)?);
+        let html = fetch_page(&url)?;
+        return match grab::bunkr_media(&html, &url) {
+            Err(grab::Error::NoMedia) => {
+                let next = grab::bunkr_intermediate(&html, &url)?;
+                Ok(grab::bunkr_media(&fetch_page(&next)?, &next)?)
+            }
+            result => Ok(result?),
+        };
     }
     Ok(url)
 }
@@ -399,14 +526,7 @@ async fn enqueue(
 ) -> Result<Job> {
     let url = match source {
         Source::Url(url) => url,
-        Source::Link(id) => {
-            let index = usize::try_from(id - 1).map_err(|_| commands::Error::Id)?;
-            let links = Inbox::open(&root.join("links.db")).await?.list().await?;
-            links
-                .into_iter()
-                .nth(index)
-                .ok_or_else(|| io::Error::other("unknown link"))?
-        }
+        Source::Link(id) => link(&links(root).await?, id)?.clone(),
     };
     let url = resolve_page(url)?;
     let plan = commands::registry()?.resolve(&url, &CancelToken::default())?;

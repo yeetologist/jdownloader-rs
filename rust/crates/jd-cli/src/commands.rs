@@ -9,7 +9,16 @@ pub const USAGE: &str =
     "Usage: jd-cli [--state DIR] add URL [--output PATH] [--sha256 HEX] [--package NAME]
        jd-cli [--state DIR] grab FILE|- [--base URL]
        jd-cli [--state DIR] grab BUNKR_ALBUM_OR_FILE_URL
-       jd-cli [--state DIR] links
+       jd-cli [--state DIR] links [SELECTION]
+       jd-cli [--state DIR] check ID
+       jd-cli [--state DIR] add-links SELECTION [--package NAME]
+       jd-cli [--state DIR] remove-links SELECTION
+       jd-cli [--state DIR] edit-package NAME [--name NAME] [--folder DIR] [--priority INTEGER]
+       jd-cli [--state DIR] remove-package NAME
+       jd-cli [--state DIR] unbind JOB_ID
+       jd-cli [--state DIR] serve PORT [--start]
+       jd-cli extract ZIP DEST
+       jd-cli download-temporary --output PATH < URL_FILE
        jd-cli [--state DIR] add-link ID [--output PATH] [--sha256 HEX] [--package NAME]
        jd-cli [--state DIR] add-package NAME [--folder DIR] [--priority INTEGER]
        jd-cli [--state DIR] packages
@@ -43,7 +52,30 @@ pub enum Command {
         input: PathBuf,
         base: Option<Url>,
     },
-    Links,
+    Links(Option<String>),
+    Check(u64),
+    Promote {
+        selection: String,
+        package: Option<String>,
+    },
+    RemoveLinks(String),
+    Edit {
+        name: String,
+        rename: Option<String>,
+        folder: Option<PathBuf>,
+        priority: Option<i32>,
+    },
+    RemovePackage(String),
+    Unbind(u64),
+    Serve {
+        port: u16,
+        start: bool,
+    },
+    Extract {
+        source: PathBuf,
+        dest: PathBuf,
+    },
+    Temporary(PathBuf),
     Package {
         name: String,
         folder: PathBuf,
@@ -101,9 +133,44 @@ pub fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Args, Error> {
     let command = match verb.to_str() {
         Some("add") => add(Source::Url(queued_url(&text(&mut args)?)?), &mut args)?,
         Some("add-link") => add(Source::Link(job_id(args.next().as_deref())?), &mut args)?,
-        Some("links") => Command::Links,
+        Some("links") => Command::Links(
+            args.next()
+                .map(|s| s.into_string().map_err(|_| Error::Usage))
+                .transpose()?,
+        ),
+        Some("check") => Command::Check(job_id(args.next().as_deref())?),
+        Some("add-links") => {
+            let selection = text(&mut args)?;
+            let package = match args.next() {
+                None => None,
+                Some(flag) if flag == "--package" => Some(text(&mut args)?),
+                _ => return Err(Error::Usage),
+            };
+            Command::Promote { selection, package }
+        }
+        Some("remove-links") => Command::RemoveLinks(text(&mut args)?),
+        Some("remove-package") => Command::RemovePackage(text(&mut args)?),
+        Some("unbind") => Command::Unbind(job_id(args.next().as_deref())?),
+        Some("serve") => {
+            let port = text(&mut args)?.parse().map_err(|_| Error::Usage)?;
+            let start = match args.next() {
+                None => false,
+                Some(flag) if flag == "--start" => true,
+                _ => return Err(Error::Usage),
+            };
+            Command::Serve { port, start }
+        }
+        Some("extract") => Command::Extract {
+            source: path_arg(args.next().ok_or(Error::Usage)?)?,
+            dest: path_arg(args.next().ok_or(Error::Usage)?)?,
+        },
+        Some("download-temporary")
+            if args.next().as_deref() == Some(std::ffi::OsStr::new("--output")) =>
+        {
+            Command::Temporary(path_arg(args.next().ok_or(Error::Usage)?)?)
+        }
         Some("packages") => Command::Packages,
-        Some("add-package") => package(&mut args)?,
+        Some("add-package" | "edit-package") => package(&mut args, verb == "edit-package")?,
         Some("status") => Command::Status,
         Some("events") => Command::Events,
         Some("limit") => {
@@ -156,12 +223,14 @@ fn text(args: &mut impl Iterator<Item = OsString>) -> Result<String, Error> {
         .ok_or(Error::Usage)
 }
 
-fn package(args: &mut impl Iterator<Item = OsString>) -> Result<Command, Error> {
+fn package(args: &mut impl Iterator<Item = OsString>, edit: bool) -> Result<Command, Error> {
     let name = text(args)?;
+    let mut rename = None;
     let mut folder = None;
     let mut priority = None;
     while let Some(flag) = args.next() {
         match flag.to_str() {
+            Some("--name") if edit && rename.is_none() => rename = Some(text(args)?),
             Some("--folder") if folder.is_none() => {
                 folder = Some(path_arg(args.next().ok_or(Error::Usage)?)?);
             }
@@ -170,6 +239,17 @@ fn package(args: &mut impl Iterator<Item = OsString>) -> Result<Command, Error> 
             }
             _ => return Err(Error::Usage),
         }
+    }
+    if edit {
+        if rename.is_none() && folder.is_none() && priority.is_none() {
+            return Err(Error::Usage);
+        }
+        return Ok(Command::Edit {
+            name,
+            rename,
+            folder,
+            priority,
+        });
     }
     Ok(Command::Package {
         name,
@@ -201,7 +281,7 @@ fn job_id(value: Option<&std::ffi::OsStr>) -> Result<u64, Error> {
         .ok_or(Error::Id)
 }
 
-fn start(args: &mut impl Iterator<Item = OsString>) -> Result<Command, Error> {
+pub fn start(args: &mut impl Iterator<Item = OsString>) -> Result<Command, Error> {
     let mut jobs = None;
     let mut per_host = None;
     let mut connections = None;

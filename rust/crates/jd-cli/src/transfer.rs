@@ -112,7 +112,7 @@ impl Transfer<'_> {
             connections: self.runtime.connections,
         };
         let mut progress = Progress::new(&self.runtime.monitor, self.job.id, total, 0);
-        let file = segments::run(
+        let file = segments::resume(
             input,
             |headers| {
                 let mut session = self.session.clone();

@@ -16,8 +16,16 @@ const POLL: Duration = Duration::from_millis(200);
 const HEADERS: &str = "Connection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nCross-Origin-Resource-Policy: same-origin\r\n";
 
 pub fn serve(root: &Path, port: u16, token: &CancelToken) -> io::Result<()> {
+    serve_bound(root, &bind(port)?, token)
+}
+
+pub fn bind(port: u16) -> io::Result<TcpListener> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
     listener.set_nonblocking(true)?;
+    Ok(listener)
+}
+
+pub fn serve_bound(root: &Path, listener: &TcpListener, token: &CancelToken) -> io::Result<()> {
     let host = listener.local_addr()?.to_string();
     writeln!(io::stdout().lock(), "Listening on http://{host}")?;
     let stop = CancelToken::default();

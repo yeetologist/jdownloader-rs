@@ -27,6 +27,7 @@ pub mod fixedreader;
 pub mod forward;
 pub mod getquery;
 pub mod gzip;
+pub mod gzipreader;
 pub mod header;
 pub mod headers;
 pub mod image;

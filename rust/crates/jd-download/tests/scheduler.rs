@@ -149,3 +149,115 @@ fn sustained_max_priority_traffic_cannot_starve_a_waiter() -> Result<(), Error> 
     }
     panic!("waiter starved");
 }
+
+#[test]
+fn worker_observes_cancellation_before_the_slot_is_released() -> Result<(), Error> {
+    use jd_download::writecancel::{CancelWriter, State};
+    use std::io::Write;
+    use std::sync::mpsc;
+
+    let mut scheduler = Scheduler::new(1, 1)?;
+    scheduler.enqueue(JobId(1), HostKey(1), 1)?;
+    scheduler.enqueue(JobId(2), HostKey(2), 1)?;
+    let lease = scheduler.dispatch().unwrap();
+    let (resume, wait) = mpsc::channel();
+    let (started, ready) = mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        let mut writer = CancelWriter::new(Vec::new(), lease.token());
+        writer.write_all(b"prefix").unwrap();
+        started.send(()).unwrap();
+        wait.recv().unwrap();
+        assert!(writer.write_all(b"tail").is_err());
+        assert_eq!(writer.state(), State::Cancelled);
+        assert_eq!(writer.written(), 6);
+        lease
+    });
+    ready.recv().unwrap();
+    assert_eq!(scheduler.cancel(JobId(1))?, Cancellation::Requested);
+    assert!(scheduler.dispatch().is_none());
+    resume.send(()).unwrap();
+    let stopped = worker.join().unwrap();
+    assert!(scheduler.dispatch().is_none());
+    scheduler.complete(&stopped)?;
+    let next = scheduler.dispatch().unwrap();
+    assert_eq!(next.job(), JobId(2));
+    assert!(!next.token().is_cancelled());
+    scheduler.complete(&next)
+}
+
+#[test]
+fn generated_saturation_and_churn_preserve_capacity_and_job_ownership() -> Result<(), Error> {
+    use jd_download::scheduler::Lease;
+    use std::collections::HashMap;
+
+    let mut seed = 16_122_026_u64;
+    let mut draw = |bound| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        (seed >> 32) % bound
+    };
+    for global in 1..=6 {
+        for per_host in 1..=3 {
+            let mut scheduler = Scheduler::new(global, per_host)?;
+            let mut waiting = HashMap::new();
+            let mut active: Vec<Lease> = Vec::new();
+            let mut retired = None;
+            for _ in 0..1_000 {
+                let job = JobId(draw(16));
+                let host = HostKey(draw(4));
+                let running = active.iter().find(|lease| lease.job() == job);
+                match draw(10) {
+                    0..=3 => {
+                        let priority = u8::try_from(draw(256)).unwrap();
+                        let result = scheduler.enqueue(job, host, priority);
+                        if running.is_some() || waiting.contains_key(&job) {
+                            assert_eq!(result, Err(Error::DuplicateJob));
+                        } else {
+                            result?;
+                            waiting.insert(job, host);
+                        }
+                    }
+                    4 | 5 => {
+                        let result = scheduler.cancel(job);
+                        if let Some(lease) = running {
+                            assert_eq!(result?, Cancellation::Requested);
+                            assert!(lease.token().is_cancelled());
+                        } else if waiting.remove(&job).is_some() {
+                            assert_eq!(result?, Cancellation::Removed);
+                        } else {
+                            assert_eq!(result, Err(Error::UnknownJob));
+                        }
+                    }
+                    6 | 7 if !active.is_empty() => {
+                        let index = usize::try_from(draw(6)).unwrap() % active.len();
+                        let lease = active.swap_remove(index);
+                        scheduler.complete(&lease)?;
+                        retired = Some(lease);
+                    }
+                    8 => scheduler.advance(draw(300)),
+                    _ => {
+                        if let Some(stale) = &retired {
+                            assert_eq!(scheduler.complete(stale), Err(Error::StaleLease));
+                        }
+                    }
+                }
+                while let Some(lease) = scheduler.dispatch() {
+                    assert!(!lease.token().is_cancelled());
+                    assert_eq!(waiting.remove(&lease.job()), Some(lease.host()));
+                    active.push(lease);
+                }
+                assert_eq!(scheduler.queued(), waiting.len());
+                assert_eq!(scheduler.running(), active.len());
+                assert!(active.len() <= global);
+                for host in (0..4).map(HostKey) {
+                    let used = active.iter().filter(|lease| lease.host() == host).count();
+                    assert_eq!(scheduler.running_on(host), used);
+                    assert!(used <= per_host);
+                    if active.len() < global && used < per_host {
+                        assert!(!waiting.values().any(|&key| key == host));
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}

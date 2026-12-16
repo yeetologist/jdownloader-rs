@@ -53,6 +53,7 @@ pub mod status;
 pub mod streamhead;
 pub mod streaming;
 pub mod submit;
+pub mod transfer;
 pub mod upload;
 pub mod variable;
 pub mod wireheaders;

@@ -31,9 +31,9 @@ jd-cli --state ./queue resume 1
 jd-cli --state ./queue start --jobs 3 --per-host 1
 ```
 
-`add URL [--output PATH] [--sha256 HEX]` queues without contacting the server. Omit the output to derive a safe filename from the URL. Use an existing trusted parent outside the state directory. Each absolute destination is unique for the life of the catalog, even after cancellation. The Turso catalog stores URLs and paths in plaintext. Userinfo, queries and fragments are rejected; don't put secrets in paths either.
+`add URL [--output PATH] [--sha256 HEX]` queues direct files without contacting the server. Bunkr file pages require resolution first. Omit the output to derive a safe filename from the URL. Use an existing trusted parent outside the state directory. Each absolute destination is unique for the life of the catalog, even after cancellation. The Turso catalog stores URLs and paths in plaintext. Userinfo, queries and fragments are rejected; don't put secrets in paths either.
 
-`start` drains a snapshot of queued jobs, with limits of 1–256 (defaults: three overall, one per hostname). The CLI prints bytes, speed and ETA to stderr. A failed job makes `start` exit nonzero. Same-origin redirects and per-job memory-only cookies are supported. Transient GET failures may retry up to three attempts with at most five seconds of scheduled waits per GET. Once body streaming starts, failures require another run. Responses still require a known length and identity encoding.
+`start` drains a snapshot of queued jobs, with limits of 1–256 (defaults: three overall, one per hostname). The CLI prints bytes, speed and ETA to stderr. A failed job makes `start` exit nonzero. Same-origin redirects and per-job memory-only cookies are supported. Transient GET failures may retry up to three attempts with at most five seconds of scheduled waits per GET. Once body streaming starts, failures require another run. Identity encoding is required. Queued full responses without a known length stream to staging until EOF and restart from zero on interruption. For close-delimited files, provide a digest to detect a prematurely closed connection.
 
 `pause ID` and `cancel ID` can be issued from a second terminal with the same state directory. While busy they acknowledge a request, not a committed state. Cancellation is cooperative; blocked reads can delay stopping, and completed publication wins. `status`, `events` and `limit` also work during a run. Other commands require the exclusive lock. After `start` exits, `resume ID` requeues a paused or failed job; run `start` again. Cancelled jobs are terminal. State can retain partial data; no purge command yet.
 
@@ -62,7 +62,7 @@ Package folders default to the current directory and are created if necessary. W
 Queued downloads request `bytes=0-0` first. A server that ignores the range and returns a full 200 response is streamed directly. For a valid partial response with a usable validator and total length, transfers use conditional 1 MiB ranges. A missing or weak validator can require a fresh full GET. Changed range identities fail closed.
 
 - Default: one connection per job. After an interruption, sequential downloads can reuse a committed prefix. Without an expected digest the CLI hashes local data and checks the server validator. This detects local corruption but does not independently authenticate the file.
-- `--connections N` (1–16, jobs × connections ≤ 256): parallel assembly requires a supplied SHA-256 and negotiated ranges. Otherwise the transfer stays sequential. Each segment inherits cookies from the probe; later cookie changes are isolated. Parallel assembly restarts from scratch after interruption. `--per-host` counts jobs, not connections.
+- `--connections N` (1–16, jobs × connections ≤ 256): parallel assembly requires a supplied SHA-256 and negotiated ranges. Otherwise the transfer stays sequential. Each segment inherits cookies from the probe; later cookie changes are isolated. After interruption, repeat the parallel start command to reuse matching complete segments, including out-of-order segments. Publication still requires the whole-file digest. `--per-host` counts jobs, not connections.
 
 ## Live inspection and rate limits
 
@@ -86,6 +86,31 @@ jd-cli add-link 1
 jd-cli start
 ```
 
-Album import collects distinct `/f/` pages without fetching each item. Use the ID from `links`. `add-link` fetches just that page and queues its resolved URL. `add https://bunkr.cr/f/FILE_ID` skips the inbox. `grab` on a file page instead collects its resolved URL. Use `grab saved.html --base PAGE_URL` for offline parsing of either page type. HTML input is limited to 1 MiB.
+Album import collects distinct `/f/` pages without fetching each item. Use the ID from `links`. `add-link` checks the file page and, if needed, one recognized intermediate page for a static file link. `add https://bunkr.cr/f/FILE_ID` skips the inbox. `grab` on a file page instead collects its resolved URL. Use `grab saved.html --base PAGE_URL` for offline parsing of either page type. HTML input is limited to 1 MiB.
 
-The resolver prefers explicit download anchors and otherwise accepts an MP4 source or an “Enlarge image” link. It requires a supported file extension and HTTPS on `bunkr.cr` or a subdomain of `bunkr.cr`, `bunkr.ru` or `bunkr.is`. No pagination, script execution, intermediate download pages, signed query links or automatic URL refresh. Unsupported file pages return an error instead of queuing the page itself.
+The resolver prefers explicit download anchors and otherwise accepts an MP4 source or an “Enlarge image” link. It requires a supported file extension and HTTPS on `bunkr.cr` or a subdomain of `bunkr.cr`, `bunkr.ru` or `bunkr.is`. No pagination, script execution, dynamic link generation or automatic URL refresh. Links with queries cannot be queued. Unsupported file pages return an error instead of queuing the page itself.
+
+
+For an already available, authorized direct Bunkr HTTPS file URL, `jd-cli download-temporary --output PATH` reads one URL from standard input (8 KiB maximum including newline). It permits a query for that single request only. The URL is not entered in the inbox, queue or diagnostics. It requires a full response with known length; no redirects, resume or retries. Do not put private URLs in shell history.
+
+## Inbox and package operations
+
+```sh
+jd-cli links host:example.test
+jd-cli check 1
+jd-cli add-links 1,3-5 --package Documents
+jd-cli remove-links text:sample
+jd-cli edit-package Documents --name Papers --folder ./papers --priority 20
+jd-cli unbind 1
+jd-cli remove-package Papers
+```
+
+`links`, `add-links` and `remove-links` accept `all`, `host:HOST`, `text:TEXT` or comma-separated positions and inclusive ranges. Positions change after removal. Review selections before bulk changes. Promotion keeps successful jobs even if other links fail and reports failures separately. `check` requests the first byte for metadata without saving the body; the server can ignore the range. It does not queue the link.
+
+Renames preserve job bindings. Priority changes apply to bound jobs; folder changes only apply to future jobs. `unbind` takes a job ID, not an inbox position. Only empty packages can be removed.
+
+## Local monitoring and ZIP extraction
+
+`jd-cli serve 0` prints an available IPv4 loopback address; specify a port instead of zero for a fixed address. Use a local HTTP/1.1 client with the printed address for `GET /status`, `GET /events` or `GET /subscribe` (server-sent events). This read-only interface has no authentication. Use it only on a trusted machine. Browser-originated requests are rejected. `serve PORT --start` drains one queue snapshot with default limits and exits when done. It does not watch for new jobs or install a system service.
+
+`jd-cli extract ARCHIVE.zip NEW_DIRECTORY` extracts stored or deflated ZIP entries to a new directory under a trusted parent. Limits include 4,096 entries, 256 MiB per file and 512 MiB total. Extraction is explicit, not a post-download hook.

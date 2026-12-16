@@ -67,3 +67,11 @@ Explicit HTTPS Bunkr album import and saved HTML filtering are supported. One li
 ## Bunkr public file pages
 
 Bunkr is the only host-specific target for this phase. Album import stays lazy; queue promotion now resolves explicit download anchors and public MP4 or full-size image fallbacks. Saved file pages use the same HTML parser. This is synthetic Rust coverage, not a Java gate. No individual live file pages or media were tested. Intermediate pages, dynamic links, query URLs and other host plugins are out of scope for this checkpoint. See [CLI usage](crates/jd-cli/README.md#bunkr-albums-and-public-file-pages).
+
+## Batch 4 — standalone client
+
+The [native desktop client](desktop/README.md) is a separate iced workspace. Build both binaries and set `JD_CLI` to the absolute CLI executable or put them beside each other. See [CLI usage](crates/jd-cli/README.md) for bulk inbox selection, availability checks, package edits, ZIP extraction, loopback monitoring and temporary links. `serve PORT --start` runs one queue snapshot, not an always-on scheduler. Queued full responses may have unknown length. Parallel recovery requires an expected SHA-256, usable ranges and a matching validator; restart with multiple connections to reuse chunks.
+
+Linux: strict Clippy and formatting passed in both workspaces. 653 main tests and 6 desktop tests passed, including killing a parallel transfer and reusing an out-of-order chunk, failed server bind without dispatch, and a desktop subprocess test. Additional synthetic smoke checks: rendered the queue on a private Xvfb display and extracted a deflated ZIP without overwriting an existing destination. No Java source or bridge changes; no new formal gate or app replay.
+
+Bunkr remains the only host-specific target. The previous live check reached a dynamic download page but did not transfer media. Static intermediate parsing and the one-shot `download-temporary` path for an already available direct URL were tested synthetically. No script execution, dynamic generation or automatic renewal. Real Bunkr download and resume remain unverified. No additional live site requests in this batch.

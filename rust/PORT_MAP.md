@@ -1,6 +1,6 @@
 # JDownloader migration checkpoint
 
-Baseline: `224b8d9d`, rust-anything 6.1.0. **3 of 636 analyzer packages complete; 6 more have partial bridge coverage.** [Progress](PROGRESS.md) lists all twelve passing export gates, 6,564 matching recordings and retained methods. The two new complete packages preserve a constant toolbar string and an always-false email stub. They do not implement a toolbar or email validation. The [direct downloader](crates/jd-cli/README.md) runs without Java. No desktop port, app replay, shadow, switch or lift.
+Baseline: `224b8d9d`, rust-anything 6.1.0. **3 of 636 analyzer packages complete; 6 more have partial bridge coverage.** [Progress](PROGRESS.md) lists all twelve passing export gates, 6,564 matching recordings and retained methods. The two new complete packages preserve a constant toolbar string and an always-false email stub. They do not implement a toolbar or email validation. The [direct downloader](crates/jd-cli/README.md) runs without Java. The [native desktop client](desktop/) uses the CLI, not Swing. No app replay, shadow, switch or lift.
 
 | Source | Native library | Verification | Status |
 | --- | --- | --- | --- |
@@ -13,8 +13,10 @@ Baseline: `224b8d9d`, rust-anything 6.1.0. **3 of 636 analyzer packages complete
 | Direct download | [jd-cli](crates/jd-cli) | [Loopback tests](crates/jd-cli/tests/download.rs) | [Transport](crates/jd-download/src/transport.rs) and [sequential runner](crates/jd-download/src/runner.rs), one full GET per invocation; no persistent resume |
 | Persistent queue | [jd-cli](crates/jd-cli/README.md) | [Process tests](crates/jd-cli/tests/persistent.rs), [restart](crates/jd-download/tests/rangeget.rs) | Concurrent dispatch, pause/cancel, proof recovery, conditional ranges, retries, per-job sessions; not a Java gate |
 | Link collection and packages | [CLI](crates/jd-cli/README.md) | [Process tests](crates/jd-cli/tests/persistent.rs) | Local extraction, native registry, Direct plugin, ordered Turso inbox and package priority; no Java plugin execution |
-| Bunkr album and file pages | [Link extraction](crates/jd-download/src/grab.rs) | [Synthetic HTML](crates/jd-download/tests/grab.rs) and [offline queue test](crates/jd-cli/tests/persistent.rs) | Partial public HTML support only; not a Java gate |
-| Live queued transfers | [Transfer paths](crates/jd-cli/src/transfer.rs) | [Interruption and overlap](crates/jd-cli/tests/crash.rs) | Conditional resume, digest-checked parallel assembly, shared rate limits and snapshots; synthetic loopback only |
+| Bunkr album and file pages | [Link extraction](crates/jd-download/src/grab.rs) | [Synthetic HTML](crates/jd-download/tests/grab.rs) and [offline queue test](crates/jd-cli/tests/persistent.rs) | Static file and intermediate HTML only; dynamic generation unsupported; not a Java gate |
+| Live queued transfers | [Transfer paths](crates/jd-cli/src/transfer.rs) | [Interruption and overlap](crates/jd-cli/tests/crash.rs) | Conditional resume, durable parallel recovery, unknown-length streams, shared rate limits and snapshots; synthetic loopback only |
+| Desktop and monitoring | [iced client](desktop/), [loopback HTTP](crates/jd-download/src/local.rs) | [Process tests](crates/jd-cli/tests/persistent.rs) and desktop tests | Standalone client and read-only API; not a Java gate |
+| ZIP extraction | [archive](crates/jd-download/src/archive.rs) | [Synthetic archives](crates/jd-download/tests/archive.rs) | Bounded manual extraction, not a Java gate |
 | UnixSplitInputStream | [unixsplit](ports/unixsplit/native) | [Filename suffixes](evidence/unixsplit.md) | Two static filename exports gated, not file I/O or stream reading |
 | WebView2UrlFilter | [webviewhosts](ports/webviewhosts/native) | [Host extraction](evidence/webviewhosts.md) | One export gated; two address methods remain Java |
 | Two-hop redirects | [jd-form](crates/jd-form) | [Java comparison](evidence/browserflow.md) | Secure cookie replacement differs; queued transfers use a separate same-origin redirect loop |

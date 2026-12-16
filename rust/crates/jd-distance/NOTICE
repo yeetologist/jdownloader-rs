@@ -1,0 +1,4 @@
+Rust compatibility implementation of svn_browser/src/jd/utils/EditDistance.java.
+Original: Copyright (C) 2008 JD-Team support@jdownloader.org.
+GPL-3.0-or-later; see svn_trunk/ressourcen/license.txt.
+Distance algorithms: rapidfuzz (MIT); see Cargo.lock for the resolved release.

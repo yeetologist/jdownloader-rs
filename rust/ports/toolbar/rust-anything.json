@@ -1,0 +1,34 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "../../../svn_trunk/src/org/jdownloader/api/toolbar/specialurls",
+  "unit": "YouTubeSpecialUrlHandling.java",
+  "language": "java",
+  "kind": "ffi",
+  "crate_name": "toolbar",
+  "exports": [
+    {
+      "name": "handle",
+      "file": "YouTubeSpecialUrlHandling.java",
+      "line": 5,
+      "params": [
+        {
+          "name": "url",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "String",
+      "prototype": "org.jdownloader.api.toolbar.specialurls.YouTubeSpecialUrlHandling.handle(String url)"
+    }
+  ],
+  "classes": [],
+  "js_only": [],
+  "messages": true
+}

@@ -1,0 +1,8 @@
+{"fn":"handle","args":[null]}
+{"fn":"handle","args":[""]}
+{"fn":"handle","args":["https://www.youtube.com/watch?v=aB3_456-789&list=PL123#t=21"]}
+{"fn":"handle","args":["https://youtu.be/aB3_456-789?t=42"]}
+{"fn":"handle","args":["https://m.youtube.com/shorts/aB3_456-789"]}
+{"fn":"handle","args":["https://www.youtube.com/embed/aB3_456-789?start=42"]}
+{"fn":"handle","args":["https://example.invalid/é?q=🎵&title='\"<>\\"]}
+{"fn":"handle","args":[" \tbroken\u0000url\r\n"]}

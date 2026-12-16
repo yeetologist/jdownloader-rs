@@ -6,4 +6,6 @@ Read [PORT_MAP](PORT_MAP.md), [rules](RULES.md), [dependency candidates](DEPENDE
 
 The [ordered form caller](evidence/forms.md) now uses `jd-distance` directly. The optimized build matched 256 fixed and 256 additional scenarios (seed 1294725308), 740 recorded distance cases and 553 fresh ones (seed 597310638); the distance gate passed again. The original JNI benchmark predates the ASCII optimization. Form remains partially verified by a custom harness, not gated.
 
-Next: extend the isolated Java corpus to `InputField.parse` and `Form.parseInputFields`, including HTML entities, disabled controls, missing names, duplicate keys and selected options. Review actual behavior before choosing a parser crate. Preserve the ordered-field tests and the JNI gate. For a changed original, re-record in an isolated checkout and review the behavioral changes before replacing the baseline.
+[Field parser evidence](evidence/parser.md): both Java parsing paths now replay key, value and disabled state. The full verification chain passed for 470 recorded and 256 fresh HTML fragments, 512 ordered-form scenarios, 740 recorded and 551 fresh distance cases. The distance gate passed. No Form gate or app integration yet.
+
+Next: extend the Java reference runner to record `InputField.getElementType`, `isSubmitType`, property lookups, checkbox state and select option metadata. Preserve the existing snapshots and test `Form.getPreferredSubmit` against that richer model before attempting submission. Review upstream changes before replacing any recordings.

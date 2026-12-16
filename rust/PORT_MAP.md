@@ -5,7 +5,7 @@ Baseline: `224b8d9d`, rust-anything 6.1.0. **1 of 636 source units gated, 1 addi
 | Source | Native library | Verification | Status |
 | --- | --- | --- | --- |
 | [EditDistance](../svn_browser/src/jd/utils/EditDistance.java) | [jd-distance](crates/jd-distance) | [JNI](ports/edit-distance), [audit](evidence/edit-distance-audit.jsonl) | 3/3 methods gated, not enabled |
-| [Form and InputField](../svn_browser/src/jd/parser/html/) | [jd-form](crates/jd-form) using jd-distance | [Custom Java comparison](evidence/forms.md) | Ordered field operations only, no HTML parser or Form gate |
+| [Form and InputField](../svn_browser/src/jd/parser/html/) | [jd-form](crates/jd-form) using jd-distance | [Custom Java comparison](evidence/forms.md) | Ordered operations and [partial HTML parsing](evidence/parser.md); no Form gate |
 
 `units.jsonl` is the source inventory, not completion evidence. Analyzer results: 7,202 sources (1,046,970 LOC), 204 ready and 432 caution units; 223 tests and one build-path file outside source units are listed in `outside-analysis.txt`. One parse error in `svn_trunk/src/org/jdownloader/crosssystem/macos/` makes that unit partial. The server classification and zero UI files are not reliable for Swing. Hoster/decrypter directories contain 1,436/865 Java files; none verified.
 

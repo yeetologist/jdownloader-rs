@@ -5,6 +5,7 @@ mod case;
 pub mod chain;
 pub mod collision;
 pub mod context;
+pub mod cookiecache;
 pub mod delimiter;
 pub mod destination;
 pub mod disposition;

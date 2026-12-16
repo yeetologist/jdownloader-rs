@@ -18,6 +18,7 @@ pub mod header;
 pub mod headers;
 pub mod image;
 pub mod inherit;
+pub mod jar;
 pub mod length;
 pub mod mediatype;
 mod metadata;

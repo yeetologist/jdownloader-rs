@@ -18,4 +18,6 @@ The [ordered form caller](evidence/forms.md) now uses `jd-distance` directly. Th
 
 [Offline HTTP checks](evidence/offline-http.md): ten parallel jobs plus two integration suites, 6,434 rows including 340 delimiter harness rows (FORM_SEED=16122027). 91 workspace tests. EditDistance gate passed, 740 recorded and 555 separate fuzz cases (34214311). HTTP packages still partial, not gated or connected. `ParsedForm::checked_plan` supports explicit in-memory files; no implicit reads.
 
-Next: test response parsing and redirect state with synthetic offline adapters. Define destination authorization, cookie lifetime and scope, header forwarding and resource limits before introducing transport. No live traffic, personal data or automatic uploads. Review source licensing before broader use.
+[Offline response checks](evidence/responses.md): nine Java suites, 4,098 fixed plus 9,216 generated rows (16122028–16122031); 128 workspace tests. EditDistance gate passed, 740 recorded, 560 separate fuzz cases (452021836). One gated unit; four other packages partially checked. No HTTP gate or transport.
+
+Next: add bounded offline response framing and replay, including chunk decoding, truncation, HEAD and size limits. Define destination authorization, cookie expiry and scope enforcement, redirect body policy and resource limits before introducing transport. No live traffic, personal data or automatic uploads. Review source licensing before broader use.

@@ -14,6 +14,7 @@ pub mod parallel;
 pub mod progress;
 pub mod publish;
 pub mod queue;
+pub mod rangeget;
 pub mod ranges;
 pub mod reconcile;
 pub mod resume;

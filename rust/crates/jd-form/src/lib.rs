@@ -24,6 +24,7 @@ pub mod plan;
 pub mod postedit;
 pub mod postmode;
 pub mod postvars;
+pub mod redirect;
 pub mod routing;
 pub mod scope;
 pub mod submit;

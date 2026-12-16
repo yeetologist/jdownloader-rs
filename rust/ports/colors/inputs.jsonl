@@ -1,0 +1,317 @@
+{"fn": "rgb2cmyk", "args": [0]}
+{"fn": "rgb2hsv", "args": [0]}
+{"fn": "hexToRgb", "args": [0]}
+{"fn": "getRGB", "args": [0]}
+{"fn": "getRGBDistance", "args": [0]}
+{"fn": "rgb2lab", "args": [0, 0, 0]}
+{"fn": "rgbToHex", "args": [[0, 0, 0]]}
+{"fn": "getRGBColorDifference1", "args": [0, 0]}
+{"fn": "getRGBColorDifference1", "args": [0, -65536]}
+{"fn": "getRGBColorDifference1", "args": [0, 1193046]}
+{"fn": "getRGBColorDifference2", "args": [0, 0]}
+{"fn": "getRGBColorDifference2", "args": [0, -65536]}
+{"fn": "getRGBColorDifference2", "args": [0, 1193046]}
+{"fn": "getRGBColorDifference3", "args": [0, 0]}
+{"fn": "getRGBColorDifference3", "args": [0, -65536]}
+{"fn": "getRGBColorDifference3", "args": [0, 1193046]}
+{"fn": "getCMYKColorDifference1", "args": [0, 0]}
+{"fn": "getCMYKColorDifference1", "args": [0, -65536]}
+{"fn": "getCMYKColorDifference1", "args": [0, 1193046]}
+{"fn": "rgb2cmyk", "args": [16777215]}
+{"fn": "rgb2hsv", "args": [16777215]}
+{"fn": "hexToRgb", "args": [16777215]}
+{"fn": "getRGB", "args": [16777215]}
+{"fn": "getRGBDistance", "args": [16777215]}
+{"fn": "rgb2lab", "args": [255, 255, 255]}
+{"fn": "rgbToHex", "args": [[255, 255, 255]]}
+{"fn": "getRGBColorDifference1", "args": [16777215, 16777215]}
+{"fn": "getRGBColorDifference1", "args": [16777215, 0]}
+{"fn": "getRGBColorDifference1", "args": [16777215, 1193046]}
+{"fn": "getRGBColorDifference2", "args": [16777215, 16777215]}
+{"fn": "getRGBColorDifference2", "args": [16777215, 0]}
+{"fn": "getRGBColorDifference2", "args": [16777215, 1193046]}
+{"fn": "getRGBColorDifference3", "args": [16777215, 16777215]}
+{"fn": "getRGBColorDifference3", "args": [16777215, 0]}
+{"fn": "getRGBColorDifference3", "args": [16777215, 1193046]}
+{"fn": "getCMYKColorDifference1", "args": [16777215, 16777215]}
+{"fn": "getCMYKColorDifference1", "args": [16777215, 0]}
+{"fn": "getCMYKColorDifference1", "args": [16777215, 1193046]}
+{"fn": "rgb2cmyk", "args": [16711680]}
+{"fn": "rgb2hsv", "args": [16711680]}
+{"fn": "hexToRgb", "args": [16711680]}
+{"fn": "getRGB", "args": [16711680]}
+{"fn": "getRGBDistance", "args": [16711680]}
+{"fn": "rgb2lab", "args": [255, 0, 0]}
+{"fn": "rgbToHex", "args": [[255, 0, 0]]}
+{"fn": "getRGBColorDifference1", "args": [16711680, 16711680]}
+{"fn": "getRGBColorDifference1", "args": [16711680, 16777215]}
+{"fn": "getRGBColorDifference1", "args": [16711680, 1193046]}
+{"fn": "getRGBColorDifference2", "args": [16711680, 16711680]}
+{"fn": "getRGBColorDifference2", "args": [16711680, 16777215]}
+{"fn": "getRGBColorDifference2", "args": [16711680, 1193046]}
+{"fn": "getRGBColorDifference3", "args": [16711680, 16711680]}
+{"fn": "getRGBColorDifference3", "args": [16711680, 16777215]}
+{"fn": "getRGBColorDifference3", "args": [16711680, 1193046]}
+{"fn": "getCMYKColorDifference1", "args": [16711680, 16711680]}
+{"fn": "getCMYKColorDifference1", "args": [16711680, 16777215]}
+{"fn": "getCMYKColorDifference1", "args": [16711680, 1193046]}
+{"fn": "rgb2cmyk", "args": [65280]}
+{"fn": "rgb2hsv", "args": [65280]}
+{"fn": "hexToRgb", "args": [65280]}
+{"fn": "getRGB", "args": [65280]}
+{"fn": "getRGBDistance", "args": [65280]}
+{"fn": "rgb2lab", "args": [0, 255, 0]}
+{"fn": "rgbToHex", "args": [[0, 255, 0]]}
+{"fn": "getRGBColorDifference1", "args": [65280, 65280]}
+{"fn": "getRGBColorDifference1", "args": [65280, 16711680]}
+{"fn": "getRGBColorDifference1", "args": [65280, 1193046]}
+{"fn": "getRGBColorDifference2", "args": [65280, 65280]}
+{"fn": "getRGBColorDifference2", "args": [65280, 16711680]}
+{"fn": "getRGBColorDifference2", "args": [65280, 1193046]}
+{"fn": "getRGBColorDifference3", "args": [65280, 65280]}
+{"fn": "getRGBColorDifference3", "args": [65280, 16711680]}
+{"fn": "getRGBColorDifference3", "args": [65280, 1193046]}
+{"fn": "getCMYKColorDifference1", "args": [65280, 65280]}
+{"fn": "getCMYKColorDifference1", "args": [65280, 16711680]}
+{"fn": "getCMYKColorDifference1", "args": [65280, 1193046]}
+{"fn": "rgb2cmyk", "args": [255]}
+{"fn": "rgb2hsv", "args": [255]}
+{"fn": "hexToRgb", "args": [255]}
+{"fn": "getRGB", "args": [255]}
+{"fn": "getRGBDistance", "args": [255]}
+{"fn": "rgb2lab", "args": [0, 0, 255]}
+{"fn": "rgbToHex", "args": [[0, 0, 255]]}
+{"fn": "getRGBColorDifference1", "args": [255, 255]}
+{"fn": "getRGBColorDifference1", "args": [255, 65280]}
+{"fn": "getRGBColorDifference1", "args": [255, 1193046]}
+{"fn": "getRGBColorDifference2", "args": [255, 255]}
+{"fn": "getRGBColorDifference2", "args": [255, 65280]}
+{"fn": "getRGBColorDifference2", "args": [255, 1193046]}
+{"fn": "getRGBColorDifference3", "args": [255, 255]}
+{"fn": "getRGBColorDifference3", "args": [255, 65280]}
+{"fn": "getRGBColorDifference3", "args": [255, 1193046]}
+{"fn": "getCMYKColorDifference1", "args": [255, 255]}
+{"fn": "getCMYKColorDifference1", "args": [255, 65280]}
+{"fn": "getCMYKColorDifference1", "args": [255, 1193046]}
+{"fn": "rgb2cmyk", "args": [65535]}
+{"fn": "rgb2hsv", "args": [65535]}
+{"fn": "hexToRgb", "args": [65535]}
+{"fn": "getRGB", "args": [65535]}
+{"fn": "getRGBDistance", "args": [65535]}
+{"fn": "rgb2lab", "args": [0, 255, 255]}
+{"fn": "rgbToHex", "args": [[0, 255, 255]]}
+{"fn": "getRGBColorDifference1", "args": [65535, 65535]}
+{"fn": "getRGBColorDifference1", "args": [65535, 255]}
+{"fn": "getRGBColorDifference1", "args": [65535, 1193046]}
+{"fn": "getRGBColorDifference2", "args": [65535, 65535]}
+{"fn": "getRGBColorDifference2", "args": [65535, 255]}
+{"fn": "getRGBColorDifference2", "args": [65535, 1193046]}
+{"fn": "getRGBColorDifference3", "args": [65535, 65535]}
+{"fn": "getRGBColorDifference3", "args": [65535, 255]}
+{"fn": "getRGBColorDifference3", "args": [65535, 1193046]}
+{"fn": "getCMYKColorDifference1", "args": [65535, 65535]}
+{"fn": "getCMYKColorDifference1", "args": [65535, 255]}
+{"fn": "getCMYKColorDifference1", "args": [65535, 1193046]}
+{"fn": "rgb2cmyk", "args": [16776960]}
+{"fn": "rgb2hsv", "args": [16776960]}
+{"fn": "hexToRgb", "args": [16776960]}
+{"fn": "getRGB", "args": [16776960]}
+{"fn": "getRGBDistance", "args": [16776960]}
+{"fn": "rgb2lab", "args": [255, 255, 0]}
+{"fn": "rgbToHex", "args": [[255, 255, 0]]}
+{"fn": "getRGBColorDifference1", "args": [16776960, 16776960]}
+{"fn": "getRGBColorDifference1", "args": [16776960, 65535]}
+{"fn": "getRGBColorDifference1", "args": [16776960, 1193046]}
+{"fn": "getRGBColorDifference2", "args": [16776960, 16776960]}
+{"fn": "getRGBColorDifference2", "args": [16776960, 65535]}
+{"fn": "getRGBColorDifference2", "args": [16776960, 1193046]}
+{"fn": "getRGBColorDifference3", "args": [16776960, 16776960]}
+{"fn": "getRGBColorDifference3", "args": [16776960, 65535]}
+{"fn": "getRGBColorDifference3", "args": [16776960, 1193046]}
+{"fn": "getCMYKColorDifference1", "args": [16776960, 16776960]}
+{"fn": "getCMYKColorDifference1", "args": [16776960, 65535]}
+{"fn": "getCMYKColorDifference1", "args": [16776960, 1193046]}
+{"fn": "rgb2cmyk", "args": [16711935]}
+{"fn": "rgb2hsv", "args": [16711935]}
+{"fn": "hexToRgb", "args": [16711935]}
+{"fn": "getRGB", "args": [16711935]}
+{"fn": "getRGBDistance", "args": [16711935]}
+{"fn": "rgb2lab", "args": [255, 0, 255]}
+{"fn": "rgbToHex", "args": [[255, 0, 255]]}
+{"fn": "getRGBColorDifference1", "args": [16711935, 16711935]}
+{"fn": "getRGBColorDifference1", "args": [16711935, 16776960]}
+{"fn": "getRGBColorDifference1", "args": [16711935, 1193046]}
+{"fn": "getRGBColorDifference2", "args": [16711935, 16711935]}
+{"fn": "getRGBColorDifference2", "args": [16711935, 16776960]}
+{"fn": "getRGBColorDifference2", "args": [16711935, 1193046]}
+{"fn": "getRGBColorDifference3", "args": [16711935, 16711935]}
+{"fn": "getRGBColorDifference3", "args": [16711935, 16776960]}
+{"fn": "getRGBColorDifference3", "args": [16711935, 1193046]}
+{"fn": "getCMYKColorDifference1", "args": [16711935, 16711935]}
+{"fn": "getCMYKColorDifference1", "args": [16711935, 16776960]}
+{"fn": "getCMYKColorDifference1", "args": [16711935, 1193046]}
+{"fn": "rgb2cmyk", "args": [8421504]}
+{"fn": "rgb2hsv", "args": [8421504]}
+{"fn": "hexToRgb", "args": [8421504]}
+{"fn": "getRGB", "args": [8421504]}
+{"fn": "getRGBDistance", "args": [8421504]}
+{"fn": "rgb2lab", "args": [128, 128, 128]}
+{"fn": "rgbToHex", "args": [[128, 128, 128]]}
+{"fn": "getRGBColorDifference1", "args": [8421504, 8421504]}
+{"fn": "getRGBColorDifference1", "args": [8421504, 16711935]}
+{"fn": "getRGBColorDifference1", "args": [8421504, 1193046]}
+{"fn": "getRGBColorDifference2", "args": [8421504, 8421504]}
+{"fn": "getRGBColorDifference2", "args": [8421504, 16711935]}
+{"fn": "getRGBColorDifference2", "args": [8421504, 1193046]}
+{"fn": "getRGBColorDifference3", "args": [8421504, 8421504]}
+{"fn": "getRGBColorDifference3", "args": [8421504, 16711935]}
+{"fn": "getRGBColorDifference3", "args": [8421504, 1193046]}
+{"fn": "getCMYKColorDifference1", "args": [8421504, 8421504]}
+{"fn": "getCMYKColorDifference1", "args": [8421504, 16711935]}
+{"fn": "getCMYKColorDifference1", "args": [8421504, 1193046]}
+{"fn": "rgb2cmyk", "args": [66051]}
+{"fn": "rgb2hsv", "args": [66051]}
+{"fn": "hexToRgb", "args": [66051]}
+{"fn": "getRGB", "args": [66051]}
+{"fn": "getRGBDistance", "args": [66051]}
+{"fn": "rgb2lab", "args": [1, 2, 3]}
+{"fn": "rgbToHex", "args": [[1, 2, 3]]}
+{"fn": "getRGBColorDifference1", "args": [66051, 66051]}
+{"fn": "getRGBColorDifference1", "args": [66051, 8421504]}
+{"fn": "getRGBColorDifference1", "args": [66051, 1193046]}
+{"fn": "getRGBColorDifference2", "args": [66051, 66051]}
+{"fn": "getRGBColorDifference2", "args": [66051, 8421504]}
+{"fn": "getRGBColorDifference2", "args": [66051, 1193046]}
+{"fn": "getRGBColorDifference3", "args": [66051, 66051]}
+{"fn": "getRGBColorDifference3", "args": [66051, 8421504]}
+{"fn": "getRGBColorDifference3", "args": [66051, 1193046]}
+{"fn": "getCMYKColorDifference1", "args": [66051, 66051]}
+{"fn": "getCMYKColorDifference1", "args": [66051, 8421504]}
+{"fn": "getCMYKColorDifference1", "args": [66051, 1193046]}
+{"fn": "rgb2cmyk", "args": [16711681]}
+{"fn": "rgb2hsv", "args": [16711681]}
+{"fn": "hexToRgb", "args": [16711681]}
+{"fn": "getRGB", "args": [16711681]}
+{"fn": "getRGBDistance", "args": [16711681]}
+{"fn": "rgb2lab", "args": [255, 0, 1]}
+{"fn": "rgbToHex", "args": [[255, 0, 1]]}
+{"fn": "getRGBColorDifference1", "args": [16711681, 16711681]}
+{"fn": "getRGBColorDifference1", "args": [16711681, 66051]}
+{"fn": "getRGBColorDifference1", "args": [16711681, 1193046]}
+{"fn": "getRGBColorDifference2", "args": [16711681, 16711681]}
+{"fn": "getRGBColorDifference2", "args": [16711681, 66051]}
+{"fn": "getRGBColorDifference2", "args": [16711681, 1193046]}
+{"fn": "getRGBColorDifference3", "args": [16711681, 16711681]}
+{"fn": "getRGBColorDifference3", "args": [16711681, 66051]}
+{"fn": "getRGBColorDifference3", "args": [16711681, 1193046]}
+{"fn": "getCMYKColorDifference1", "args": [16711681, 16711681]}
+{"fn": "getCMYKColorDifference1", "args": [16711681, 66051]}
+{"fn": "getCMYKColorDifference1", "args": [16711681, 1193046]}
+{"fn": "rgb2cmyk", "args": [1193046]}
+{"fn": "rgb2hsv", "args": [1193046]}
+{"fn": "hexToRgb", "args": [1193046]}
+{"fn": "getRGB", "args": [1193046]}
+{"fn": "getRGBDistance", "args": [1193046]}
+{"fn": "rgb2lab", "args": [18, 52, 86]}
+{"fn": "rgbToHex", "args": [[18, 52, 86]]}
+{"fn": "getRGBColorDifference1", "args": [1193046, 1193046]}
+{"fn": "getRGBColorDifference1", "args": [1193046, 16711681]}
+{"fn": "getRGBColorDifference1", "args": [1193046, 1193046]}
+{"fn": "getRGBColorDifference2", "args": [1193046, 1193046]}
+{"fn": "getRGBColorDifference2", "args": [1193046, 16711681]}
+{"fn": "getRGBColorDifference2", "args": [1193046, 1193046]}
+{"fn": "getRGBColorDifference3", "args": [1193046, 1193046]}
+{"fn": "getRGBColorDifference3", "args": [1193046, 16711681]}
+{"fn": "getRGBColorDifference3", "args": [1193046, 1193046]}
+{"fn": "getCMYKColorDifference1", "args": [1193046, 1193046]}
+{"fn": "getCMYKColorDifference1", "args": [1193046, 16711681]}
+{"fn": "getCMYKColorDifference1", "args": [1193046, 1193046]}
+{"fn": "rgb2cmyk", "args": [-1]}
+{"fn": "rgb2hsv", "args": [-1]}
+{"fn": "hexToRgb", "args": [-1]}
+{"fn": "getRGB", "args": [-1]}
+{"fn": "getRGBDistance", "args": [-1]}
+{"fn": "rgb2lab", "args": [255, 255, 255]}
+{"fn": "rgbToHex", "args": [[255, 255, 255]]}
+{"fn": "getRGBColorDifference1", "args": [-1, -1]}
+{"fn": "getRGBColorDifference1", "args": [-1, 1193046]}
+{"fn": "getRGBColorDifference1", "args": [-1, 1193046]}
+{"fn": "getRGBColorDifference2", "args": [-1, -1]}
+{"fn": "getRGBColorDifference2", "args": [-1, 1193046]}
+{"fn": "getRGBColorDifference2", "args": [-1, 1193046]}
+{"fn": "getRGBColorDifference3", "args": [-1, -1]}
+{"fn": "getRGBColorDifference3", "args": [-1, 1193046]}
+{"fn": "getRGBColorDifference3", "args": [-1, 1193046]}
+{"fn": "getCMYKColorDifference1", "args": [-1, -1]}
+{"fn": "getCMYKColorDifference1", "args": [-1, 1193046]}
+{"fn": "getCMYKColorDifference1", "args": [-1, 1193046]}
+{"fn": "rgb2cmyk", "args": [-2147483648]}
+{"fn": "rgb2hsv", "args": [-2147483648]}
+{"fn": "hexToRgb", "args": [-2147483648]}
+{"fn": "getRGB", "args": [-2147483648]}
+{"fn": "getRGBDistance", "args": [-2147483648]}
+{"fn": "rgb2lab", "args": [0, 0, 0]}
+{"fn": "rgbToHex", "args": [[0, 0, 0]]}
+{"fn": "getRGBColorDifference1", "args": [-2147483648, -2147483648]}
+{"fn": "getRGBColorDifference1", "args": [-2147483648, -1]}
+{"fn": "getRGBColorDifference1", "args": [-2147483648, 1193046]}
+{"fn": "getRGBColorDifference2", "args": [-2147483648, -2147483648]}
+{"fn": "getRGBColorDifference2", "args": [-2147483648, -1]}
+{"fn": "getRGBColorDifference2", "args": [-2147483648, 1193046]}
+{"fn": "getRGBColorDifference3", "args": [-2147483648, -2147483648]}
+{"fn": "getRGBColorDifference3", "args": [-2147483648, -1]}
+{"fn": "getRGBColorDifference3", "args": [-2147483648, 1193046]}
+{"fn": "getCMYKColorDifference1", "args": [-2147483648, -2147483648]}
+{"fn": "getCMYKColorDifference1", "args": [-2147483648, -1]}
+{"fn": "getCMYKColorDifference1", "args": [-2147483648, 1193046]}
+{"fn": "rgb2cmyk", "args": [2147483647]}
+{"fn": "rgb2hsv", "args": [2147483647]}
+{"fn": "hexToRgb", "args": [2147483647]}
+{"fn": "getRGB", "args": [2147483647]}
+{"fn": "getRGBDistance", "args": [2147483647]}
+{"fn": "rgb2lab", "args": [255, 255, 255]}
+{"fn": "rgbToHex", "args": [[255, 255, 255]]}
+{"fn": "getRGBColorDifference1", "args": [2147483647, 2147483647]}
+{"fn": "getRGBColorDifference1", "args": [2147483647, -2147483648]}
+{"fn": "getRGBColorDifference1", "args": [2147483647, 1193046]}
+{"fn": "getRGBColorDifference2", "args": [2147483647, 2147483647]}
+{"fn": "getRGBColorDifference2", "args": [2147483647, -2147483648]}
+{"fn": "getRGBColorDifference2", "args": [2147483647, 1193046]}
+{"fn": "getRGBColorDifference3", "args": [2147483647, 2147483647]}
+{"fn": "getRGBColorDifference3", "args": [2147483647, -2147483648]}
+{"fn": "getRGBColorDifference3", "args": [2147483647, 1193046]}
+{"fn": "getCMYKColorDifference1", "args": [2147483647, 2147483647]}
+{"fn": "getCMYKColorDifference1", "args": [2147483647, -2147483648]}
+{"fn": "getCMYKColorDifference1", "args": [2147483647, 1193046]}
+{"fn": "rgb2cmyk", "args": [-65536]}
+{"fn": "rgb2hsv", "args": [-65536]}
+{"fn": "hexToRgb", "args": [-65536]}
+{"fn": "getRGB", "args": [-65536]}
+{"fn": "getRGBDistance", "args": [-65536]}
+{"fn": "rgb2lab", "args": [255, 0, 0]}
+{"fn": "rgbToHex", "args": [[255, 0, 0]]}
+{"fn": "getRGBColorDifference1", "args": [-65536, -65536]}
+{"fn": "getRGBColorDifference1", "args": [-65536, 2147483647]}
+{"fn": "getRGBColorDifference1", "args": [-65536, 1193046]}
+{"fn": "getRGBColorDifference2", "args": [-65536, -65536]}
+{"fn": "getRGBColorDifference2", "args": [-65536, 2147483647]}
+{"fn": "getRGBColorDifference2", "args": [-65536, 1193046]}
+{"fn": "getRGBColorDifference3", "args": [-65536, -65536]}
+{"fn": "getRGBColorDifference3", "args": [-65536, 2147483647]}
+{"fn": "getRGBColorDifference3", "args": [-65536, 1193046]}
+{"fn": "getCMYKColorDifference1", "args": [-65536, -65536]}
+{"fn": "getCMYKColorDifference1", "args": [-65536, 2147483647]}
+{"fn": "getCMYKColorDifference1", "args": [-65536, 1193046]}
+{"fn": "rgb2lab", "args": [10, 11, 12]}
+{"fn": "rgbToHex", "args": [[10, 11, 12]]}
+{"fn": "rgb2lab", "args": [23, 24, 25]}
+{"fn": "rgbToHex", "args": [[23, 24, 25]]}
+{"fn": "rgb2lab", "args": [-1, 256, 257]}
+{"fn": "rgbToHex", "args": [[-1, 256, 257]]}
+{"fn": "rgb2lab", "args": [2147483647, -2147483648, 42]}
+{"fn": "rgbToHex", "args": [[2147483647, -2147483648, 42]]}
+{"fn": "rgbToHex", "args": [null]}
+{"fn": "rgbToHex", "args": [[]]}
+{"fn": "rgbToHex", "args": [[1]]}
+{"fn": "rgbToHex", "args": [[1, 2]]}
+{"fn": "rgbToHex", "args": [[255, 255, 255, 0]]}

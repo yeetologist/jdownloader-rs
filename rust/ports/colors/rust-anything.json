@@ -1,0 +1,335 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "../../../svn_trunk/src/jd/nutils",
+  "unit": "Colors.java",
+  "language": "java",
+  "kind": "ffi",
+  "crate_name": "colors",
+  "exports": [
+    {
+      "name": "rgb2cmyk",
+      "file": "Colors.java",
+      "line": 43,
+      "params": [
+        {
+          "name": "rgb",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        }
+      ],
+      "returns": "number[]",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "float[]",
+      "prototype": "jd.nutils.Colors.rgb2cmyk(int rgb)"
+    },
+    {
+      "name": "rgb2lab",
+      "file": "Colors.java",
+      "line": 88,
+      "params": [
+        {
+          "name": "R",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        },
+        {
+          "name": "G",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        },
+        {
+          "name": "B",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        }
+      ],
+      "returns": "int[]",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "int[]",
+      "prototype": "jd.nutils.Colors.rgb2lab(int R, int G, int B)"
+    },
+    {
+      "name": "rgb2hsv",
+      "file": "Colors.java",
+      "line": 186,
+      "params": [
+        {
+          "name": "pixelValue",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        }
+      ],
+      "returns": "int[]",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "int[]",
+      "prototype": "jd.nutils.Colors.rgb2hsv(int pixelValue)"
+    },
+    {
+      "name": "rgbToHex",
+      "file": "Colors.java",
+      "line": 198,
+      "params": [
+        {
+          "name": "value",
+          "ts_type": "int[]",
+          "optional": false,
+          "rest": false,
+          "native_type": "int[]"
+        }
+      ],
+      "returns": "int",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "int",
+      "prototype": "jd.nutils.Colors.rgbToHex(int[] value)"
+    },
+    {
+      "name": "hexToRgb",
+      "file": "Colors.java",
+      "line": 246,
+      "params": [
+        {
+          "name": "value",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        }
+      ],
+      "returns": "int[]",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "int[]",
+      "prototype": "jd.nutils.Colors.hexToRgb(int value)"
+    },
+    {
+      "name": "getRGB",
+      "file": "Colors.java",
+      "line": 254,
+      "params": [
+        {
+          "name": "a",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        }
+      ],
+      "returns": "int[]",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "int[]",
+      "prototype": "jd.nutils.Colors.getRGB(int a)"
+    },
+    {
+      "name": "getRGBDistance",
+      "file": "Colors.java",
+      "line": 390,
+      "params": [
+        {
+          "name": "color",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        }
+      ],
+      "returns": "int",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "int",
+      "prototype": "jd.nutils.Colors.getRGBDistance(int color)"
+    },
+    {
+      "name": "getRGBColorDifference2",
+      "file": "Colors.java",
+      "line": 408,
+      "params": [
+        {
+          "name": "color",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        },
+        {
+          "name": "color2",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        }
+      ],
+      "returns": "number",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "double",
+      "prototype": "jd.nutils.Colors.getRGBColorDifference2(int color, int color2)"
+    },
+    {
+      "name": "getRGBColorDifference3",
+      "file": "Colors.java",
+      "line": 428,
+      "params": [
+        {
+          "name": "color",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        },
+        {
+          "name": "color2",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        }
+      ],
+      "returns": "number",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "double",
+      "prototype": "jd.nutils.Colors.getRGBColorDifference3(int color, int color2)"
+    },
+    {
+      "name": "getRGBColorDifference1",
+      "file": "Colors.java",
+      "line": 447,
+      "params": [
+        {
+          "name": "color",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        },
+        {
+          "name": "color2",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        }
+      ],
+      "returns": "number",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "double",
+      "prototype": "jd.nutils.Colors.getRGBColorDifference1(int color, int color2)"
+    },
+    {
+      "name": "getCMYKColorDifference1",
+      "file": "Colors.java",
+      "line": 466,
+      "params": [
+        {
+          "name": "rgbcolor",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        },
+        {
+          "name": "rgbcolor2",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        }
+      ],
+      "returns": "number",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "double",
+      "prototype": "jd.nutils.Colors.getCMYKColorDifference1(int rgbcolor, int rgbcolor2)"
+    }
+  ],
+  "classes": [],
+  "js_only": [
+    {
+      "name": "getColor",
+      "file": "Colors.java",
+      "line": 30,
+      "reason": "uses the class `Color`"
+    },
+    {
+      "name": "getColorDifference",
+      "file": "Colors.java",
+      "line": 68,
+      "reason": "overloaded: one name, several signatures"
+    },
+    {
+      "name": "rgb2hsb",
+      "file": "Colors.java",
+      "line": 169,
+      "reason": "overloaded: one name, several signatures"
+    },
+    {
+      "name": "mixColors",
+      "file": "Colors.java",
+      "line": 212,
+      "reason": "overloaded: one name, several signatures"
+    },
+    {
+      "name": "getHueColorDifference",
+      "file": "Colors.java",
+      "line": 266,
+      "reason": "overloaded: one name, several signatures"
+    },
+    {
+      "name": "getHueColorDifference360",
+      "file": "Colors.java",
+      "line": 295,
+      "reason": "overloaded: one name, several signatures"
+    },
+    {
+      "name": "getSaturationColorDifference",
+      "file": "Colors.java",
+      "line": 324,
+      "reason": "overloaded: one name, several signatures"
+    },
+    {
+      "name": "getBrightnessColorDifference",
+      "file": "Colors.java",
+      "line": 353,
+      "reason": "overloaded: one name, several signatures"
+    }
+  ],
+  "messages": true
+}

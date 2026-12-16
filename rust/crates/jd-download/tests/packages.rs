@@ -1,4 +1,5 @@
 use jd_download::{
+    catalog::Catalog,
     checkpoint::JobId,
     packages::{Error, Package, Packages},
 };
@@ -167,5 +168,164 @@ async fn rejects_invalid_stored_priority_and_orphan_binding() -> Result {
     assert_eq!(reopened.assignments().await, Err(Error::Corrupt));
     conn.execute("DELETE FROM packages", ()).await?;
     assert_eq!(reopened.assignments().await, Err(Error::Corrupt));
+    Ok(())
+}
+
+#[tokio::test]
+async fn migrates_v1_and_preserves_bindings_through_rename_and_removal() -> Result {
+    let dir = tempdir()?;
+    let path = dir.path().join("packages.db");
+    let original = package("old", dir.path(), -1);
+    let other = package("other", dir.path(), 0);
+    {
+        let db = Builder::new_local(path.to_str().ok_or("invalid path")?)
+            .build()
+            .await?;
+        let conn = db.connect()?;
+        conn.execute_batch(
+            "CREATE TABLE packages (name TEXT NOT NULL, folder TEXT NOT NULL, priority INTEGER NOT NULL) STRICT;
+             CREATE UNIQUE INDEX package_names ON packages (name);
+             CREATE TABLE package_bindings (job INTEGER PRIMARY KEY, name TEXT NOT NULL) STRICT;
+             PRAGMA user_version = 1;",
+        ).await?;
+        let folder = dir.path().to_str().ok_or("invalid folder")?;
+        conn.execute(
+            "INSERT INTO packages VALUES ('old', ?, -1), ('other', ?, 0)",
+            [folder, folder],
+        )
+        .await?;
+        conn.execute(
+            "INSERT INTO package_bindings VALUES (1, 'old'), (-1, 'old'), (2, 'other')",
+            (),
+        )
+        .await?;
+    }
+    let packages = Packages::open(&path).await?;
+    assert_eq!(packages.list().await?, [other.clone(), original]);
+    let db = Builder::new_local(path.to_str().ok_or("invalid path")?)
+        .build()
+        .await?;
+    let version = db
+        .connect()?
+        .prepare("PRAGMA user_version")
+        .await?
+        .query_row(())
+        .await?
+        .get::<i64>(0)?;
+    assert_eq!(version, 2);
+    drop(db);
+    let renamed = package("New's", &dir.path().join("new"), i32::MAX);
+    packages.edit("old", &renamed).await?;
+    drop(packages);
+    let packages = Packages::open(&path).await?;
+    let first = JobId(1);
+    let last = JobId(u64::MAX);
+    assert_eq!(packages.list().await?, [renamed.clone(), other.clone()]);
+    assert_eq!(
+        packages.assignments().await?,
+        HashMap::from([
+            (first, renamed.clone()),
+            (last, renamed.clone()),
+            (JobId(2), other.clone())
+        ])
+    );
+    assert_eq!(packages.remove("old").await, Err(Error::Missing));
+    assert_eq!(packages.remove(&renamed.name).await, Err(Error::Bound));
+    packages.unbind(last).await?;
+    assert_eq!(packages.unbind(last).await, Err(Error::MissingBinding));
+    assert_eq!(packages.remove(&renamed.name).await, Err(Error::Bound));
+    packages.unbind(first).await?;
+    packages.remove(&renamed.name).await?;
+    drop(packages);
+    let reopened = Packages::open(&path).await?;
+    assert_eq!(reopened.list().await?, std::slice::from_ref(&other));
+    assert_eq!(
+        reopened.assignments().await?,
+        HashMap::from([(JobId(2), other)])
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn in_place_edit_updates_priority_but_only_future_job_destinations() -> Result {
+    let dir = tempdir()?;
+    let packages = Packages::open(&dir.path().join("packages.db")).await?;
+    let path = dir.path().join("catalog.db");
+    let catalog = Catalog::open(&path).await?;
+    let original = package("files", dir.path(), i32::MIN);
+    packages.add(&original).await?;
+    let url = "https://example.invalid/file";
+    let first = catalog
+        .add(url, &original.folder.join("file"), None)
+        .await?;
+    packages.bind(first.id, &original.name).await?;
+    let edited = package("files", &dir.path().join("new"), 7);
+    packages.edit(&original.name, &edited).await?;
+    assert_eq!(packages.assignments().await?.get(&first.id), Some(&edited));
+    let current = packages.list().await?.pop().ok_or("missing package")?;
+    let next = catalog.add(url, &current.folder.join("file"), None).await?;
+    packages.bind(next.id, &current.name).await?;
+    drop(catalog);
+    let jobs = Catalog::open(&path).await?.list().await?;
+    assert_eq!(jobs[0].output, original.folder.join("file"));
+    assert_eq!(jobs[1].output, edited.folder.join("file"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn rejected_changes_preserve_packages_and_bindings_on_disk() -> Result {
+    let dir = tempdir()?;
+    let path = dir.path().join("packages.db");
+    let packages = Packages::open(&path).await?;
+    let original = package("one", dir.path(), 0);
+    let other = package("two", dir.path(), -1);
+    packages.add(&original).await?;
+    packages.add(&other).await?;
+    packages.bind(JobId(3), "one").await?;
+    assert_eq!(packages.edit("one", &other).await, Err(Error::Duplicate));
+    let valid = package("new", dir.path(), 1);
+    assert_eq!(packages.edit("missing", &valid).await, Err(Error::Missing));
+    assert_eq!(packages.edit("..", &valid).await, Err(Error::InvalidName));
+    assert_eq!(packages.remove("..").await, Err(Error::InvalidName));
+    assert_eq!(
+        packages.edit("one", &package("a/b", dir.path(), 1)).await,
+        Err(Error::InvalidName)
+    );
+    assert_eq!(
+        packages
+            .edit("one", &package("new", Path::new("relative"), 1))
+            .await,
+        Err(Error::InvalidFolder)
+    );
+    assert_eq!(packages.remove("one").await, Err(Error::Bound));
+    drop(packages);
+    let reopened = Packages::open(&path).await?;
+    assert_eq!(reopened.list().await?, [original.clone(), other]);
+    assert_eq!(
+        reopened.assignments().await?,
+        HashMap::from([(JobId(3), original)])
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn binding_write_failure_rolls_back_package_update() -> Result {
+    let dir = tempdir()?;
+    let path = dir.path().join("packages.db");
+    let packages = Packages::open(&path).await?;
+    let original = package("old", dir.path(), 0);
+    packages.add(&original).await?;
+    let db = Builder::new_local(path.to_str().ok_or("invalid path")?)
+        .build()
+        .await?;
+    db.connect()?
+        .execute("DROP TABLE package_bindings", ())
+        .await?;
+    let replacement = package("new", &dir.path().join("new"), 5);
+    assert_eq!(
+        packages.edit("old", &replacement).await,
+        Err(Error::Database)
+    );
+    assert_eq!(packages.list().await?, [original]);
     Ok(())
 }

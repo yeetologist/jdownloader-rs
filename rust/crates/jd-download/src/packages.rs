@@ -3,6 +3,7 @@ use std::{
     collections::HashMap,
     fmt, fs, io,
     path::{Component, Path, PathBuf},
+    time::Duration,
 };
 use turso::{Builder, Connection, Database, Row, transaction::TransactionBehavior};
 
@@ -11,6 +12,7 @@ const PACKAGES: &str = "CREATE TABLE packages (name TEXT NOT NULL, folder TEXT N
 const NAMES: &str = "CREATE UNIQUE INDEX package_names ON packages (name)";
 const BINDINGS: &str =
     "CREATE TABLE package_bindings (job INTEGER PRIMARY KEY, name TEXT NOT NULL) STRICT";
+const BINDING_NAMES: &str = "CREATE INDEX package_binding_names ON package_bindings (name)";
 
 #[derive(Clone, Eq, PartialEq)]
 pub struct Package {
@@ -35,6 +37,8 @@ pub enum Error {
     InvalidFolder,
     Duplicate,
     Missing,
+    Bound,
+    MissingBinding,
     Corrupt,
     Database,
 }
@@ -48,6 +52,8 @@ impl fmt::Display for Error {
             Self::InvalidFolder => "expected an absolute package folder without parent traversal",
             Self::Duplicate => "package name already exists",
             Self::Missing => "package not found",
+            Self::Bound => "package still has bound jobs",
+            Self::MissingBinding => "package binding not found",
             Self::Corrupt => "invalid stored package or binding",
             Self::Database => "package database operation failed",
         })
@@ -70,16 +76,23 @@ pub struct Packages(Database);
 impl Packages {
     pub async fn open(path: &Path) -> Result<Self> {
         let db = Builder::new_local(local_name(path)?).build().await?;
-        let mut conn = db.connect()?;
+        let packages = Self(db);
+        packages.write(initialize).await?;
+        Ok(packages)
+    }
+
+    async fn write(&self, apply: impl AsyncFnOnce(&Connection) -> Result<()>) -> Result<()> {
+        let mut conn = self.0.connect()?;
+        conn.busy_timeout(Duration::from_secs(2))?;
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .await?;
-        if let Err(error) = initialize(&tx).await {
+        if let Err(error) = apply(&tx).await {
             tx.finish().await?;
             return Err(error);
         }
         tx.commit().await?;
-        Ok(Self(db))
+        Ok(())
     }
 
     pub async fn add(&self, package: &Package) -> Result<()> {
@@ -97,6 +110,60 @@ impl Packages {
             return Err(Error::Duplicate);
         }
         Ok(())
+    }
+
+    pub async fn edit(&self, name: &str, replacement: &Package) -> Result<()> {
+        validate_name(name)?;
+        let folder = replacement.validate()?;
+        let target = replacement.name.as_str();
+        self.write(async |conn| {
+            if name != target
+                && exists(conn, "SELECT 1 FROM packages WHERE name = ?", target).await?
+            {
+                return Err(Error::Duplicate);
+            }
+            let changed = conn
+                .execute(
+                    "UPDATE packages SET name = ?, folder = ?, priority = ? WHERE name = ?",
+                    (target, folder, i64::from(replacement.priority), name),
+                )
+                .await?;
+            if changed == 0 {
+                return Err(Error::Missing);
+            }
+            if name != target {
+                conn.execute(
+                    "UPDATE package_bindings SET name = ? WHERE name = ?",
+                    (target, name),
+                )
+                .await?;
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    pub async fn remove(&self, name: &str) -> Result<()> {
+        validate_name(name)?;
+        self.write(async |conn| {
+            if exists(
+                conn,
+                "SELECT 1 FROM package_bindings WHERE name = ? LIMIT 1",
+                name,
+            )
+            .await?
+            {
+                return Err(Error::Bound);
+            }
+            let changed = conn
+                .execute("DELETE FROM packages WHERE name = ?", [name])
+                .await?;
+            if changed == 0 {
+                return Err(Error::Missing);
+            }
+            Ok(())
+        })
+        .await
     }
 
     pub async fn list(&self) -> Result<Vec<Package>> {
@@ -127,6 +194,22 @@ impl Packages {
         Ok(())
     }
 
+    pub async fn unbind(&self, id: JobId) -> Result<()> {
+        self.write(async |conn| {
+            let changed = conn
+                .execute(
+                    "DELETE FROM package_bindings WHERE job = ?",
+                    [id.0.cast_signed()],
+                )
+                .await?;
+            if changed == 0 {
+                return Err(Error::MissingBinding);
+            }
+            Ok(())
+        })
+        .await
+    }
+
     pub async fn assignments(&self) -> Result<HashMap<JobId, Package>> {
         let conn = self.0.connect()?;
         let mut rows = conn
@@ -143,6 +226,10 @@ impl Packages {
         }
         Ok(assignments)
     }
+}
+
+async fn exists(conn: &Connection, sql: &str, name: &str) -> Result<bool> {
+    Ok(conn.query(sql, [name]).await?.next().await?.is_some())
 }
 
 fn validate_name(name: &str) -> Result<()> {
@@ -214,28 +301,33 @@ async fn initialize(conn: &Connection) -> Result<()> {
         .query_row(())
         .await?
         .get::<i64>(0)?;
+    let expected: &[&str] = match version {
+        0 => &[],
+        1 => &[BINDINGS, NAMES, PACKAGES],
+        2 => &[BINDING_NAMES, BINDINGS, NAMES, PACKAGES],
+        _ => return Err(Error::InvalidSchema),
+    };
     let mut schema = conn
         .query("SELECT sql FROM sqlite_schema ORDER BY name", ())
         .await?;
-    match version {
-        0 if schema.next().await?.is_none() => {
-            drop(schema);
-            for statement in [PACKAGES, NAMES, BINDINGS, "PRAGMA user_version = 1"] {
-                conn.execute(statement, ()).await?;
-            }
+    for &statement in expected {
+        let row = schema.next().await?.ok_or(Error::InvalidSchema)?;
+        if row.get::<String>(0)? != statement {
+            return Err(Error::InvalidSchema);
         }
-        1 => {
-            for expected in [BINDINGS, NAMES, PACKAGES] {
-                let row = schema.next().await?.ok_or(Error::InvalidSchema)?;
-                if row.get::<String>(0)? != expected {
-                    return Err(Error::InvalidSchema);
-                }
-            }
-            if schema.next().await?.is_some() {
-                return Err(Error::InvalidSchema);
-            }
+    }
+    if schema.next().await?.is_some() {
+        return Err(Error::InvalidSchema);
+    }
+    drop(schema);
+    if version == 0 {
+        for statement in [PACKAGES, NAMES, BINDINGS] {
+            conn.execute(statement, ()).await?;
         }
-        _ => return Err(Error::InvalidSchema),
+    }
+    if version < 2 {
+        conn.execute(BINDING_NAMES, ()).await?;
+        conn.execute("PRAGMA user_version = 2", ()).await?;
     }
     Ok(())
 }

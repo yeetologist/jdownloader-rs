@@ -1,0 +1,171 @@
+use jd_download::staging::{Error, Stage};
+use jd_form::{incremental, limits::Limits, redirect::Method};
+use std::fs;
+use std::io::{self, Write};
+use std::thread;
+use tempfile::tempdir;
+
+type Test = Result<(), Box<dyn std::error::Error + Send + Sync>>;
+
+#[test]
+fn only_uses_existing_directory() -> Test {
+    let dir = tempdir()?;
+    let missing = dir.path().join("missing");
+    assert!(
+        matches!(Stage::new(&missing, 1), Err(Error::Create(e)) if e.kind() == io::ErrorKind::NotFound)
+    );
+    assert!(!missing.exists());
+    fs::write(&missing, b"original")?;
+    assert!(matches!(Stage::new(&missing, 1), Err(Error::Create(_))));
+    assert_eq!(fs::read(&missing)?, b"original");
+    Ok(())
+}
+
+#[test]
+fn seal_hands_off_without_publishing() -> Test {
+    let dir = tempdir()?;
+    let destination = dir.path().join("object");
+    fs::write(&destination, b"old")?;
+    let mut stage = Stage::new(dir.path(), u64::MAX)?;
+    assert_eq!(stage.progress(), 0);
+    stage.write_all(b"new")?;
+    stage.flush()?;
+    stage.write_all(b" bytes")?;
+    assert_eq!(stage.progress(), 9);
+    let sealed = stage.seal(9)?;
+    assert_eq!(sealed.path().parent(), Some(dir.path()));
+    assert_eq!(fs::read(sealed.path())?, b"new bytes");
+    assert_eq!(fs::read(destination)?, b"old");
+    drop(sealed);
+    assert_eq!(dir.path().read_dir()?.count(), 1);
+    Ok(())
+}
+
+#[test]
+fn over_limit_is_atomic_and_terminal() -> Test {
+    let dir = tempdir()?;
+    let mut stage = Stage::new(dir.path(), 5)?;
+    stage.write_all(b"abc")?;
+    let error = stage.write(b"def").err().ok_or("write succeeded")?;
+    assert!(matches!(
+        error.get_ref().and_then(|e| e.downcast_ref::<Error>()),
+        Some(Error::Limit { max_len: 5, .. })
+    ));
+    assert_eq!(stage.progress(), 3);
+    assert!(stage.is_poisoned());
+    assert!(stage.write_all(b"de").is_err());
+    assert!(stage.flush().is_err());
+    assert!(matches!(stage.seal(3), Err(Error::Poisoned)));
+    assert_eq!(dir.path().read_dir()?.count(), 0);
+    Ok(())
+}
+
+#[test]
+fn exact_length_boundaries() -> Test {
+    let dir = tempdir()?;
+    for len in [0, 1, 2, 127, 4095, 4096, 4097, 8191, 8192, 8193, 32769] {
+        let bytes: Vec<_> = (0..len).map(|i: usize| (i * 31).to_le_bytes()[0]).collect();
+        for chunk in [1, 73, 8192] {
+            let mut stage = Stage::new(dir.path(), len as u64)?;
+            for part in bytes.chunks(chunk) {
+                stage.write_all(part)?;
+            }
+            assert_eq!(stage.write(&[])?, 0);
+            let sealed = stage.seal(len as u64)?;
+            assert_eq!(fs::read(sealed.path())?, bytes);
+        }
+        for expected in [(len as u64).wrapping_sub(1), len as u64 + 1] {
+            let mut stage = Stage::new(dir.path(), u64::MAX)?;
+            stage.write_all(&bytes)?;
+            assert!(
+                matches!(stage.seal(expected), Err(Error::Length { actual, .. }) if actual == len as u64)
+            );
+        }
+        assert_eq!(dir.path().read_dir()?.count(), 0);
+    }
+    Ok(())
+}
+
+#[test]
+fn concurrent_stages_are_independent() -> Test {
+    let dir = tempdir()?;
+    let workers: Vec<_> = (0..12_u8)
+        .map(|id| {
+            let path = dir.path().to_owned();
+            thread::spawn(
+                move || -> Result<_, Box<dyn std::error::Error + Send + Sync>> {
+                    let mut stage = Stage::new(&path, 512)?;
+                    stage.write_all(&[id; 512])?;
+                    match id % 3 {
+                        0 => stage.abort()?,
+                        1 => drop(stage),
+                        _ => return Ok(Some((id, stage.seal(512)?))),
+                    }
+                    Ok(None)
+                },
+            )
+        })
+        .collect();
+    let mut files = Vec::new();
+    for worker in workers {
+        if let Some(file) = worker.join().map_err(|_| "worker failed")?? {
+            files.push(file);
+        }
+    }
+    assert_eq!(files.len(), 4);
+    assert_eq!(dir.path().read_dir()?.count(), 4);
+    for (id, file) in files {
+        assert_eq!(fs::read(file.path())?, [id; 512]);
+    }
+    assert_eq!(dir.path().read_dir()?.count(), 0);
+    Ok(())
+}
+
+#[test]
+fn abort_after_late_replay_error_and_retry() -> Test {
+    let dir = tempdir()?;
+    let limits = Limits {
+        head: 1024,
+        encoded: 1024,
+        decoded: 1024,
+        ratio: 10,
+    };
+    let mut stage = Stage::new(dir.path(), 3)?;
+    let mut bad = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\nHost: invalid\r\n\r\n".as_slice();
+    assert!(matches!(
+        incremental::replay(&mut bad, &mut stage, Method::Get, limits),
+        Err(incremental::Error::Trailer(_))
+    ));
+    assert_eq!(stage.progress(), 3);
+    stage.abort()?;
+    assert_eq!(dir.path().read_dir()?.count(), 0);
+    let mut good = b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nxyz".as_slice();
+    let mut retry = Stage::new(dir.path(), 3)?;
+    let receipt = incremental::replay(&mut good, &mut retry, Method::Get, limits)?;
+    let file = retry.seal(receipt.written)?;
+    assert_eq!(fs::read(file.path())?, b"xyz");
+    Ok(())
+}
+
+#[test]
+fn seal_rechecks_file_length() -> Test {
+    let dir = tempdir()?;
+    let mut stage = Stage::new(dir.path(), 8)?;
+    stage.write_all(b"complete")?;
+    let path = dir
+        .path()
+        .read_dir()?
+        .next()
+        .ok_or("missing stage")??
+        .path();
+    fs::OpenOptions::new().write(true).open(&path)?.set_len(2)?;
+    assert!(matches!(
+        stage.seal(8),
+        Err(Error::Length {
+            expected: 8,
+            actual: 2
+        })
+    ));
+    assert!(!path.exists());
+    Ok(())
+}

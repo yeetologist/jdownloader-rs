@@ -14,7 +14,7 @@ I am neither affiliated with the (awesome) JDownloader project, nor with the [co
 ## Unofficial Rust migration
 
 This branch keeps the four Java reference trees intact. The [Rust workspace](rust/)
-currently provides a verified edit-distance library, **not a runnable downloader**.
+currently provides edit-distance and ordered form-field libraries, **not a runnable downloader**.
 See the [port map](rust/PORT_MAP.md) and [developer handoff](rust/HANDOFF.md).
 Run `cargo test --locked --manifest-path rust/Cargo.toml` for the native tests or
 `bash rust/tools/verify.sh` for the isolated Java comparison with rust-anything.

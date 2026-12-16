@@ -128,14 +128,9 @@ fn decode(bytes: &[u8]) -> String {
 }
 
 fn split_lines(text: &str) -> Vec<&str> {
-    let mut lines: Vec<&str> = text
-        .split('\n')
-        .map(|line| line.strip_suffix('\r').unwrap_or(line))
-        .collect();
-    if lines.len() > 1 {
-        while lines.last() == Some(&"") {
-            lines.pop();
-        }
+    let mut lines: Vec<_> = text.lines().collect();
+    while lines.last() == Some(&"") {
+        lines.pop();
     }
     lines
 }
@@ -211,4 +206,9 @@ pub fn parse(bytes: &[u8]) -> Result<Response, Error> {
     };
     response.body = body.to_vec();
     Ok(response)
+}
+
+#[test]
+fn only_strip_carriage_return_before_line_feed() {
+    assert_eq!(split_lines("A\r\nB\nC\r"), ["A", "B", "C\r"]);
 }

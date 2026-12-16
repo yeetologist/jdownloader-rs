@@ -31,6 +31,9 @@ impl Form {
         for field in &self.fields {
             let key = field.key.as_deref();
             let edits = jd_distance::distance(query, key)?;
+            if edits == 0 {
+                return Ok(key);
+            }
             if edits < minimum {
                 best = key;
                 minimum = edits;

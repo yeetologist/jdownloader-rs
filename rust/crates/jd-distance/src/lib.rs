@@ -23,8 +23,15 @@ pub fn damerau_distance(left: Option<&str>, right: Option<&str>) -> Result<i32, 
 }
 
 pub fn distance(left: Option<&str>, right: Option<&str>) -> Result<i32, Error> {
-    let left = units(left.unwrap_or_default())?;
-    let right = units(right.unwrap_or_default())?;
+    let left = left.unwrap_or_default();
+    let right = right.unwrap_or_default();
+    if left.is_ascii() && right.is_ascii() {
+        i32::try_from(left.len().max(right.len())).map_err(|_| Error::TooLong)?;
+        return i32::try_from(levenshtein::distance(left.bytes(), right.bytes()))
+            .map_err(|_| Error::TooLong);
+    }
+    let left = units(left)?;
+    let right = units(right)?;
     i32::try_from(levenshtein::distance(left, right)).map_err(|_| Error::TooLong)
 }
 

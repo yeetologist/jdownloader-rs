@@ -7,6 +7,8 @@ export TMPDIR="$scratch"
 runner=FormCases
 case ${1:-} in
     parser) runner=ParserCases; shift ;;
+    metadata) runner=MetadataCases; shift ;;
+    submit) runner=SubmitCases; shift ;;
     selection) runner=SelectionCases; shift ;;
 esac
 cp='svn_browser/libs/*:svn_utils/libs/*:svn_utils/dev_libs/*'

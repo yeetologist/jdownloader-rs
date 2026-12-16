@@ -18,6 +18,19 @@ cmp rust/fixtures/parser.jsonl "$scratch/parser.jsonl"
 cmp rust/fixtures/parser-mixed.jsonl "$web_cases"
 bash rust/tools/form-reference.sh parser "$seed" > "$scratch/fresh-parser.jsonl"
 JD_PARSER_CASES="$scratch/fresh-parser.jsonl" cargo test --locked --manifest-path rust/Cargo.toml -p jd-form --test parser
+for kind in metadata submit selection; do
+    args=()
+    if [[ $kind == selection ]]; then args=(65001); fi
+    bash rust/tools/form-reference.sh "$kind" "${args[@]}" > "$scratch/$kind.jsonl"
+    if [[ $kind == submit ]]; then
+        bash rust/tools/form-reference.sh submit 20261216 >> "$scratch/$kind.jsonl"
+    fi
+    cmp "rust/fixtures/$kind.jsonl" "$scratch/$kind.jsonl"
+    bash rust/tools/form-reference.sh "$kind" "$seed" > "$scratch/fresh-$kind.jsonl"
+    test "$(wc -l < "$scratch/fresh-$kind.jsonl")" -eq 256
+    env "JD_${kind^^}_CASES=$scratch/fresh-$kind.jsonl" \
+        cargo test --locked --manifest-path rust/Cargo.toml -p jd-form --test "$kind"
+done
 mkdir -p "$scratch/rust" "$scratch/svn_browser/src/jd"
 cp -R svn_browser/src/jd/utils "$scratch/svn_browser/src/jd/"
 git ls-files -z rust/ports rust/crates rust/Cargo.toml rust/Cargo.lock rust/clippy.toml | tar --null -T - -cf - | tar -xf - -C "$scratch"

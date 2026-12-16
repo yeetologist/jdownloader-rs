@@ -6,6 +6,7 @@ trap 'rm -rf "$scratch"' EXIT
 export TMPDIR="$scratch"
 runner=FormCases
 case ${1:-} in
+    plan) runner=PlanCases; shift ;;
     parser) runner=ParserCases; shift ;;
     metadata) runner=MetadataCases; shift ;;
     submit) runner=SubmitCases; shift ;;

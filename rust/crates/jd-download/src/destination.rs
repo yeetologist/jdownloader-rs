@@ -1,7 +1,11 @@
-use crate::publish::{Collision, NameError, validate_name};
+use crate::{
+    publish::{self, Collision, NameError, PublishErrorKind, validate_name},
+    staging::{self, Stage},
+};
 use std::{
     collections::HashSet,
-    fmt, io,
+    fmt,
+    io::{self, Write},
     path::{Path, PathBuf},
     sync::{LazyLock, Mutex, MutexGuard, PoisonError},
 };
@@ -9,6 +13,8 @@ use std::{
 #[derive(Debug)]
 pub enum Error {
     RelativeRoot,
+    Stage(staging::Error),
+    Publish(PublishErrorKind),
     NotDirectory(PathBuf),
     Inspect { path: PathBuf, source: io::Error },
     InvalidName(NameError),
@@ -18,6 +24,8 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Stage(e) => e.fmt(f),
+            Self::Publish(e) => e.fmt(f),
             Self::RelativeRoot => f.write_str("trusted destination root must be absolute"),
             Self::NotDirectory(path) => write!(f, "not a directory: {}", path.display()),
             Self::Inspect { path, source } => {
@@ -36,8 +44,11 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Inspect { source, .. } => Some(source),
-            Self::InvalidName(e) => Some(e),
+            Self::Stage(e) => Some(e),
+            Self::Inspect { source, .. } | Self::Publish(PublishErrorKind::Io { source, .. }) => {
+                Some(source)
+            }
+            Self::InvalidName(e) | Self::Publish(PublishErrorKind::InvalidName(e)) => Some(e),
             _ => None,
         }
     }
@@ -46,6 +57,17 @@ impl std::error::Error for Error {
 fn claims() -> MutexGuard<'static, HashSet<PathBuf>> {
     static ACTIVE: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Mutex::default);
     ACTIVE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn check_directory(path: &Path) -> Result<(), Error> {
+    let metadata = path.symlink_metadata().map_err(|source| Error::Inspect {
+        path: path.to_owned(),
+        source,
+    })?;
+    if !metadata.is_dir() {
+        return Err(Error::NotDirectory(path.to_owned()));
+    }
+    Ok(())
 }
 
 #[derive(Clone, Debug)]
@@ -62,7 +84,7 @@ impl Root {
             source,
         })?;
         let root = Self(canonical);
-        root.check_directory()?;
+        check_directory(root.path())?;
         Ok(root)
     }
 
@@ -71,20 +93,9 @@ impl Root {
         &self.0
     }
 
-    fn check_directory(&self) -> Result<(), Error> {
-        let metadata = self.0.symlink_metadata().map_err(|source| Error::Inspect {
-            path: self.0.clone(),
-            source,
-        })?;
-        if !metadata.is_dir() {
-            return Err(Error::NotDirectory(self.0.clone()));
-        }
-        Ok(())
-    }
-
     pub fn reserve(&self, name: &str, policy: Collision) -> Result<Reservation, Error> {
         validate_name(name).map_err(Error::InvalidName)?;
-        self.check_directory()?;
+        check_directory(self.path())?;
         let max_suffix = match policy {
             Collision::Fail => 0,
             Collision::Numbered { max_suffix } => max_suffix,
@@ -145,10 +156,60 @@ impl Reservation {
     pub fn name(&self) -> &str {
         &self.name
     }
+
+    pub fn stage(self, expected: u64) -> Result<Staged, Error> {
+        let parent = self.path.parent().ok_or(Error::RelativeRoot)?;
+        check_directory(parent)?;
+        let stage = Stage::new(parent, expected).map_err(Error::Stage)?;
+        Ok(Staged {
+            stage,
+            reservation: self,
+            expected,
+        })
+    }
 }
 
 impl Drop for Reservation {
     fn drop(&mut self) {
         claims().remove(&self.path);
+    }
+}
+
+#[must_use]
+pub struct Staged {
+    stage: Stage,
+    reservation: Reservation,
+    expected: u64,
+}
+
+impl Write for Staged {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.stage.write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.stage.flush()
+    }
+}
+
+impl Staged {
+    #[must_use]
+    pub fn reservation(&self) -> &Reservation {
+        &self.reservation
+    }
+
+    #[must_use]
+    pub fn progress(&self) -> u64 {
+        self.stage.progress()
+    }
+
+    pub fn abort(self) -> Result<(), Error> {
+        self.stage.abort().map_err(Error::Stage)
+    }
+
+    pub fn publish(self) -> Result<PathBuf, Error> {
+        let sealed = self.stage.seal(self.expected).map_err(Error::Stage)?;
+        publish::publish(sealed, self.reservation.name(), Collision::Fail)
+            .map_err(|failure| Error::Publish(failure.kind))
     }
 }

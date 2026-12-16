@@ -2,7 +2,13 @@ use jd_download::{
     destination::{Error, Reservation, Root},
     publish::{Collision, NameError, validate_name},
 };
-use std::{collections::BTreeSet, fs, io, sync::Barrier, thread};
+use std::{
+    collections::BTreeSet,
+    fs,
+    io::{self, Write},
+    sync::Barrier,
+    thread,
+};
 use tempfile::tempdir;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -193,5 +199,183 @@ fn lost_root_is_not_a_free_slot() -> TestResult {
     );
     fs::create_dir(path)?;
     assert_eq!(root.reserve("file", Collision::Fail)?.name(), "file");
+    Ok(())
+}
+
+#[test]
+fn staged_hash_verification_publishes_only_the_selected_leaf() -> TestResult {
+    use jd_download::integrity::{Digest, HashWriter};
+    use sha2::{Digest as _, Sha256};
+
+    let dir = tempdir()?;
+    let root = Root::approve_trusted(dir.path())?;
+    fs::write(root.path().join("out.dat"), b"original")?;
+    let policy = Collision::Numbered { max_suffix: 1 };
+    let bytes = b"verified offline payload";
+    let len = bytes.len() as u64;
+    let slot = root.reserve("out.dat", policy)?;
+    let selected = slot.path().to_owned();
+    let mut writer = HashWriter::new(slot.stage(len)?);
+    writer.write_all(bytes)?;
+    assert!(writer.finish(len, Digest::from([0; 32])).is_err());
+    assert_eq!(fs::read_dir(root.path())?.count(), 1);
+    let mut writer = HashWriter::new(root.reserve("out.dat", policy)?.stage(len)?);
+    for chunk in bytes.chunks(3) {
+        writer.write_all(chunk)?;
+    }
+    let digest: [u8; 32] = Sha256::digest(bytes).into();
+    let staged = writer.finish(len, digest.into())?;
+    assert_eq!(staged.reservation().name(), "out (1).dat");
+    assert_eq!(staged.progress(), len);
+    assert_eq!(fs::read_dir(root.path())?.count(), 2);
+    assert!(!selected.try_exists()?);
+    assert!(matches!(
+        root.reserve("out.dat", policy),
+        Err(Error::Occupied { .. })
+    ));
+    let published = staged.publish()?;
+    assert_eq!(published, selected);
+    assert_eq!(fs::read(published)?, bytes);
+    assert_eq!(fs::read(root.path().join("out.dat"))?, b"original");
+    assert_eq!(fs::read_dir(root.path())?.count(), 2);
+    Ok(())
+}
+
+#[test]
+fn abandoned_aborted_and_invalid_stages_release_the_same_name() -> TestResult {
+    use jd_download::staging;
+    let dir = tempdir()?;
+    let root = Root::approve_trusted(dir.path())?;
+    let start = || root.reserve("payload", Collision::Fail)?.stage(4);
+    let mut dropped = start()?;
+    dropped.write_all(b"ab")?;
+    drop(dropped);
+    let mut aborted = start()?;
+    aborted.write_all(b"abcd")?;
+    aborted.abort()?;
+    let mut short = start()?;
+    short.write_all(b"abc")?;
+    assert!(matches!(
+        short.publish(),
+        Err(Error::Stage(staging::Error::Length {
+            expected: 4,
+            actual: 3
+        }))
+    ));
+    let mut over = start()?;
+    over.write_all(b"abcd")?;
+    assert!(over.write_all(b"e").is_err());
+    assert!(matches!(
+        over.publish(),
+        Err(Error::Stage(staging::Error::Poisoned))
+    ));
+    assert_eq!(fs::read_dir(root.path())?.count(), 0);
+    let empty = root
+        .reserve("payload", Collision::Fail)?
+        .stage(0)?
+        .publish()?;
+    assert_eq!(fs::read(empty)?, b"");
+    Ok(())
+}
+
+#[test]
+fn late_external_writer_wins_without_suffix_drift_or_cleanup_of_user_data() -> TestResult {
+    use jd_download::publish::PublishErrorKind;
+    let dir = tempdir()?;
+    let root = Root::approve_trusted(dir.path())?;
+    let policy = Collision::Numbered { max_suffix: 8 };
+    let mut staged = root.reserve("data", policy)?.stage(3)?;
+    staged.write_all(b"new")?;
+    let next = root.reserve("data", policy)?;
+    assert_eq!(next.name(), "data (1)");
+    let target = root.path().join("data");
+    fs::write(&target, b"external")?;
+    assert!(
+        matches!(staged.publish(), Err(Error::Publish(PublishErrorKind::Occupied { path, attempts: 1 })) if path == target)
+    );
+    assert_eq!(fs::read(&target)?, b"external");
+    assert_eq!(fs::read_dir(root.path())?.count(), 1);
+    fs::rename(&target, root.path().join("external"))?;
+    assert_eq!(root.reserve("data", policy)?.path(), target);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn late_dangling_symlink_is_not_followed_or_removed() -> TestResult {
+    let dir = tempdir()?;
+    let root = Root::approve_trusted(dir.path())?;
+    let staged = root.reserve("empty", Collision::Fail)?.stage(0)?;
+    let target = root.path().join("empty");
+    std::os::unix::fs::symlink("missing", &target)?;
+    assert!(matches!(staged.publish(), Err(Error::Publish(_))));
+    assert_eq!(fs::read_link(&target)?, std::path::Path::new("missing"));
+    assert_eq!(fs::read_dir(root.path())?.count(), 1);
+    Ok(())
+}
+
+#[test]
+fn missing_parent_before_staging_releases_claim_without_recreating_it() -> TestResult {
+    let dir = tempdir()?;
+    let path = dir.path().join("approved");
+    fs::create_dir(&path)?;
+    let root = Root::approve_trusted(&path)?;
+    let slot = root.reserve("out", Collision::Fail)?;
+    fs::remove_dir(&path)?;
+    assert!(slot.stage(1).is_err());
+    assert!(!path.try_exists()?);
+    fs::create_dir(path)?;
+    root.reserve("out", Collision::Fail)?.stage(0)?.abort()?;
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn replaced_directory_link_is_rejected_before_creating_a_stage() -> TestResult {
+    use std::os::unix::{ffi::OsStrExt, fs::symlink};
+    let dir = tempdir()?;
+    let path = dir
+        .path()
+        .join(std::ffi::OsStr::from_bytes(b"approved\xff"));
+    let moved = dir.path().join("moved");
+    fs::create_dir(&path)?;
+    let root = Root::approve_trusted(&path)?;
+    let slot = root.reserve("out", Collision::Fail)?;
+    fs::rename(&path, &moved)?;
+    symlink(&moved, &path)?;
+    assert!(matches!(slot.stage(1), Err(Error::NotDirectory(_))));
+    assert_eq!(fs::read_dir(&moved)?.count(), 0);
+    Ok(())
+}
+
+#[test]
+fn racing_exclusive_creator_and_publication_leave_exactly_one_intact_file() -> TestResult {
+    let dir = tempdir()?;
+    let root = Root::approve_trusted(dir.path())?;
+    for i in 0..16 {
+        let mut staged = root.reserve("race", Collision::Fail)?.stage(4096)?;
+        staged.write_all(&[i; 4096])?;
+        let path = staged.reservation().path().to_owned();
+        let gate = Barrier::new(2);
+        let (published, created) = thread::scope(|scope| {
+            let external = scope.spawn(|| {
+                gate.wait();
+                fs::File::create_new(&path)?.write_all(&[255; 4096])
+            });
+            gate.wait();
+            (staged.publish(), external.join().expect("creator failed"))
+        });
+        match (published, created) {
+            (Ok(actual), Err(e)) => {
+                assert_eq!(e.kind(), io::ErrorKind::AlreadyExists);
+                assert_eq!(actual, path);
+                assert_eq!(fs::read(&path)?, [i; 4096]);
+            }
+            (Err(Error::Publish(_)), Ok(())) => assert_eq!(fs::read(&path)?, [255; 4096]),
+            outcome => panic!("unexpected publication outcome: {outcome:?}"),
+        }
+        fs::rename(path, root.path().join(format!("winner-{i}")))?;
+    }
+    assert_eq!(fs::read_dir(root.path())?.count(), 16);
     Ok(())
 }

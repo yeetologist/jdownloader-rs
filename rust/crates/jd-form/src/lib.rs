@@ -21,6 +21,7 @@ pub mod filebytes;
 pub mod fixedbody;
 pub mod forward;
 pub mod getquery;
+pub mod gzip;
 pub mod header;
 pub mod headers;
 pub mod image;

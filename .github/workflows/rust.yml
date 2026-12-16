@@ -32,7 +32,7 @@ jobs:
       - run: cargo test --locked --workspace
   reference:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
         with:
@@ -45,6 +45,7 @@ jobs:
             svn_utils/dev_libs
             svn_trunk/src/org/jdownloader/api/toolbar/specialurls
             svn_trunk/src/jd/nutils
+            svn_trunk/src/jd/plugins/download/raf
           persist-credentials: false
       - uses: actions/setup-java@v5
         with:
@@ -64,7 +65,7 @@ jobs:
       - name: Compare gated originals to upstream main
         run: |
           ports=$(bash rust/tools/port-sources.sh)
-          for file in $ports svn_browser/src/jd/{parser/html/Form,parser/html/InputField,http/Browser,http/Request,http/RequestHeader,http/requests/{FormData,GetRequest,PostRequest,PostFormDataRequest},nutils/encoding/HTMLEntities}.java svn_utils/src/org/appwork/utils/net/URLHelper.java; do
+          for file in $ports svn_trunk/src/jd/plugins/download/raf/{HTTPChunk,ChunkRange}.java svn_browser/src/jd/{parser/html/Form,parser/html/InputField,http/Browser,http/Request,http/RequestHeader,http/requests/{FormData,GetRequest,PostRequest,PostFormDataRequest},nutils/encoding/HTMLEntities}.java svn_utils/src/org/appwork/utils/net/URLHelper.java; do
             curl -fsSL --retry 3 "https://raw.githubusercontent.com/mycodedoesnotcompile2/jdownloader_mirror/main/$file" | cmp - "$file"
           done
   audit:

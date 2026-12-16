@@ -25,7 +25,7 @@ for kind in metadata submit selection payload image upload parts extract header 
     context getquery postvars routing headers postmode boundary variable binary postedit plan \
     mixed relative redirect fallback inherit scope filebytes delimiter setcookie \
     responseheaders status mediatype length disposition expiry jar response exchange \
-    chunked fixedbody bodymode gzip deflate brotlidecode streaming; do
+    chunked fixedbody bodymode gzip deflate brotlidecode streaming browserflow; do
     args=()
     if [[ $kind == selection ]]; then args=(65001); fi
     bash rust/tools/form-reference.sh "$kind" "${args[@]}" > "$scratch/$kind.jsonl"
@@ -38,4 +38,7 @@ for kind in metadata submit selection payload image upload parts extract header 
     env "JD_${kind^^}_CASES=$scratch/fresh-$kind.jsonl" \
         cargo test --locked --manifest-path rust/Cargo.toml -p jd-form --test "$kind"
 done
+bash rust/tools/rangeflow.sh
+python3 -B rust/tools/test_progress.py
+python3 -B rust/tools/progress.py --check
 bash rust/tools/verify-ports.sh

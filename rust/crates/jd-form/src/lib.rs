@@ -34,6 +34,7 @@ pub mod postedit;
 pub mod postmode;
 pub mod postvars;
 pub mod redirect;
+pub mod replaybody;
 pub mod response;
 pub mod responseheaders;
 pub mod routing;

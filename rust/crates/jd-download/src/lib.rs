@@ -6,6 +6,7 @@ pub mod catalog;
 pub mod checkpoint;
 pub mod contentrange;
 pub mod destination;
+pub mod direct;
 pub mod engine;
 pub mod events;
 pub mod integrity;

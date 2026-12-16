@@ -20,4 +20,6 @@ The [ordered form caller](evidence/forms.md) now uses `jd-distance` directly. Th
 
 [Offline response checks](evidence/responses.md): nine Java suites, 4,098 fixed plus 9,216 generated rows (16122028–16122031); 128 workspace tests. EditDistance gate passed, 740 recorded, 560 separate fuzz cases (452021836). One gated unit; four other packages partially checked. No HTTP gate or transport.
 
-Next: add bounded offline response framing and replay, including chunk decoding, truncation, HEAD and size limits. Define destination authorization, cookie expiry and scope enforcement, redirect body policy and resource limits before introducing transport. No live traffic, personal data or automatic uploads. Review source licensing before broader use.
+[Offline framing and decoding](evidence/streaming.md): seven Java suites, 2,495 fixed plus 8,960 generated (16122032–16122036); 188 workspace tests. EditDistance gate passed, 740 recorded and 559 separate fresh cases (293266746). One gated unit and five additional packages partially checked. The replay adapter buffers bodies; it is not a transport.
+
+Next: implement incremental chunk framing that stops at the terminator, bounded reader-to-writer decoding and cancellation with synthetic streams. Test trailer and suffix preservation. Define destination authorization, timeouts and cookie scope enforcement before transport. No live traffic, personal data or automatic uploads. Review source licensing before broader use.

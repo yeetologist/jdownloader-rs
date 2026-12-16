@@ -12,6 +12,9 @@ Baseline: `224b8d9d`, rust-anything 6.1.0. **3 of 636 analyzer packages complete
 | Download policies | [jd-download](crates/jd-download) | [Rust integration tests](evidence/download.md) | [Offline resume and publication](evidence/engine.md), Turso queue and checkpoints; [range comparison](evidence/rangeflow.md), no Java gate |
 | Direct download | [jd-cli](crates/jd-cli) | [Loopback tests](crates/jd-cli/tests/download.rs) | [Transport](crates/jd-download/src/transport.rs) and [sequential runner](crates/jd-download/src/runner.rs), one full GET per invocation; no persistent resume |
 | Persistent queue | [jd-cli](crates/jd-cli/README.md) | [Process tests](crates/jd-cli/tests/persistent.rs), [restart](crates/jd-download/tests/rangeget.rs) | Concurrent dispatch, pause/cancel, proof recovery, conditional ranges, retries, per-job sessions; not a Java gate |
+| Link collection and packages | [CLI](crates/jd-cli/README.md) | [Process tests](crates/jd-cli/tests/persistent.rs) | Local extraction, native registry, Direct plugin, ordered Turso inbox and package priority; no Java plugin execution |
+| Live queued transfers | [Transfer paths](crates/jd-cli/src/transfer.rs) | [Interruption and overlap](crates/jd-cli/tests/crash.rs) | Conditional resume, digest-checked parallel assembly, shared rate limits and snapshots; synthetic loopback only |
+| UnixSplitInputStream | [unixsplit](ports/unixsplit/native) | [Filename suffixes](evidence/unixsplit.md) | Two static filename exports gated, not file I/O or stream reading |
 | WebView2UrlFilter | [webviewhosts](ports/webviewhosts/native) | [Host extraction](evidence/webviewhosts.md) | One export gated; two address methods remain Java |
 | Two-hop redirects | [jd-form](crates/jd-form) | [Java comparison](evidence/browserflow.md) | Secure cookie replacement differs; queued transfers use a separate same-origin redirect loop |
 

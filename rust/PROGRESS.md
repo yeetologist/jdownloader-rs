@@ -1,14 +1,15 @@
 # Java bridge progress
 
-**3 of 636 analyzer packages complete** (7202 source files in inventory). Additional packages with partial or unaudited ports: 5.
+**3 of 636 analyzer packages complete** (7202 source files in inventory). Additional packages with partial or unaudited ports: 6.
 
-11 of 11 ports have passing gate audits. 6091 cases recorded; 6091 matched in passing audits.
+12 of 12 ports have passing gate audits. 6564 cases recorded; 6564 matched in passing audits.
 
 | Analyzer package | Complete files | Exports / bridgeable | Parse errors | Status |
 | --- | ---: | ---: | ---: | --- |
 | `svn_browser/src/jd/utils/` | 1/1 | 3/3 | 0 | complete |
 | `svn_trunk/src/jd/nutils/` | 0/13 | 11/21 | 0 | partial |
 | `svn_trunk/src/org/jdownloader/api/toolbar/specialurls/` | 1/1 | 1/1 | 0 | complete |
+| `svn_utils/src/org/appwork/io/unixsplit/` | 1/3 | 2/2 | 0 | partial |
 | `svn_utils/src/org/appwork/utils/` | 0/89 | 15/77 | 0 | partial |
 | `svn_utils/src/org/appwork/utils/encoding/` | 1/7 | 5/12 | 0 | partial |
 | `svn_utils/src/org/appwork/utils/net/` | 1/41 | 2/4 | 0 | partial |
@@ -27,6 +28,7 @@
 | [mailvalidator](ports/mailvalidator/rust-anything.json) | `Validator.java` | 1 | 221 | passed | — |
 | [punycode](ports/punycode/rust-anything.json) | `Punycode.java` | 2 | 510 | passed | — |
 | [toolbar](ports/toolbar/rust-anything.json) | `YouTubeSpecialUrlHandling.java` | 1 | 219 | passed | — |
+| [unixsplit](ports/unixsplit/rust-anything.json) | `UnixSplitInputStream.java` | 2 | 473 | passed | — |
 | [webviewhosts](ports/webviewhosts/rust-anything.json) | `WebView2UrlFilter.java` | 1 | 270 | passed | isLocalAddress: uses the class `InetAddress`; isLocalNetworkHost: calls `WebView2UrlFilter.isLocalAddress`, which uses the class `InetAddress` |
 
 ## Reproducing the report

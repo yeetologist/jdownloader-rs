@@ -35,6 +35,44 @@ jd-cli --state ./queue start --jobs 3 --per-host 1
 
 `start` drains a snapshot of queued jobs, with limits of 1–256 (defaults: three overall, one per hostname). The CLI prints bytes, speed and ETA to stderr. A failed job makes `start` exit nonzero. Same-origin redirects and per-job memory-only cookies are supported. Transient GET failures may retry up to three attempts with at most five seconds of scheduled waits per GET. Once body streaming starts, failures require another run. Responses still require a known length and identity encoding.
 
-`pause ID` and `cancel ID` can be issued from a second terminal with the same state directory. While busy they acknowledge a request, not a committed state. Cancellation is cooperative; blocked reads can delay stopping, and completed publication wins. Other commands require the exclusive lock. After `start` exits, `resume ID` requeues a paused or failed job; run `start` again. Cancelled jobs are terminal. State can retain partial data; no purge command yet.
+`pause ID` and `cancel ID` can be issued from a second terminal with the same state directory. While busy they acknowledge a request, not a committed state. Cancellation is cooperative; blocked reads can delay stopping, and completed publication wins. `status`, `events` and `limit` also work during a run. Other commands require the exclusive lock. After `start` exits, `resume ID` requeues a paused or failed job; run `start` again. Cancelled jobs are terminal. State can retain partial data; no purge command yet.
 
-After a crash, the next command checks interrupted jobs against recorded file length and SHA-256. Unknown or mismatched output fails closed. Missing output is requeued unless stopped. Each transfer starts with a full GET for metadata. With an expected SHA-256, `Accept-Ranges: bytes` and a usable validator, the CLI switches to conditional 1 MiB ranges, reusing only committed segments of the same identity. The initial GET can send extra bytes. Changed range identities fail closed. Otherwise the CLI streams the full response from byte zero. Allow room for both partial data and publication staging. Abrupt process termination can leave temporary files.
+After a crash, the next catalog operation checks interrupted jobs against recorded file length and SHA-256. Unknown or mismatched output fails closed. Missing output is requeued unless stopped. Allow room for both partial data and publication staging. Abrupt termination can leave temporary files.
+
+## Collect links and group downloads
+
+```sh
+jd-cli grab links.txt
+jd-cli grab page.html --base https://example.test/files/
+printf '%s\n' 'https://example.test/archive.zip' | jd-cli grab -
+jd-cli links
+jd-cli add-package "My Downloads" --folder ./downloads --priority 10
+jd-cli packages
+jd-cli add-link 1 --package "My Downloads"
+jd-cli list
+jd-cli start --jobs 5 --per-host 2 --connections 4
+```
+
+`grab` reads up to 1 MiB of UTF-8 text or HTML locally. It does not fetch pages, run scripts or access the clipboard. Use `-` for standard input. Supply `--base` to resolve relative links. The built-in HTTP(S) plugin plans downloads offline. The Turso inbox retains unique normalized URLs in discovery order. `links` prints them in full. Link IDs are one-based and independent of job IDs. Adding a link does not remove it. Both `add` and `add-link` accept `--package NAME`, `--output` and `--sha256`. Set an output explicitly if no safe filename can be derived.
+
+Package folders default to the current directory and are created if necessary. When assigning a package, `--output` must be a single filename. Higher signed priorities run first among eligible jobs; unpackaged jobs default to zero. Job limits still apply. Package bindings and the catalog use separate databases, not a shared transaction.
+
+## Transfer modes
+
+Queued downloads request `bytes=0-0` first. A server that ignores the range and returns a full 200 response is streamed directly. For a valid partial response with a usable validator and total length, transfers use conditional 1 MiB ranges. A missing or weak validator can require a fresh full GET. Changed range identities fail closed.
+
+- Default: one connection per job. After an interruption, sequential downloads can reuse a committed prefix. Without an expected digest the CLI hashes local data and checks the server validator. This detects local corruption but does not independently authenticate the file.
+- `--connections N` (1–16, jobs × connections ≤ 256): parallel assembly requires a supplied SHA-256 and negotiated ranges. Otherwise the transfer stays sequential. Each segment inherits cookies from the probe; later cookie changes are isolated. Parallel assembly restarts from scratch after interruption. `--per-host` counts jobs, not connections.
+
+## Live inspection and rate limits
+
+```sh
+jd-cli status
+jd-cli events
+jd-cli limit 5MB
+jd-cli limit 512KiB --job 1
+jd-cli limit 0 --job 1
+jd-cli limit 0
+```
+
+Use the same state directory in a second terminal. `status` reads the last published snapshot without locking the queue; it can be stale after a crash until reconciliation. `events` prints the last 128 updates, not a continuous stream. Neither includes URLs. Limits persist and apply to queued response bodies, including parallel segments. Rates are bytes per second (`MB` decimal, `MiB` binary); zero removes that limit. Both global and per-job limits apply. One-shot `download` is independent.

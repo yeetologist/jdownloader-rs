@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+export TMPDIR="$scratch"
+mkdir -p "$scratch/rust" "$scratch/svn_browser/src/jd"
+cp -R svn_browser/src/jd/utils "$scratch/svn_browser/src/jd/"
+git ls-files -z rust/ports rust/crates rust/Cargo.toml rust/Cargo.lock rust/clippy.toml | tar --null -T - -cf - | tar -xf - -C "$scratch"
+cd "$scratch"
+for manifest in rust/ports/*/rust-anything.json; do
+    port=${manifest%/*}
+    rust-anything map "$port" --crates rust/ports --check
+    rust-anything build "$port"
+    rust-anything diff "$port"
+    rust-anything fuzz "$port"
+    rust-anything gate "$port"
+done

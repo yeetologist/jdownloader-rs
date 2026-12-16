@@ -1,0 +1,72 @@
+name: Rust migration
+on:
+  push:
+    branches: [rust-migration]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: rust-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  native:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: rust
+          persist-credentials: false
+      - run: rustup update stable --no-self-update
+      - run: rustup default stable
+      - run: rustup component add rustfmt clippy
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --locked --workspace
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: |
+            rust
+            svn_browser/src/jd/utils
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup component add rustfmt clippy
+          archive=rust-anything-v6.1.0-x86_64-unknown-linux-gnu.tar.gz
+          curl --fail --location --retry 3 "https://github.com/erkamyaman/rust-anything/releases/download/v6.1.0/$archive" -o "$RUNNER_TEMP/tool.tar.gz"
+          echo "c4977e905bc798a7cb33a76b256a806df1af1aa6632e75b84fc00cd600dad28c  $RUNNER_TEMP/tool.tar.gz" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/ra"
+          tar -xzf "$RUNNER_TEMP/tool.tar.gz" -C "$RUNNER_TEMP/ra"
+          dirname "$(find "$RUNNER_TEMP/ra" -type f -name rust-anything -print -quit)" >> "$GITHUB_PATH"
+      - run: bash rust/tools/verify.sh
+      - name: Compare gated originals to upstream main
+        run: |
+          file=svn_browser/src/jd/utils/EditDistance.java
+          curl -fsSL --retry 3 "https://raw.githubusercontent.com/mycodedoesnotcompile2/jdownloader_mirror/main/$file" | cmp - "$file"
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: rust
+          persist-credentials: false
+      - run: |
+          cargo install cargo-audit --locked
+          cargo audit --file rust/Cargo.lock
+          cargo audit --file rust/ports/edit-distance/Cargo.lock

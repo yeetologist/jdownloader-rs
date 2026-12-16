@@ -8,6 +8,7 @@ import jd.http.Cookies;
 import rustanything.RustAnythingJson;
 
 public final class SetcookieCases {
+    private static java.io.PrintStream output;
     private static final String[] HOSTS = {"a.invalid", "www.a.invalid", "Sub.A.invalid", "x.y.z.invalid", "dummy-1.invalid"};
     private static final String[] PATHS = {"", "/", "/p", "/p/", "/p/q", "/p/q/r.html", "/P%20x/y", "//d"};
     private static final String[][] FIXED = {
@@ -73,7 +74,7 @@ public final class SetcookieCases {
             Cookie c = cookies.get(0);
             result = Arrays.asList(c.getKey(), c.getValue(), c.getDomain(), c.getPath(), c.isHostOnly(), c.isSecure(), c.getSetSameSite());
         }
-        System.out.println(RustAnythingJson.write(Arrays.asList(scheme, host, path, header, cookies.size(), result)));
+        output.println(RustAnythingJson.write(Arrays.asList(scheme, host, path, header, cookies.size(), result)));
     }
 
     private static String pick(Random rng, String[] values) {
@@ -89,6 +90,8 @@ public final class SetcookieCases {
     }
 
     public static void main(String[] args) throws Exception {
+        output = System.out;
+        System.setOut(System.err);
         if (args.length == 0) for (String[] c : FIXED) record(c[0], c[1], c[2], c[3]);
         var rng = new Random(args.length == 0 ? 51216 : Long.parseLong(args[0]));
         for (int i = 0; i < 256; i++) {

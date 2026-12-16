@@ -11,6 +11,7 @@ case ${1:-} in
     submit) runner=SubmitCases; shift ;;
     selection) runner=SelectionCases; shift ;;
     parts) runner=PartsCases; shift ;;
+    document) runner=DocumentCases; shift ;;
     payload) runner=PayloadCases; shift ;;
     image) runner=ImageCases; shift ;;
     upload) runner=UploadCases; shift ;;

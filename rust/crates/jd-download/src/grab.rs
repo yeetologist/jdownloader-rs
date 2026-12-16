@@ -1,0 +1,231 @@
+use jd_form::entities;
+use reqwest::Url;
+use std::{cell::Cell, collections::HashSet, fmt};
+
+const MAX_INPUT: usize = 1 << 20;
+const MAX_URL: usize = 8192;
+const MAX_CANDIDATES: usize = 4096;
+const MAX_RESOLVED: usize = 4 << 20;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Error {
+    InputTooLarge,
+    InvalidBase,
+    LimitExceeded,
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::InputTooLarge => "link input exceeds size limit",
+            Self::InvalidBase => "invalid link base URL",
+            Self::LimitExceeded => "link extraction limit exceeded",
+        })
+    }
+}
+
+impl std::error::Error for Error {}
+
+fn parse(value: &str, base: Option<&Url>) -> Option<Url> {
+    if value.is_empty() || value.starts_with('#') || value.contains(['\\', '?']) {
+        return None;
+    }
+    let absolute = value.split(['/', '#']).next()?.contains(':');
+    let authority = if absolute {
+        value.split_once("://")?.1
+    } else {
+        value.strip_prefix("//").unwrap_or_default()
+    };
+    if authority.split(['/', '#']).next()?.ends_with(':') {
+        return None;
+    }
+    let violation = Cell::new(false);
+    let mut url = Url::options()
+        .base_url(if absolute { None } else { base })
+        .syntax_violation_callback(Some(&|_| violation.set(true)))
+        .parse(value)
+        .ok()?;
+    if violation.get()
+        || !matches!(url.scheme(), "http" | "https")
+        || !url.has_host()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+    {
+        return None;
+    }
+    url.set_fragment(None);
+    Some(url)
+}
+
+#[derive(Default)]
+struct Links {
+    seen: HashSet<Url>,
+    ordered: Vec<Url>,
+    candidates: usize,
+    resolved: usize,
+}
+
+impl Links {
+    fn add(&mut self, raw: &str, base: Option<&Url>, html: bool) -> Result<(), Error> {
+        self.candidates += 1;
+        if self.candidates > MAX_CANDIDATES || raw.len() > MAX_URL {
+            return Err(Error::LimitExceeded);
+        }
+        let decoded;
+        let value = if html && raw.contains('&') {
+            let normalized = raw
+                .replace("&quest;", "?")
+                .replace("&colon;", ":")
+                .replace("&commat;", "@")
+                .replace("&sol;", "/")
+                .replace("&num;", "#");
+            let Ok(text) = entities::try_decode(&normalized) else {
+                return Ok(());
+            };
+            decoded = text;
+            &decoded
+        } else {
+            raw
+        };
+        if let Some(url) = parse(value, base) {
+            self.resolved += url.as_str().len();
+            if url.as_str().len() > MAX_URL || self.resolved > MAX_RESOLVED {
+                return Err(Error::LimitExceeded);
+            }
+            if self.seen.insert(url.clone()) {
+                self.ordered.push(url);
+            }
+        }
+        Ok(())
+    }
+
+    fn text(&mut self, text: &str, base: Option<&Url>, html: bool) -> Result<(), Error> {
+        for line in text.lines().map(str::trim) {
+            for word in line.split_whitespace() {
+                let token = word
+                    .trim_start_matches(['(', '[', '{', '"', '\'', '`', '<'])
+                    .trim_end_matches(['.', ',', '!', '}', '"', '\'', '`', '>']);
+                let token = if token.ends_with(')') && !token.contains('(') {
+                    token.trim_end_matches(')')
+                } else {
+                    token
+                };
+                let absolute = token
+                    .get(..7)
+                    .is_some_and(|s| s.eq_ignore_ascii_case("http://"))
+                    || token
+                        .get(..8)
+                        .is_some_and(|s| s.eq_ignore_ascii_case("https://"));
+                let relative = base.is_some()
+                    && (token.starts_with('/')
+                        || token.starts_with("./")
+                        || token.starts_with("../")
+                        || (!html && word == line && token.contains(['/', '.'])));
+                if absolute || relative {
+                    self.add(token, base, html)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn attributes(&mut self, mut attrs: &str, base: Option<&Url>) -> Result<(), Error> {
+        while !attrs.is_empty() {
+            attrs = attrs.trim_start_matches(|c: char| c.is_ascii_whitespace() || c == '/');
+            let end = attrs
+                .find(|c: char| c.is_ascii_whitespace() || matches!(c, '/' | '='))
+                .unwrap_or(attrs.len());
+            let name = &attrs[..end];
+            attrs = attrs[end..].trim_start();
+            let Some(rest) = attrs.strip_prefix('=') else {
+                continue;
+            };
+            attrs = rest.trim_start();
+            let value;
+            if let Some(quote @ ('\'' | '"')) = attrs.chars().next() {
+                let Some((quoted, rest)) = attrs[1..].split_once(quote) else {
+                    break;
+                };
+                value = quoted;
+                attrs = rest;
+            } else {
+                let end = attrs.find(char::is_whitespace).unwrap_or(attrs.len());
+                value = &attrs[..end];
+                attrs = &attrs[end..];
+            }
+            if name.eq_ignore_ascii_case("href") || name.eq_ignore_ascii_case("src") {
+                self.add(value.trim(), base, true)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn tag_end(rest: &str) -> Option<usize> {
+    let mut quote = None;
+    for (i, ch) in rest.char_indices() {
+        match quote {
+            Some(q) if q == ch => quote = None,
+            None if matches!(ch, '"' | '\'') => quote = Some(ch),
+            None if ch == '>' => return Some(i),
+            _ => (),
+        }
+    }
+    None
+}
+
+pub fn extract(input: &str, base: Option<&Url>) -> Result<Vec<Url>, Error> {
+    if input.len() > MAX_INPUT {
+        return Err(Error::InputTooLarge);
+    }
+    if let Some(url) = base
+        && (url.as_str().len() > MAX_URL || parse(url.as_str(), None).is_none())
+    {
+        return Err(Error::InvalidBase);
+    }
+    let mut links = Links::default();
+    let mut remaining = input.trim_start_matches('\u{feff}');
+    let mut html = false;
+    while let Some((text, rest)) = remaining.split_once('<') {
+        links.text(text, base, html)?;
+        remaining = rest;
+        if let Some(comment) = rest.strip_prefix("!--") {
+            remaining = comment.split_once("-->").map_or("", |(_, tail)| tail);
+            continue;
+        }
+        if rest.starts_with(['/', '!', '?']) {
+            remaining = rest.split_once('>').map_or("", |(_, tail)| tail);
+            continue;
+        }
+        let name_end = rest
+            .find(|c: char| !c.is_ascii_alphanumeric())
+            .unwrap_or(rest.len());
+        let name = &rest[..name_end];
+        if name.is_empty() || rest[name_end..].starts_with(':') {
+            continue;
+        }
+        let Some(end) = tag_end(rest) else {
+            remaining = "";
+            break;
+        };
+        html = true;
+        remaining = &rest[end + 1..];
+        if name.eq_ignore_ascii_case("script") || name.eq_ignore_ascii_case("style") {
+            let close = format!("</{name}");
+            remaining = remaining
+                .match_indices('<')
+                .find_map(|(i, _)| {
+                    let tail = &remaining[i..];
+                    tail.get(..close.len())?
+                        .eq_ignore_ascii_case(&close)
+                        .then_some(tail)
+                })
+                .unwrap_or("");
+        } else if !name.eq_ignore_ascii_case("base") {
+            links.attributes(&rest[name_end..end], base)?;
+        }
+    }
+    links.text(remaining, base, html)?;
+    Ok(links.ordered)
+}

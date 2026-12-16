@@ -9,6 +9,7 @@ pub mod destination;
 pub mod direct;
 pub mod engine;
 pub mod events;
+pub mod grab;
 pub mod integrity;
 pub mod lifecycle;
 pub mod monitor;

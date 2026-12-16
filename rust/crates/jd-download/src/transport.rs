@@ -12,6 +12,7 @@ use std::{
 };
 use tokio::{runtime, sync::oneshot};
 
+#[derive(Clone)]
 pub struct Client(reqwest::Client);
 
 type Chunk = io::Result<Option<Bytes>>;

@@ -262,3 +262,88 @@ fn digest_mismatch_fails_without_clobbering_output() -> io::Result<()> {
     assert!(list(&state)?.contains("Failed"));
     Ok(())
 }
+
+fn successful(state: &Path, args: &[&str]) -> io::Result<String> {
+    let output = run(state, args)?;
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+#[test]
+fn collected_links_use_package_folders_and_priority_across_invocations() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let state = dir.path().join("state");
+    let folder = dir.path().join("published");
+    let input = dir.path().join("links.html");
+    let listener = listener()?;
+    let base = url(&listener, "/")?;
+    let first = url(&listener, "/first")?;
+    fs::write(
+        &input,
+        format!("{first}\n<a href='/second'>link</a>\n{first}"),
+    )?;
+    let grab = [
+        "grab",
+        input.to_str().ok_or(io::ErrorKind::InvalidInput)?,
+        "--base",
+        &base,
+    ];
+    assert!(successful(&state, &grab)?.contains("2 new"));
+    assert!(successful(&state, &grab)?.contains("0 new"));
+    assert_eq!(successful(&state, &["links"])?.lines().count(), 2);
+    successful(
+        &state,
+        &[
+            "add-package",
+            "priority",
+            "--folder",
+            folder.to_str().ok_or(io::ErrorKind::InvalidInput)?,
+            "--priority",
+            "9",
+        ],
+    )?;
+    assert!(successful(&state, &["packages"])?.contains("9 priority"));
+    let other = dir.path().join("ordinary");
+    successful(
+        &state,
+        &[
+            "add-link",
+            "1",
+            "--output",
+            other.to_str().ok_or(io::ErrorKind::InvalidInput)?,
+        ],
+    )?;
+    assert!(
+        !run(&state, &["add-link", "2", "--package", "missing"])?
+            .status
+            .success()
+    );
+    successful(&state, &["add-link", "2", "--package", "priority"])?;
+    assert!(
+        !run(&state, &["add-link", "2", "--package", "priority"])?
+            .status
+            .success()
+    );
+    assert!(listener.accept().is_err());
+    let server = serve(
+        listener,
+        vec![
+            response("200 OK", "abc", None),
+            response("200 OK", "def", None),
+        ],
+    );
+    successful(&state, &["start", "--jobs", "1"])?;
+    assert_eq!(
+        server.join().map_err(|_| io::ErrorKind::Other)??,
+        ["/second", "/first"]
+    );
+    assert_eq!(fs::read(folder.join("second"))?, b"abc");
+    assert_eq!(fs::read(other)?, b"def");
+    assert!(successful(&state, &["status"])?.contains("2 Completed 3/3"));
+    assert!(successful(&state, &["events"])?.contains("1 Running"));
+    Ok(())
+}

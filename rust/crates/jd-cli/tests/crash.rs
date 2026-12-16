@@ -68,6 +68,9 @@ struct Queue {
 
 impl Queue {
     fn new() -> io::Result<Self> {
+        Self::with_digest(true)
+    }
+    fn with_digest(expected: bool) -> io::Result<Self> {
         let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?;
         listener.set_nonblocking(true)?;
         let url = format!("http://{}/file", listener.local_addr()?);
@@ -79,9 +82,11 @@ impl Queue {
             listener,
             data,
         };
-        queue
-            .cli(&["add", &url, "--output", OUTPUT, "--sha256", SHA256])?
-            .success()?;
+        let mut args = vec!["add", &url, "--output", OUTPUT];
+        if expected {
+            args.extend(["--sha256", SHA256]);
+        }
+        queue.cli(&args)?.success()?;
         Ok(queue)
     }
 
@@ -306,4 +311,51 @@ fn publication_does_not_replace_a_file_created_during_transfer() -> io::Result<(
     queue.state("Failed")?;
     assert_eq!(fs::read(queue.output())?, b"other writer");
     Ok(())
+}
+
+#[test]
+fn no_expected_digest_reuses_committed_prefix_and_allows_live_controls() -> io::Result<()> {
+    let queue = Queue::with_digest(false)?;
+    let child = queue.start()?;
+    queue.serve(0)?;
+    let stream = queue.range(MIB)?;
+    let mut status = queue.cli(&["status"])?;
+    assert!(status.finish()?.success());
+    let snapshot = io::read_to_string(status.0.stdout.take().ok_or(io::ErrorKind::BrokenPipe)?)?;
+    assert!(snapshot.contains("1 Running"));
+    queue.cli(&["limit", "5MB"])?.success()?;
+    queue.cli(&["limit", "1MiB", "--job", "1"])?.success()?;
+    queue.cli(&["limit", "0", "--job", "1"])?.success()?;
+    child.kill()?;
+    drop(stream);
+    queue.complete(queue.start()?)
+}
+
+#[test]
+fn simultaneous_ranges_publish_in_order() -> io::Result<()> {
+    let queue = Queue::new()?;
+    let child = queue.cli(&["start", "--connections", "2"])?;
+    let (mut stream, headers) = queue.request()?;
+    assert_eq!(header(&headers, "range"), Some("bytes=0-0"));
+    queue.partial(&mut stream, 0, 1)?;
+    drop(stream);
+    let mut pending = Vec::new();
+    for _ in 0..2 {
+        let (stream, headers) = queue.request()?;
+        assert_eq!(header(&headers, "if-range"), Some(ETAG));
+        let start = match header(&headers, "range") {
+            Some("bytes=0-1048575") => 0,
+            Some("bytes=1048576-2097151") => MIB,
+            _ => return Err(io::Error::other("unexpected range")),
+        };
+        pending.push((start, stream));
+    }
+    pending.sort_by_key(|(start, _)| std::cmp::Reverse(*start));
+    for (start, mut stream) in pending {
+        queue.partial(&mut stream, start, MIB)?;
+    }
+    queue.serve(2 * MIB)?;
+    child.success()?;
+    assert!(fs::read(queue.output())?.iter().eq(&queue.data));
+    queue.state("Completed")
 }

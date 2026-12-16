@@ -1,10 +1,21 @@
-use jd_download::{integrity::Digest, publish::validate_name};
+use jd_download::{
+    direct::Direct, integrity::Digest, plugin::Registry, publish::validate_name, throttle,
+};
+use jd_form::cancel::CancelToken;
 use std::{ffi::OsString, path::PathBuf};
 use url::Url;
 
-pub const USAGE: &str = "Usage: jd-cli [--state DIR] add URL [--output PATH] [--sha256 HEX]
+pub const USAGE: &str =
+    "Usage: jd-cli [--state DIR] add URL [--output PATH] [--sha256 HEX] [--package NAME]
+       jd-cli [--state DIR] grab FILE|- [--base URL]
+       jd-cli [--state DIR] links
+       jd-cli [--state DIR] add-link ID [--output PATH] [--sha256 HEX] [--package NAME]
+       jd-cli [--state DIR] add-package NAME [--folder DIR] [--priority INTEGER]
+       jd-cli [--state DIR] packages
+       jd-cli [--state DIR] status|events
+       jd-cli [--state DIR] limit RATE [--job ID]
        jd-cli [--state DIR] list
-       jd-cli [--state DIR] start [--jobs N] [--per-host N]
+       jd-cli [--state DIR] start [--jobs N] [--per-host N] [--connections N]
        jd-cli [--state DIR] pause ID
        jd-cli [--state DIR] resume ID
        jd-cli [--state DIR] cancel ID";
@@ -14,16 +25,40 @@ pub struct Args {
     pub command: Command,
 }
 
+pub enum Source {
+    Url(Url),
+    Link(u64),
+}
+
 pub enum Command {
     Add {
-        url: String,
-        output: PathBuf,
+        source: Source,
+        output: Option<PathBuf>,
         digest: Option<Digest>,
+        package: Option<String>,
+    },
+    Grab {
+        input: PathBuf,
+        base: Option<Url>,
+    },
+    Links,
+    Package {
+        name: String,
+        folder: PathBuf,
+        priority: i32,
+    },
+    Packages,
+    Status,
+    Events,
+    Limit {
+        rate: u64,
+        job: Option<u64>,
     },
     List,
     Start {
         jobs: usize,
         per_host: usize,
+        connections: usize,
     },
     Pause(u64),
     Resume(u64),
@@ -46,6 +81,10 @@ pub enum Error {
     Id,
     #[error("expected a concurrency limit between 1 and 256")]
     Limit,
+    #[error("expected 1–16 connections and at most 256 connections across jobs")]
+    Connections,
+    #[error(transparent)]
+    Rate(#[from] throttle::Error),
 }
 
 pub fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Args, Error> {
@@ -58,7 +97,36 @@ pub fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Args, Error> {
         PathBuf::from(".jd-state")
     };
     let command = match verb.to_str() {
-        Some("add") => add(&mut args)?,
+        Some("add") => add(Source::Url(queued_url(&text(&mut args)?)?), &mut args)?,
+        Some("add-link") => add(Source::Link(job_id(args.next().as_deref())?), &mut args)?,
+        Some("links") => Command::Links,
+        Some("packages") => Command::Packages,
+        Some("add-package") => package(&mut args)?,
+        Some("status") => Command::Status,
+        Some("events") => Command::Events,
+        Some("limit") => {
+            let rate = throttle::parse(&text(&mut args)?)?;
+            let job = match args.next() {
+                None => None,
+                Some(flag) if flag == "--job" => Some(job_id(args.next().as_deref())?),
+                _ => return Err(Error::Usage),
+            };
+            Command::Limit { rate, job }
+        }
+        Some("grab") => {
+            let input = args.next().ok_or(Error::Usage)?;
+            let input = if input == "-" {
+                input.into()
+            } else {
+                path_arg(input)?
+            };
+            let base = match args.next() {
+                None => None,
+                Some(flag) if flag == "--base" => Some(queued_url(&text(&mut args)?)?),
+                _ => return Err(Error::Usage),
+            };
+            Command::Grab { input, base }
+        }
         Some("list") => Command::List,
         Some("start") => start(&mut args)?,
         Some("pause") => Command::Pause(job_id(args.next().as_deref())?),
@@ -70,6 +138,34 @@ pub fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Args, Error> {
         return Err(Error::Usage);
     }
     Ok(Args { root, command })
+}
+
+fn text(args: &mut impl Iterator<Item = OsString>) -> Result<String, Error> {
+    args.next()
+        .and_then(|s| s.into_string().ok())
+        .ok_or(Error::Usage)
+}
+
+fn package(args: &mut impl Iterator<Item = OsString>) -> Result<Command, Error> {
+    let name = text(args)?;
+    let mut folder = None;
+    let mut priority = None;
+    while let Some(flag) = args.next() {
+        match flag.to_str() {
+            Some("--folder") if folder.is_none() => {
+                folder = Some(path_arg(args.next().ok_or(Error::Usage)?)?);
+            }
+            Some("--priority") if priority.is_none() => {
+                priority = Some(text(args)?.parse().map_err(|_| Error::Usage)?);
+            }
+            _ => return Err(Error::Usage),
+        }
+    }
+    Ok(Command::Package {
+        name,
+        folder: folder.unwrap_or_else(|| PathBuf::from(".")),
+        priority: priority.unwrap_or_default(),
+    })
 }
 
 fn path_arg(value: OsString) -> Result<PathBuf, Error> {
@@ -98,8 +194,10 @@ fn job_id(value: Option<&std::ffi::OsStr>) -> Result<u64, Error> {
 fn start(args: &mut impl Iterator<Item = OsString>) -> Result<Command, Error> {
     let mut jobs = None;
     let mut per_host = None;
+    let mut connections = None;
     while let Some(flag) = args.next() {
         let slot = match flag.to_str() {
+            Some("--connections") if connections.is_none() => &mut connections,
             Some("--jobs") if jobs.is_none() => &mut jobs,
             Some("--per-host") if per_host.is_none() => &mut per_host,
             _ => return Err(Error::Usage),
@@ -107,7 +205,12 @@ fn start(args: &mut impl Iterator<Item = OsString>) -> Result<Command, Error> {
         let value = args.next().ok_or(Error::Usage)?;
         *slot = Some(number(&value).filter(|&n| n <= 256).ok_or(Error::Limit)?);
     }
+    let connections = connections.unwrap_or(1);
+    if connections > 16 || jobs.unwrap_or(3) * connections > 256 {
+        return Err(Error::Connections);
+    }
     Ok(Command::Start {
+        connections: usize::try_from(connections).map_err(|_| Error::Connections)?,
         jobs: usize::try_from(jobs.unwrap_or(3)).map_err(|_| Error::Limit)?,
         per_host: usize::try_from(per_host.unwrap_or(1)).map_err(|_| Error::Limit)?,
     })
@@ -142,41 +245,22 @@ fn queued_url(raw: &str) -> Result<Url, Error> {
     Ok(url)
 }
 
-fn filename(url: &Url) -> Result<PathBuf, Error> {
-    let leaf = url
-        .path_segments()
-        .and_then(|mut segments| segments.next_back())
-        .ok_or(Error::Filename)?;
-    let mut bytes = leaf.bytes();
-    let mut decoded = Vec::with_capacity(leaf.len());
-    while let Some(byte) = bytes.next() {
-        if byte == b'%' {
-            let mut digit = || {
-                bytes
-                    .next()
-                    .and_then(|b| char::from(b).to_digit(16))
-                    .ok_or(Error::Filename)
-            };
-            decoded.push(u8::try_from(digit()? * 16 + digit()?).map_err(|_| Error::Filename)?);
-        } else {
-            decoded.push(byte);
-        }
-    }
-    let name = String::from_utf8(decoded).map_err(|_| Error::Filename)?;
-    if name.starts_with(['.', '-']) || name.contains('%') || validate_name(&name).is_err() {
-        return Err(Error::Filename);
-    }
-    Ok(name.into())
+pub fn registry() -> Result<Registry, Error> {
+    let mut plugins = Registry::default();
+    plugins.register(Box::new(Direct)).map_err(|_| Error::Url)?;
+    Ok(plugins)
 }
 
-fn add(args: &mut impl Iterator<Item = OsString>) -> Result<Command, Error> {
-    let raw = args.next().ok_or(Error::Usage)?;
-    let url = queued_url(raw.to_str().ok_or(Error::Url)?)?;
+fn add(source: Source, args: &mut impl Iterator<Item = OsString>) -> Result<Command, Error> {
+    let mut package = None;
     let mut output = None;
     let mut digest = None;
     while let Some(flag) = args.next() {
         let value = args.next().ok_or(Error::Usage)?;
         match flag.to_str() {
+            Some("--package") if package.is_none() => {
+                package = Some(value.into_string().map_err(|_| Error::Usage)?);
+            }
             Some("--output") if output.is_none() => {
                 let path = path_arg(value)?;
                 let name = path
@@ -204,13 +288,24 @@ fn add(args: &mut impl Iterator<Item = OsString>) -> Result<Command, Error> {
             _ => return Err(Error::Usage),
         }
     }
-    let output = match output {
-        Some(path) => path,
-        None => filename(&url)?,
-    };
+    if let Source::Url(url) = &source {
+        let plan = registry()?
+            .resolve(url, &CancelToken::default())
+            .map_err(|_| Error::Url)?;
+        if output.is_none() {
+            output = Some(plan.filename.ok_or(Error::Filename)?.into());
+        }
+        return Ok(Command::Add {
+            source: Source::Url(plan.url),
+            output,
+            digest,
+            package,
+        });
+    }
     Ok(Command::Add {
-        url: url.into(),
+        source,
         output,
+        package,
         digest,
     })
 }

@@ -1,5 +1,6 @@
 mod commands;
 mod queued;
+mod transfer;
 use http::{HeaderMap, Response, StatusCode, header};
 use jd_download::{
     destination::{self, Reservation, Root},
@@ -35,6 +36,18 @@ enum Error {
     Parallel(#[from] jd_download::parallel::Error),
     #[error(transparent)]
     Integrity(#[from] jd_download::integrity::Error),
+    #[error(transparent)]
+    Package(#[from] jd_download::packages::Error),
+    #[error(transparent)]
+    Inbox(#[from] jd_download::direct::InboxError),
+    #[error(transparent)]
+    Plugin(#[from] jd_download::plugin::Error),
+    #[error(transparent)]
+    Grab(#[from] jd_download::grab::Error),
+    #[error(transparent)]
+    Probe(#[from] jd_download::probe::Error),
+    #[error(transparent)]
+    Segments(#[from] jd_download::segments::Error),
     #[error("one or more downloads failed")]
     Failed,
     #[error("expected an HTTP or HTTPS URL without credentials")]

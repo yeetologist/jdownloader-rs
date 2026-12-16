@@ -58,6 +58,7 @@ impl From<Error> for io::Error {
     }
 }
 
+#[derive(Clone)]
 struct WallClock;
 
 impl Clock for WallClock {
@@ -67,6 +68,7 @@ impl Clock for WallClock {
     }
 }
 
+#[derive(Clone)]
 pub struct Session {
     client: Client,
     origin: Option<String>,

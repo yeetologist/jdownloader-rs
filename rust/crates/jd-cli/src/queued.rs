@@ -1,21 +1,23 @@
 use crate::{
     Error,
-    commands::{Args, Command, Meter},
-    length, reserve,
+    commands::{self, Args, Command, Source},
+    reserve, transfer,
 };
-use http::{HeaderMap, header};
 use jd_download::{
-    backoff,
     catalog::{Catalog, Job, State},
-    integrity::HashWriter,
+    checkpoint::JobId,
+    direct::Inbox,
+    grab,
+    integrity::Digest,
+    monitor::{self, Monitor},
+    packages::{Package, Packages},
     parallel::{self, Task},
-    rangeget, reconcile,
+    reconcile,
     scheduler::HostKey,
-    session::Session,
     signals::{self, Signal},
-    validators::Validator,
+    throttle::{self, Limits},
 };
-use jd_form::cancel::{CancelToken, Cancellable};
+use jd_form::cancel::CancelToken;
 use std::{
     collections::HashMap,
     fs::{self, File, TryLockError},
@@ -66,6 +68,16 @@ fn control(command: &Command) -> Option<(u64, Signal)> {
 
 pub async fn run(args: Args) -> Result {
     let root = directory(&args.root)?;
+    match &args.command {
+        Command::Status => print!("{}", monitor::status(&root)?),
+        Command::Events => print!("{}", monitor::events(&root)?),
+        Command::Limit { job, rate } => throttle::set(&root, job.map(JobId), *rate)?,
+        _ => return locked(&root, args.command).await,
+    }
+    Ok(())
+}
+
+async fn locked(root: &Path, command: Command) -> Result {
     let lock = File::options()
         .create(true)
         .truncate(false)
@@ -75,31 +87,81 @@ pub async fn run(args: Args) -> Result {
         Ok(()) => (),
         Err(TryLockError::Error(e)) => return Err(e.into()),
         Err(TryLockError::WouldBlock) => {
-            let (id, signal) =
-                control(&args.command).ok_or_else(|| io::Error::other("queue busy"))?;
+            let (id, signal) = control(&command).ok_or_else(|| io::Error::other("queue busy"))?;
             signals::send(&root.join(id.to_string()), signal)?;
             println!("{id} {signal:?} requested");
             return Ok(());
         }
     }
+    match command {
+        Command::Grab { input, base } => return grab_file(root, &input, base.as_ref()).await,
+        Command::Links => {
+            for (index, url) in Inbox::open(&root.join("links.db"))
+                .await?
+                .list()
+                .await?
+                .iter()
+                .enumerate()
+            {
+                println!("{} {url}", index + 1);
+            }
+            return Ok(());
+        }
+        Command::Package {
+            name,
+            folder,
+            priority,
+        } => {
+            let folder = directory(&folder)?;
+            if folder.starts_with(root) {
+                return Err(Error::Path);
+            }
+            Packages::open(&root.join("packages.db"))
+                .await?
+                .add(&Package {
+                    name,
+                    folder,
+                    priority,
+                })
+                .await?;
+            return Ok(());
+        }
+        Command::Packages => {
+            for p in Packages::open(&root.join("packages.db"))
+                .await?
+                .list()
+                .await?
+            {
+                println!("{} {} {}", p.priority, p.name, p.folder.display());
+            }
+            return Ok(());
+        }
+        _ => (),
+    }
+    dispatch(root, command).await
+}
+
+async fn dispatch(root: &Path, command: Command) -> Result {
     let catalog = Catalog::open(&root.join("catalog.db")).await?;
+    let monitor = Monitor::open(root)?;
     let mut jobs = catalog.list().await?;
     for job in &mut jobs {
         let dir = directory(&root.join(job.id.0.to_string()))?;
+        let previous = job.state;
         recover(&catalog, job, &dir).await?;
+        if previous != job.state {
+            snapshot(&monitor, job.id, job.state, &job.output);
+        }
     }
-    match args.command {
+    match command {
         Command::Add {
-            url,
+            source,
             output,
             digest,
+            package,
         } => {
-            let slot = reserve(&output)?;
-            if slot.path().starts_with(root.canonicalize()?) {
-                return Err(Error::Path);
-            }
-            let job = catalog.add(&url, slot.path(), digest).await?;
-            directory(&root.join(job.id.0.to_string()))?;
+            let job = enqueue(root, &catalog, source, output, digest, package).await?;
+            snapshot(&monitor, job.id, job.state, &job.output);
             println!("{} Queued {}", job.id.0, job.output.display());
         }
         Command::List => {
@@ -110,7 +172,19 @@ pub async fn run(args: Args) -> Result {
         Command::Start {
             jobs: limit,
             per_host,
-        } => start(&root, &catalog, jobs, limit, per_host).await?,
+            connections,
+        } => {
+            let bindings = Packages::open(&root.join("packages.db"))
+                .await?
+                .assignments()
+                .await?;
+            let runtime = transfer::Runtime {
+                limits: Limits::open(root)?,
+                monitor,
+                connections,
+            };
+            start(root, &catalog, jobs, limit, per_host, &runtime, &bindings).await?;
+        }
         command => {
             let (id, to) = match command {
                 Command::Pause(id) => (id, State::Paused),
@@ -123,6 +197,7 @@ pub async fn run(args: Args) -> Result {
                 .find(|j| j.id.0 == id)
                 .ok_or_else(|| io::Error::other("unknown job"))?;
             catalog.transition(job.id, job.state, to).await?;
+            snapshot(&monitor, job.id, to, &job.output);
             println!("{id} {to:?}");
         }
     }
@@ -165,6 +240,8 @@ async fn start(
     jobs: Vec<Job>,
     limit: usize,
     per_host: usize,
+    runtime: &transfer::Runtime,
+    bindings: &HashMap<JobId, Package>,
 ) -> Result {
     let mut hosts = HashMap::new();
     let mut tasks = Vec::new();
@@ -186,10 +263,23 @@ async fn start(
             value: job,
         });
     }
-    let results = parallel::run(tasks, limit, per_host, |job, token| {
-        let dir = root.join(job.id.0.to_string());
-        execute(&job, &dir, &token)
-    })?;
+    let results = parallel::run_prioritized(
+        tasks,
+        limit,
+        per_host,
+        |id| bindings.get(&id).map_or(0, |p| p.priority),
+        |job, token| {
+            let dir = root.join(job.id.0.to_string());
+            let result = runtime.execute(&job, &dir, &token);
+            let state = if result.is_ok() {
+                State::Completed
+            } else {
+                requested(&dir).ok().flatten().unwrap_or(State::Failed)
+            };
+            snapshot(&runtime.monitor, job.id, state, &job.output);
+            result
+        },
+    )?;
     let mut failed = false;
     for (id, outcome) in results {
         let dir = root.join(id.0.to_string());
@@ -215,90 +305,89 @@ async fn start(
     Ok(())
 }
 
-struct Measured<'a> {
-    body: Box<dyn Read + Send>,
-    meter: &'a mut Meter,
-}
-impl Read for Measured<'_> {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let n = self.body.read(buf)?;
-        if n != 0 {
-            self.meter.update(n as u64);
-        }
-        Ok(n)
+fn snapshot(monitor: &Monitor, id: JobId, state: State, output: &Path) {
+    let total = (state == State::Completed)
+        .then(|| output.metadata().ok().map(|m| m.len()))
+        .flatten();
+    if let Err(e) = monitor.update(id, state, total.unwrap_or_default(), total) {
+        eprintln!("job {}: snapshot failed: {e}", id.0);
     }
 }
 
-fn execute(job: &Job, dir: &Path, token: &CancelToken) -> Result {
-    let _watch = signals::watch(dir, token.clone())?;
-    if reconcile::inspect(dir, &job.output, job.digest, token)? {
-        return Ok(());
+async fn grab_file(root: &Path, input: &Path, base: Option<&Url>) -> Result {
+    let source: Box<dyn Read> = if input == Path::new("-") {
+        Box::new(io::stdin())
+    } else {
+        Box::new(File::open(input)?)
+    };
+    let mut text = String::new();
+    source.take((1 << 20) + 1).read_to_string(&mut text)?;
+    let urls = grab::extract(&text, base)?;
+    let registry = commands::registry()?;
+    let inbox = Inbox::open(&root.join("links.db")).await?;
+    let mut count = 0;
+    for url in urls {
+        let plan = registry.resolve(&url, &CancelToken::default())?;
+        count += usize::from(inbox.insert(&plan.url).await?);
     }
-    let slot = reserve(&job.output)?;
-    if slot.path() != job.output {
+    println!("Collected {count} new links");
+    Ok(())
+}
+
+async fn enqueue(
+    root: &Path,
+    catalog: &Catalog,
+    source: Source,
+    output: Option<PathBuf>,
+    digest: Option<Digest>,
+    package: Option<String>,
+) -> Result<Job> {
+    let (url, mut output) = match source {
+        Source::Url(url) => (url, output.ok_or(Error::Path)?),
+        Source::Link(id) => {
+            let index = usize::try_from(id - 1).map_err(|_| commands::Error::Id)?;
+            let links = Inbox::open(&root.join("links.db")).await?.list().await?;
+            let url = links
+                .get(index)
+                .ok_or_else(|| io::Error::other("unknown link"))?;
+            let plan = commands::registry()?.resolve(url, &CancelToken::default())?;
+            (
+                plan.url,
+                output
+                    .or_else(|| plan.filename.map(PathBuf::from))
+                    .ok_or(commands::Error::Filename)?,
+            )
+        }
+    };
+    let binding = if let Some(name) = package {
+        if output.file_name() != Some(output.as_os_str()) {
+            return Err(Error::Path);
+        }
+        let packages = Packages::open(&root.join("packages.db")).await?;
+        let package = packages
+            .list()
+            .await?
+            .into_iter()
+            .find(|p| p.name == name)
+            .ok_or(jd_download::packages::Error::Missing)?;
+        output = package.folder.join(output);
+        Some((packages, name))
+    } else {
+        None
+    };
+    let slot = reserve(&output)?;
+    if slot.path().starts_with(root.canonicalize()?) {
         return Err(Error::Path);
     }
-    let mut session = Session::new()?;
-    let mut get = |headers: &HeaderMap| backoff::get(token, || session.get(&job.url, headers));
-    let response = get(&HeaderMap::new())?;
-    let total = length(&response)?;
-    if total > 0
-        && let Some(digest) = job.digest
-        && response
-            .headers()
-            .get(header::ACCEPT_RANGES)
-            .is_some_and(|v| v.as_bytes().eq_ignore_ascii_case(b"bytes"))
-        && let Ok(validator) = Validator::capture(response.status(), response.headers())
+    let job = catalog.add(url.as_str(), slot.path(), digest).await?;
+    directory(&root.join(job.id.0.to_string()))?;
+    if let Some((packages, name)) = binding
+        && let Err(error) = packages.bind(job.id, &name).await
     {
-        drop(response);
-        reconcile::record(dir, total, digest)?;
-        let input = rangeget::Input {
-            job: job.id,
-            dir,
-            total,
-            digest,
-            validator,
-            reservation: slot,
-            token,
-        };
-        let mut meter = None;
-        let published = tokio::runtime::Builder::new_current_thread()
-            .enable_time()
-            .build()?
-            .block_on(rangeget::run(input, |headers| {
-                let start = headers[header::RANGE]
-                    .to_str()
-                    .ok()
-                    .and_then(|s| s.strip_prefix("bytes="))
-                    .and_then(|s| s.split_once('-'))
-                    .and_then(|(s, _)| s.parse::<u64>().ok())
-                    .ok_or(io::ErrorKind::InvalidInput)?;
-                let (base, progress) =
-                    meter.get_or_insert_with(|| (start, Meter::new(job.id.0, total, start)));
-                progress.update(start - *base);
-                *base = start;
-                get(headers)
-            }))?;
-        if let Some((base, mut progress)) = meter {
-            progress.update(total - base);
-        }
-        if published.cleanup.is_err() {
-            eprintln!("job {}: checkpoint cleanup failed", job.id.0);
-        }
-    } else {
-        let mut meter = Meter::new(job.id.0, total, 0);
-        let body = Measured {
-            body: response.into_body(),
-            meter: &mut meter,
-        };
-        let mut writer = HashWriter::new(slot.stage(total)?);
-        io::copy(&mut Cancellable::new(body, token.clone()), &mut writer)?;
-        let (stage, digest) = writer.complete(total, job.digest)?;
-        reconcile::record(dir, total, digest)?;
-        if token.is_cancelled() || signals::pending(dir)?.is_some() {
-            return Err(io::Error::other("transfer stopped").into());
-        }
-        stage.publish()?;
+        catalog
+            .transition(job.id, job.state, State::Cancelled)
+            .await?;
+        return Err(error.into());
     }
-    Ok(())
+    Ok(job)
 }

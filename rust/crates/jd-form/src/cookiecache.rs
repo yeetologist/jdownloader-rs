@@ -36,7 +36,7 @@ pub enum Outcome {
     Ignored,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Cache<C> {
     clock: C,
     limit: usize,

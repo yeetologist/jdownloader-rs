@@ -14,11 +14,12 @@ fn parses_state_and_add_defaults() -> Result<(), Error> {
     assert_eq!(args.root, std::path::Path::new("/tmp/state"));
     match args.command {
         Command::Add {
-            url,
-            output,
+            source: commands::Source::Url(url),
+            output: Some(output),
+            package: None,
             digest,
         } => {
-            assert_eq!(url, "https://example.test/a.bin");
+            assert_eq!(url.as_str(), "https://example.test/a.bin");
             assert_eq!(output, std::path::Path::new("a.bin"));
             assert!(digest.is_none());
         }
@@ -33,7 +34,8 @@ fn parses_all_controls_and_limits() -> Result<(), Error> {
         parsed(&["start", "--jobs", "8", "--per-host", "2"])?.command,
         Command::Start {
             jobs: 8,
-            per_host: 2
+            per_host: 2,
+            connections: 1
         }
     ));
     assert!(matches!(
@@ -52,7 +54,8 @@ fn parses_all_controls_and_limits() -> Result<(), Error> {
         parsed(&["start"])?.command,
         Command::Start {
             jobs: 3,
-            per_host: 1
+            per_host: 1,
+            connections: 1
         }
     ));
     assert!(parsed(&["start", "--jobs", "0"]).is_err());
@@ -95,5 +98,29 @@ fn accepts_digest_and_meter_updates_without_panicking() -> Result<(), Error> {
     let mut meter = Meter::new(7, 100, 0);
     meter.update(25);
     meter.update(75);
+    Ok(())
+}
+
+#[test]
+fn parses_collection_and_runtime_flags() -> Result<(), Error> {
+    assert!(
+        matches!(parsed(&["add-link","3","--package","files"])?.command,Command::Add{source:commands::Source::Link(3),package:Some(name),..} if name=="files")
+    );
+    assert!(
+        matches!(parsed(&["grab","-","--base","https://example.test/"])?.command,Command::Grab{input,base:Some(base)} if input==std::path::Path::new("-") && base.host_str()==Some("example.test"))
+    );
+    assert!(
+        matches!(parsed(&["add-package","docs","--priority","-4"])?.command,Command::Package{name,folder,priority:-4} if name=="docs" && folder==std::path::Path::new("."))
+    );
+    assert!(matches!(
+        parsed(&["limit", "5MB", "--job", "7"])?.command,
+        Command::Limit {
+            rate: 5_000_000,
+            job: Some(7)
+        }
+    ));
+    assert!(parsed(&["start", "--jobs", "17", "--connections", "16"]).is_err());
+    assert!(parsed(&["start", "--connections", "17"]).is_err());
+    assert!(parsed(&["add-link", "0"]).is_err());
     Ok(())
 }

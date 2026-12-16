@@ -56,3 +56,35 @@ fn rejects_ambiguous_parts() {
     form.fields[0].field.disabled = true;
     assert!(form.multipart(None, None, "--good", &files).is_err());
 }
+
+#[test]
+fn generated_boundary_and_headers_agree() {
+    let mut form=DocumentParser::new().unwrap().parse("<form action='/post' method=post enctype=multipart/form-data><input name=x value=y></form>".to_owned()).unwrap();
+    let base = Some("https://example.invalid/");
+    let plan = form.checked_plan(base, None, &[]).unwrap();
+    assert_eq!(plan.url.as_str(), "https://example.invalid/post");
+    let token = plan.headers["content-type"]
+        .to_str()
+        .unwrap()
+        .strip_prefix("multipart/form-data; boundary=")
+        .unwrap();
+    assert!(plan.body.starts_with(format!("--{token}\r\n").as_bytes()));
+    assert!(plan.body.ends_with(format!("--{token}--\r\n").as_bytes()));
+    assert_eq!(plan.headers["content-length"], plan.body.len().to_string());
+    form.fields[0].field.key = Some("x\r\nBad".to_owned());
+    assert!(matches!(
+        form.checked_plan(base, None, &[]),
+        Err(Error::InvalidPart)
+    ));
+    form.encoding = "text/plain\r\nBad".to_owned();
+    assert!(matches!(
+        form.checked_plan(base, None, &[]),
+        Err(Error::Headers(_))
+    ));
+    form.encoding = "text/plain".to_owned();
+    form.action = Some("https://example.invalid:0/".to_owned());
+    assert!(matches!(
+        form.checked_plan(base, None, &[]),
+        Err(Error::Destination(_))
+    ));
+}

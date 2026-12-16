@@ -9,6 +9,7 @@ pub enum Error {
     InvalidValue(String),
     Duplicate(String),
     TransferEncoding,
+    Capacity,
     InvalidContentLength,
     ContentLengthMismatch { declared: u64, actual: usize },
 }
@@ -20,6 +21,7 @@ impl fmt::Display for Error {
             Self::InvalidValue(name) => write!(f, "invalid value for header {name:?}"),
             Self::Duplicate(name) => write!(f, "duplicate header {name:?}"),
             Self::TransferEncoding => f.write_str("user-supplied Transfer-Encoding is not allowed"),
+            Self::Capacity => f.write_str("too many HTTP headers"),
             Self::InvalidContentLength => f.write_str("Content-Length is not a canonical decimal"),
             Self::ContentLengthMismatch { declared, actual } => write!(
                 f,
@@ -32,7 +34,7 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 pub fn validate(headers: &Headers, body_len: usize) -> Result<HeaderMap, Error> {
-    let mut map = HeaderMap::with_capacity(headers.len());
+    let mut map = HeaderMap::try_with_capacity(headers.len()).map_err(|_| Error::Capacity)?;
     for (key, value) in headers.iter() {
         let name = HeaderName::from_bytes(key.as_bytes())
             .map_err(|_| Error::InvalidName(key.to_owned()))?;
@@ -44,7 +46,7 @@ pub fn validate(headers: &Headers, body_len: usize) -> Result<HeaderMap, Error> 
         if map.contains_key(&name) {
             return Err(Error::Duplicate(key.to_owned()));
         }
-        map.insert(name, value);
+        map.try_insert(name, value).map_err(|_| Error::Capacity)?;
     }
     if let Some(value) = map.get(CONTENT_LENGTH) {
         let declared = content_length(value.as_bytes())?;

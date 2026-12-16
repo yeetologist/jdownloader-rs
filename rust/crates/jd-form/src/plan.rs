@@ -22,12 +22,18 @@ pub enum Error {
     Boundary(boundary::Error),
     FileUnsupported,
     InvalidPart,
+    Destination(crate::destination::Error),
+    Headers(crate::wireheaders::Error),
+    Delimiter(crate::delimiter::Error),
     Collision(crate::collision::Error),
 }
 
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Destination(error) => error.fmt(f),
+            Self::Headers(error) => error.fmt(f),
+            Self::Delimiter(error) => error.fmt(f),
             Self::Context(error) => error.fmt(f),
             Self::Url(error) => error.fmt(f),
             Self::Boundary(error) => error.fmt(f),
@@ -153,4 +159,40 @@ fn validate_name(name: &str) -> Result<(), Error> {
         return Err(Error::InvalidPart);
     }
     Ok(())
+}
+
+#[derive(Debug)]
+pub struct CheckedPlan {
+    pub method: Method,
+    pub url: url::Url,
+    pub headers: http::HeaderMap,
+    pub body: Vec<u8>,
+}
+
+impl ParsedForm {
+    pub fn checked_plan(
+        &self,
+        current: Option<&str>,
+        preferred: Option<usize>,
+        files: &[Attachment<'_>],
+    ) -> Result<CheckedPlan, Error> {
+        let plan = if routing::route(self.method, Some(&self.encoding)) == Route::Multipart {
+            let boundary = crate::delimiter::generate().map_err(Error::Delimiter)?;
+            self.multipart(current, preferred, &boundary, files)?
+        } else {
+            if !files.is_empty() {
+                return Err(Error::InvalidPart);
+            }
+            self.plan(current, preferred, "")?
+        };
+        let url = crate::destination::validate(&plan.url).map_err(Error::Destination)?;
+        let headers =
+            crate::wireheaders::validate(&plan.headers, plan.body.len()).map_err(Error::Headers)?;
+        Ok(CheckedPlan {
+            method: plan.method,
+            url,
+            headers,
+            body: plan.body,
+        })
+    }
 }

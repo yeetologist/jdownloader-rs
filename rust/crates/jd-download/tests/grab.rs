@@ -200,3 +200,54 @@ fn album_keeps_only_distinct_same_origin_file_anchors() -> Result {
     );
     Ok(())
 }
+
+#[test]
+fn bunkr_public_sources_and_download_precedence() -> Result {
+    use jd_download::grab::bunkr_media;
+    let base = Url::parse("https://bunkr.cr/f/Synthetic")?;
+    let video = "<video><source TYPE='video/mp4' src='https://cdn2.bunkr.ru/video.mp4'></video>";
+    assert_eq!(bunkr_media(video, &base)?.path(), "/video.mp4");
+    assert_eq!(
+        bunkr_media("<a href='/files/full.JPG'> Enlarge image </a>", &base)?.path(),
+        "/files/full.JPG"
+    );
+    assert_eq!(
+        bunkr_media(
+            &format!("{video}<a download href='//cdn.bunkr.cr/full.zip'>Original</a>"),
+            &base
+        )?
+        .path(),
+        "/full.zip"
+    );
+    Ok(())
+}
+
+#[test]
+fn bunkr_unsupported_pages_never_fall_back_to_html() -> Result {
+    use jd_download::grab::bunkr_media;
+    let base = Url::parse("https://bunkr.cr/f/Synthetic")?;
+    for href in [
+        "https://notbunkr.cr/file.mp4",
+        "https://cdn.bunkr.cr.example/file.mp4",
+        "https://user@cdn.bunkr.cr/file.mp4",
+        "http://cdn.bunkr.cr/file.mp4",
+        "/f/other",
+        "/x.mp4&#63;secret=1",
+        "/maintenance-vid.mp4",
+        "/x.html",
+    ] {
+        let page = format!(
+            "<img src='/thumb.jpg'><script>\"<a download href='/fake.mp4'>\"</script><a download href='{href}'>File</a>"
+        );
+        assert_eq!(bunkr_media(&page, &base), Err(Error::NoMedia));
+    }
+    assert_eq!(
+        bunkr_media(&"x".repeat(1_048_577), &base),
+        Err(Error::InputTooLarge)
+    );
+    assert_eq!(
+        bunkr_media("", &base.join("/a/album")?),
+        Err(Error::InvalidBase)
+    );
+    Ok(())
+}

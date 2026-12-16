@@ -182,13 +182,14 @@ fn save(
 }
 
 async fn download(job: Download) -> Result<(), Error> {
+    let url = queued::resolve_page(job.url)?;
     let slot = reserve(&job.output)?;
     let temp = tempfile::tempdir()?;
     let db = temp.path().join("queue.db");
     let token = CancelToken::default();
     let client = transport::Client::new()?;
     let response = client
-        .get(job.url.as_str(), &HeaderMap::new())
+        .get(url.as_str(), &HeaderMap::new())
         .map_err(|e| Error::Get(e.kind()))?;
     let total = length(&response)?;
     let mut input = Some((response.into_body(), slot));

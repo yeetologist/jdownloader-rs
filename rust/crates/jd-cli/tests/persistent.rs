@@ -347,3 +347,38 @@ fn collected_links_use_package_folders_and_priority_across_invocations() -> io::
     assert!(successful(&state, &["events"])?.contains("1 Running"));
     Ok(())
 }
+
+#[test]
+fn saved_bunkr_page_queues_only_the_download() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let state = dir.path().join("state");
+    let input = dir.path().join("page.html");
+    let args = [
+        "grab",
+        input.to_str().ok_or(io::ErrorKind::InvalidInput)?,
+        "--base",
+        "https://bunkr.cr/f/Synthetic",
+    ];
+    fs::write(&input, "<img src='/thumb.jpg'><a href='/a/album'>Album</a>")?;
+    assert!(!run(&state, &args)?.status.success());
+    fs::write(
+        &input,
+        "<img src='/thumb.jpg'><a download href='https://cdn.bunkr.cr/example.zip'>Download</a>",
+    )?;
+    assert!(successful(&state, &args)?.contains("1 new"));
+    assert!(successful(&state, &args)?.contains("0 new"));
+    assert_eq!(
+        successful(&state, &["links"])?.trim(),
+        "1 https://cdn.bunkr.cr/example.zip"
+    );
+    let result = cli(&state, &["add-link", "1"])
+        .current_dir(dir.path())
+        .output()?;
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(list(&state)?.contains("example.zip"));
+    Ok(())
+}

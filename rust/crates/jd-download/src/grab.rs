@@ -13,6 +13,7 @@ pub enum Error {
     InvalidBase,
     LimitExceeded,
     NoFiles,
+    NoMedia,
 }
 
 impl fmt::Display for Error {
@@ -21,6 +22,7 @@ impl fmt::Display for Error {
             Self::InputTooLarge => "link input exceeds size limit",
             Self::InvalidBase => "invalid link base URL",
             Self::NoFiles => "no file pages found in album",
+            Self::NoMedia => "no supported public Bunkr media link on this page",
             Self::LimitExceeded => "link extraction limit exceeded",
         })
     }
@@ -282,4 +284,91 @@ fn scan(input: &str, base: Option<&Url>, anchors: bool) -> Result<Vec<Url>, Erro
         links.text(remaining, base, html)?;
     }
     Ok(links.ordered)
+}
+
+pub fn bunkr_media(input: &str, base: &Url) -> Result<Url, Error> {
+    if !is_file_page(base) {
+        return Err(Error::InvalidBase);
+    }
+    if input.len() > MAX_INPUT {
+        return Err(Error::InputTooLarge);
+    }
+    let page = scraper::Html::parse_document(input);
+    let mut fallback = None;
+    for element in page.tree.nodes().filter_map(scraper::ElementRef::wrap) {
+        let (raw, download) = match element.value().name() {
+            "a" if element.attr("download").is_some() => (element.attr("href"), true),
+            "a" if element
+                .text()
+                .any(|text| text.trim().eq_ignore_ascii_case("Enlarge image")) =>
+            {
+                (element.attr("href"), false)
+            }
+            "source"
+                if element
+                    .attr("type")
+                    .is_some_and(|mime| mime.eq_ignore_ascii_case("video/mp4")) =>
+            {
+                (element.attr("src"), false)
+            }
+            _ => continue,
+        };
+        let Some(url) = raw
+            .filter(|s| s.len() <= MAX_URL)
+            .and_then(|s| parse(s.trim(), Some(base)))
+        else {
+            continue;
+        };
+        if !media_url(&url) {
+            continue;
+        }
+        if download {
+            return Ok(url);
+        }
+        fallback.get_or_insert(url);
+    }
+    fallback.ok_or(Error::NoMedia)
+}
+
+fn media_url(url: &Url) -> bool {
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    if url.scheme() != "https"
+        || url.port().is_some()
+        || url.as_str().len() > MAX_URL
+        || !(host == "bunkr.cr"
+            || host.ends_with(".bunkr.cr")
+            || host.ends_with(".bunkr.ru")
+            || host.ends_with(".bunkr.is"))
+    {
+        return false;
+    }
+    let Some(leaf) = url.path_segments().and_then(|mut parts| parts.next_back()) else {
+        return false;
+    };
+    let leaf = leaf.to_ascii_lowercase();
+    !matches!(
+        leaf.as_str(),
+        "maintenance-vid.mp4" | "maintenance-kek-bunkr.webm" | "maintenance.mp4" | "maint.mp4"
+    ) && leaf.rsplit_once('.').is_some_and(|(_, ext)| {
+        matches!(
+            ext,
+            "mp4"
+                | "webm"
+                | "mov"
+                | "mkv"
+                | "jpg"
+                | "jpeg"
+                | "gif"
+                | "png"
+                | "webp"
+                | "zip"
+                | "rar"
+                | "7z"
+                | "mp3"
+                | "flac"
+                | "pdf"
+        )
+    })
 }

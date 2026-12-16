@@ -77,6 +77,15 @@ jd-cli limit 0
 
 Use the same state directory in a second terminal. `status` reads the last published snapshot without locking the queue; it can be stale after a crash until reconciliation. `events` prints the last 128 updates, not a continuous stream. Neither includes URLs. Limits persist and apply to queued response bodies, including parallel segments. Rates are bytes per second (`MB` decimal, `MiB` binary); zero removes that limit. Both global and per-job limits apply. One-shot `download` is independent.
 
-## Bunkr album discovery
+## Bunkr albums and public file pages
 
-`jd-cli grab https://bunkr.cr/a/ALBUM_ID` fetches one public HTML page (1 MiB maximum) and collects distinct same-origin `/f/` file-page anchors. `grab saved.html --base https://bunkr.cr/a/ALBUM_ID` applies the same filter offline. `links` lists the results. This is discovery only: no pagination, scripts, thumbnails or media requests. The queue rejects these page URLs rather than treating HTML as a downloaded file. Direct media resolution is not implemented.
+```sh
+jd-cli grab https://bunkr.cr/a/ALBUM_ID
+jd-cli links
+jd-cli add-link 1
+jd-cli start
+```
+
+Album import collects distinct `/f/` pages without fetching each item. Use the ID from `links`. `add-link` fetches just that page and queues its resolved URL. `add https://bunkr.cr/f/FILE_ID` skips the inbox. `grab` on a file page instead collects its resolved URL. Use `grab saved.html --base PAGE_URL` for offline parsing of either page type. HTML input is limited to 1 MiB.
+
+The resolver prefers explicit download anchors and otherwise accepts an MP4 source or an “Enlarge image” link. It requires a supported file extension and HTTPS on `bunkr.cr` or a subdomain of `bunkr.cr`, `bunkr.ru` or `bunkr.is`. No pagination, script execution, intermediate download pages, signed query links or automatic URL refresh. Unsupported file pages return an error instead of queuing the page itself.

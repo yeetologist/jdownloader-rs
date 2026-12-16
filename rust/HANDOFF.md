@@ -63,3 +63,7 @@ Next: check hosted CI, reconcile package bindings across catalog/database interr
 ## Album discovery follow-up
 
 Explicit HTTPS Bunkr album import and saved HTML filtering are supported. One live album page yielded 52 file pages and zero duplicates on offline reimport. No media fetched or real fixture committed. File-page resolution remains unsupported. Linux formatting, strict Clippy and 589 workspace tests passed.
+
+## Bunkr public file pages
+
+Bunkr is the only host-specific target for this phase. Album import stays lazy; queue promotion now resolves explicit download anchors and public MP4 or full-size image fallbacks. Saved file pages use the same HTML parser. This is synthetic Rust coverage, not a Java gate. No individual live file pages or media were tested. Intermediate pages, dynamic links, query URLs and other host plugins are out of scope for this checkpoint. See [CLI usage](crates/jd-cli/README.md#bunkr-albums-and-public-file-pages).

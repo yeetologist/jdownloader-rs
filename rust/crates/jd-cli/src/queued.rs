@@ -94,30 +94,9 @@ async fn locked(root: &Path, command: Command) -> Result {
         }
     }
     match command {
-        Command::Album(url) => {
-            let response =
-                jd_download::session::Session::new()?.get(url.as_str(), &http::HeaderMap::new())?;
-            if response.status() != http::StatusCode::OK {
-                return Err(Error::Status(response.status()));
-            }
-            if !response
-                .headers()
-                .get(http::header::CONTENT_TYPE)
-                .and_then(|v| v.to_str().ok())
-                .is_some_and(|v| {
-                    v.split(';')
-                        .next()
-                        .is_some_and(|mime| mime.trim().eq_ignore_ascii_case("text/html"))
-                })
-            {
-                return Err(io::Error::other("expected an HTML album page").into());
-            }
-            let mut text = String::new();
-            response
-                .into_body()
-                .take((1 << 20) + 1)
-                .read_to_string(&mut text)?;
-            return collect(root, grab::album(&text, &url)?).await;
+        Command::BunkrPage(url) => {
+            let text = fetch_page(&url)?;
+            return collect(root, page_links(&url, &text)?).await;
         }
         Command::Grab { input, base } => return grab_file(root, &input, base.as_ref()).await,
         Command::Links => {
@@ -339,6 +318,50 @@ fn snapshot(monitor: &Monitor, id: JobId, state: State, output: &Path) {
     }
 }
 
+fn fetch_page(url: &Url) -> Result<String> {
+    let response =
+        jd_download::session::Session::new()?.get(url.as_str(), &http::HeaderMap::new())?;
+    if response.status() != http::StatusCode::OK {
+        return Err(Error::Status(response.status()));
+    }
+    if !response
+        .headers()
+        .get(http::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| {
+            v.split(';')
+                .next()
+                .is_some_and(|mime| mime.trim().eq_ignore_ascii_case("text/html"))
+        })
+    {
+        return Err(io::Error::other("expected a Bunkr HTML page").into());
+    }
+    let mut text = String::new();
+    response
+        .into_body()
+        .take((1 << 20) + 1)
+        .read_to_string(&mut text)?;
+    Ok(text)
+}
+
+fn page_links(url: &Url, text: &str) -> Result<Vec<Url>> {
+    if grab::is_file_page(url) {
+        Ok(vec![grab::bunkr_media(text, url)?])
+    } else {
+        Ok(grab::album(text, url)?)
+    }
+}
+
+pub fn resolve_page(url: Url) -> Result<Url> {
+    if grab::is_album(&url) {
+        return Err(io::Error::other("album page: use grab ALBUM_URL").into());
+    }
+    if grab::is_file_page(&url) {
+        return Ok(grab::bunkr_media(&fetch_page(&url)?, &url)?);
+    }
+    Ok(url)
+}
+
 async fn grab_file(root: &Path, input: &Path, base: Option<&Url>) -> Result {
     let source: Box<dyn Read> = if input == Path::new("-") {
         Box::new(io::stdin())
@@ -348,7 +371,7 @@ async fn grab_file(root: &Path, input: &Path, base: Option<&Url>) -> Result {
     let mut text = String::new();
     source.take((1 << 20) + 1).read_to_string(&mut text)?;
     let urls = match base {
-        Some(url) if grab::is_album(url) => grab::album(&text, url)?,
+        Some(url) if grab::is_album(url) || grab::is_file_page(url) => page_links(url, &text)?,
         _ => grab::extract(&text, base)?,
     };
     collect(root, urls).await
@@ -374,32 +397,23 @@ async fn enqueue(
     digest: Option<Digest>,
     package: Option<String>,
 ) -> Result<Job> {
-    let (url, mut output) = match source {
-        Source::Url(url) => (url, output.ok_or(Error::Path)?),
+    let url = match source {
+        Source::Url(url) => url,
         Source::Link(id) => {
             let index = usize::try_from(id - 1).map_err(|_| commands::Error::Id)?;
             let links = Inbox::open(&root.join("links.db")).await?.list().await?;
-            let url = links
-                .get(index)
-                .ok_or_else(|| io::Error::other("unknown link"))?;
-            let plan = commands::registry()?.resolve(url, &CancelToken::default())?;
-            (
-                plan.url,
-                output
-                    .or_else(|| plan.filename.map(PathBuf::from))
-                    .ok_or(commands::Error::Filename)?,
-            )
+            links
+                .into_iter()
+                .nth(index)
+                .ok_or_else(|| io::Error::other("unknown link"))?
         }
     };
-    if grab::is_album(&url) {
-        return Err(io::Error::other("album page: use grab ALBUM_URL").into());
-    }
-    if grab::is_file_page(&url) {
-        return Err(io::Error::other(
-            "file page collected, but direct media resolution is not supported",
-        )
-        .into());
-    }
+    let url = resolve_page(url)?;
+    let plan = commands::registry()?.resolve(&url, &CancelToken::default())?;
+    let mut output = output
+        .or_else(|| plan.filename.map(PathBuf::from))
+        .ok_or(commands::Error::Filename)?;
+    let url = plan.url;
     let binding = if let Some(name) = package {
         if output.file_name() != Some(output.as_os_str()) {
             return Err(Error::Path);

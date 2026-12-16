@@ -1,4 +1,6 @@
 use jd_download::progress::{Error, Progress, State};
+use jd_form::transfer;
+use std::io::{self, Write};
 use std::time::Duration as D;
 
 const fn s(seconds: u64) -> D {
@@ -151,5 +153,189 @@ fn generated_dense_stream_matches_independent_window_scan() -> Result<(), Error>
             assert_eq!(snap.position, 5 + trace.iter().map(|(_, v)| v).sum::<u64>());
         }
     }
+    Ok(())
+}
+
+#[derive(Default)]
+struct FlakySink {
+    calls: usize,
+    data: Vec<u8>,
+}
+
+impl Write for FlakySink {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.calls += 1;
+        match self.calls {
+            1 => Err(io::ErrorKind::Interrupted.into()),
+            4 => Err(io::ErrorKind::StorageFull.into()),
+            _ => {
+                let n = buf.len().min(3);
+                self.data.extend_from_slice(&buf[..n]);
+                Ok(n)
+            }
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Err(io::ErrorKind::BrokenPipe.into())
+    }
+}
+
+#[test]
+fn transfer_counts_partial_writes_and_restarts_at_accepted_position()
+-> Result<(), Box<dyn std::error::Error>> {
+    let payload = b"abcdefghijk";
+    let mut sink = FlakySink::default();
+    let mut p = Progress::new(7, Some(18), s(10))?;
+    let mut ticks = [11, 12, 13, 14].into_iter();
+    {
+        let mut writer = p.writer(&mut sink, || s(ticks.next().unwrap_or_default()));
+        let error = transfer::copy(&mut payload.as_slice(), &mut writer, 30).unwrap_err();
+        assert_eq!((error.read, error.written), (11, 6));
+        assert!(
+            matches!(error.kind, transfer::ErrorKind::Write(e) if e.kind()==io::ErrorKind::StorageFull)
+        );
+        assert_eq!(writer.snapshot().written, error.written);
+        assert_eq!(writer.snapshot().active, s(4));
+    }
+    p.fail(s(15))?;
+    assert_eq!(p.snapshot().eta, None);
+    assert_eq!(sink.data, b"abcdef");
+    let mut retry = Progress::new(p.snapshot().position, p.snapshot().total, s(20))?;
+    {
+        let mut writer = retry.writer(&mut sink, || s(21));
+        assert_eq!(transfer::copy(&mut &payload[6..], &mut writer, 30)?, 5);
+        assert_eq!(
+            writer.flush().unwrap_err().kind(),
+            io::ErrorKind::BrokenPipe
+        );
+        assert_eq!(writer.snapshot().written, 5);
+    }
+    retry.fail(s(22))?;
+    assert_eq!(retry.snapshot().state, State::Failed);
+    assert_eq!(sink.data, payload);
+    Ok(())
+}
+
+fn policy_error(e: &io::Error) -> Option<Error> {
+    e.get_ref()?.downcast_ref::<Error>().copied()
+}
+
+#[test]
+fn writer_rejects_time_and_state_errors_before_touching_sink()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut p = Progress::new(0, Some(3), s(5))?;
+    let mut sink = Vec::new();
+    for state in [State::Running, State::Paused, State::Finished] {
+        let mut writer = p.writer(
+            &mut sink,
+            || if state == State::Running { s(4) } else { s(7) },
+        );
+        let err = writer.write(b"test").unwrap_err();
+        let expected = if state == State::Running {
+            Error::ClockRegression
+        } else {
+            Error::InvalidState(state)
+        };
+        assert_eq!(policy_error(&err), Some(expected));
+        if state == State::Running {
+            p.pause(s(5))?;
+        }
+        if state == State::Paused {
+            p.resume(s(6))?;
+            let mut writer = p.writer(&mut sink, || s(7));
+            assert_eq!(writer.write(b"abcdef")?, 3);
+            assert_eq!(writer.write(&[])?, 0);
+            assert_eq!(
+                policy_error(&writer.write(b"x").unwrap_err()),
+                Some(Error::ExceedsTotal)
+            );
+            p.finish(s(7))?;
+        }
+    }
+    assert_eq!(sink, b"abc");
+    Ok(())
+}
+
+#[test]
+fn generated_tail_capacities_never_wrap_or_overwrite() -> Result<(), Box<dyn std::error::Error>> {
+    for room in [0, 1, 2, 63, 64, 65, 8191, 8192, 8193] {
+        for total in [None, Some(u64::MAX)] {
+            let mut p = Progress::new(u64::MAX - room, total, s(0))?;
+            let mut target = Vec::new();
+            let mut writer = p.writer(&mut target, || s(1));
+            let payload = vec![1; usize::try_from(room)? + 1];
+            let err = writer.write_all(&payload).unwrap_err();
+            let expected = if total.is_some() {
+                Error::ExceedsTotal
+            } else {
+                Error::Overflow
+            };
+            assert_eq!(policy_error(&err), Some(expected));
+            assert_eq!(writer.snapshot().position, u64::MAX);
+            assert_eq!(writer.snapshot().written, room);
+            assert_eq!(target.len(), usize::try_from(room)?);
+        }
+    }
+    Ok(())
+}
+
+struct FixedCount(usize);
+impl Write for FixedCount {
+    fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+        Ok(self.0)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn stalled_and_invalid_writers_do_not_invent_bytes() -> Result<(), Error> {
+    for (count, kind) in [
+        (0, io::ErrorKind::WriteZero),
+        (3, io::ErrorKind::InvalidData),
+    ] {
+        let mut p = Progress::new(0, Some(2), s(0))?;
+        let mut writer = p.writer(FixedCount(count), || s(1));
+        let err = writer.write_all(b"xyz").unwrap_err();
+        assert_eq!(err.kind(), kind);
+        assert_eq!(writer.snapshot().position, 0);
+        assert_eq!(writer.snapshot().bytes_per_second, Some(0));
+    }
+    Ok(())
+}
+
+#[test]
+fn transfer_limit_is_not_successful_completion() -> Result<(), Box<dyn std::error::Error>> {
+    let mut p = Progress::new(0, None, s(0))?;
+    let mut file = tempfile::tempfile()?;
+    let mut writer = p.writer(&mut file, || s(1));
+    let err = transfer::copy(&mut &b"abcdef"[..], &mut writer, 3).unwrap_err();
+    assert!(matches!(err.kind, transfer::ErrorKind::Limit));
+    assert_eq!(writer.snapshot().written, 3);
+    assert_eq!(writer.snapshot().state, State::Running);
+    assert_eq!(file.metadata()?.len(), 3);
+    p.fail(s(2))?;
+    Ok(())
+}
+
+#[test]
+fn successful_transfer_needs_explicit_finish_after_flush() -> Result<(), Box<dyn std::error::Error>>
+{
+    let payload = vec![42; 8193];
+    let mut p = Progress::new(100, Some(8293), s(0))?;
+    let mut times = [s(1), s(2), s(4)].into_iter();
+    let mut writer = p.writer(Vec::new(), || times.next().unwrap_or_default());
+    assert_eq!(
+        transfer::copy(&mut payload.as_slice(), &mut writer, 8193)?,
+        8193
+    );
+    assert_eq!(writer.snapshot().state, State::Running);
+    writer.flush()?;
+    assert_eq!(writer.snapshot().active, s(4));
+    assert_eq!(writer.into_inner(), payload);
+    p.finish(s(5))?;
+    assert_eq!(p.snapshot().bytes_per_second, Some(1638));
     Ok(())
 }

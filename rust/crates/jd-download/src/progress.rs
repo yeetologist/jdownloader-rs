@@ -1,5 +1,6 @@
 use std::collections::VecDeque;
 use std::fmt;
+use std::io::{self, Write};
 use std::time::Duration;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -58,13 +59,17 @@ struct Window {
 }
 
 impl Window {
-    fn update(&mut self, active: Duration, bytes: u64) {
+    fn advance(&mut self, active: Duration) {
         let tick = active.as_nanos() / BUCKET_NS;
         let first = tick.saturating_sub(BUCKETS - 1);
         self.elapsed_ns = active.as_nanos() - first * BUCKET_NS;
         while let Some((_, expired)) = self.buckets.pop_front_if(|(time, _)| *time < first) {
             self.bytes -= expired;
         }
+    }
+
+    fn add(&mut self, active: Duration, bytes: u64) {
+        let tick = active.as_nanos() / BUCKET_NS;
         if bytes > 0 {
             self.bytes += bytes;
             match self.buckets.back_mut() {
@@ -149,12 +154,12 @@ impl Progress {
         }
     }
 
-    fn advance(&mut self, now: Duration, bytes: u64) -> Result<(), Error> {
+    fn advance(&mut self, now: Duration) -> Result<(), Error> {
         let elapsed = now.checked_sub(self.last).ok_or(Error::ClockRegression)?;
         match self.state {
             State::Running => {
                 self.active += elapsed;
-                self.window.update(self.active, bytes);
+                self.window.advance(self.active);
             }
             State::Paused => {}
             state => return Err(Error::InvalidState(state)),
@@ -164,31 +169,47 @@ impl Progress {
     }
 
     pub fn sample(&mut self, now: Duration) -> Result<Snapshot, Error> {
-        self.advance(now, 0)?;
+        self.advance(now)?;
         Ok(self.snapshot())
+    }
+
+    fn room(&self) -> u64 {
+        self.total.unwrap_or(u64::MAX) - self.position
+    }
+
+    fn capacity_error(&self) -> Error {
+        if self.total.is_some() {
+            Error::ExceedsTotal
+        } else {
+            Error::Overflow
+        }
+    }
+
+    fn accept(&mut self, bytes: u64) {
+        self.position += bytes;
+        self.window.add(self.active, bytes);
     }
 
     pub fn record(&mut self, bytes: u64, now: Duration) -> Result<(), Error> {
         self.require(State::Running)?;
-        let next = self.position.checked_add(bytes).ok_or(Error::Overflow)?;
-        if self.total.is_some_and(|length| next > length) {
-            return Err(Error::ExceedsTotal);
+        if bytes > self.room() {
+            return Err(self.capacity_error());
         }
-        self.advance(now, bytes)?;
-        self.position = next;
+        self.advance(now)?;
+        self.accept(bytes);
         Ok(())
     }
 
     pub fn pause(&mut self, now: Duration) -> Result<(), Error> {
         self.require(State::Running)?;
-        self.advance(now, 0)?;
+        self.advance(now)?;
         self.state = State::Paused;
         Ok(())
     }
 
     pub fn resume(&mut self, now: Duration) -> Result<(), Error> {
         self.require(State::Paused)?;
-        self.advance(now, 0)?;
+        self.advance(now)?;
         self.state = State::Running;
         Ok(())
     }
@@ -198,14 +219,79 @@ impl Progress {
         if self.total.is_some_and(|length| self.position < length) {
             return Err(Error::Incomplete);
         }
-        self.advance(now, 0)?;
+        self.advance(now)?;
         self.state = State::Finished;
         Ok(())
     }
 
     pub fn fail(&mut self, now: Duration) -> Result<(), Error> {
-        self.advance(now, 0)?;
+        self.advance(now)?;
         self.state = State::Failed;
         Ok(())
+    }
+
+    pub fn writer<W: Write, C: FnMut() -> Duration>(
+        &mut self,
+        sink: W,
+        clock: C,
+    ) -> ProgressWriter<'_, W, C> {
+        ProgressWriter {
+            progress: self,
+            sink,
+            clock,
+        }
+    }
+}
+
+pub struct ProgressWriter<'a, W, C> {
+    progress: &'a mut Progress,
+    sink: W,
+    clock: C,
+}
+
+impl<W, C> ProgressWriter<'_, W, C> {
+    #[must_use]
+    pub fn snapshot(&self) -> Snapshot {
+        self.progress.snapshot()
+    }
+
+    pub fn into_inner(self) -> W {
+        self.sink
+    }
+}
+
+impl<W: Write, C: FnMut() -> Duration> ProgressWriter<'_, W, C> {
+    fn begin(&mut self) -> io::Result<()> {
+        self.progress
+            .require(State::Running)
+            .map_err(io::Error::other)?;
+        self.progress
+            .advance((self.clock)())
+            .map_err(io::Error::other)
+    }
+}
+
+impl<W: Write, C: FnMut() -> Duration> Write for ProgressWriter<'_, W, C> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.begin()?;
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        let room = self.progress.room();
+        if room == 0 {
+            return Err(io::Error::other(self.progress.capacity_error()));
+        }
+        let limit = usize::try_from(room).map_or(buf.len(), |n| n.min(buf.len()));
+        let n = self.sink.write(&buf[..limit])?;
+        if n > limit {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        self.progress.accept(n as u64);
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.begin()?;
+        self.sink.flush()
     }
 }

@@ -30,6 +30,21 @@ public final class PartsCases {
     }
 
     public static void main(String[] args) {
+        if (args.length > 0 && args[0].equals("bench")) {
+            String html = "<input name=q><input type=image name=i x=1 y=2><input type=file name=f><button name=b value=go>";
+            for (int round = 0; round < 6; round++) {
+                long checksum = 0;
+                long start = System.nanoTime();
+                for (int i = 0; i < 2000; i++) {
+                    for (var part : parts(html, -1)) {
+                        checksum += part.getName().length();
+                        if (part.getValue() != null) checksum += part.getValue().length();
+                    }
+                }
+                System.out.println(checksum + " " + (System.nanoTime() - start) / 2000);
+            }
+            return;
+        }
         var rng = new Random(args.length == 0 ? 79941 : Long.parseLong(args[0]));
         for (int i = 0; i < 256; i++) {
             var html = new StringBuilder();

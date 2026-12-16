@@ -11,6 +11,13 @@ echo "Form scenario seed: $seed"
 bash rust/tools/form-reference.sh "$seed" > "$scratch/fresh.jsonl"
 cargo test --locked --manifest-path rust/Cargo.toml -p jd-form --test replay
 JD_FRESH_FORMS="$scratch/fresh.jsonl" cargo test --locked --manifest-path rust/Cargo.toml -p jd-form --test replay
+bash rust/tools/form-reference.sh parser > "$scratch/parser.jsonl"
+web_cases="$scratch/parser-mixed.jsonl"
+bash rust/tools/form-reference.sh parser mixed > "$web_cases"
+cmp rust/fixtures/parser.jsonl "$scratch/parser.jsonl"
+cmp rust/fixtures/parser-mixed.jsonl "$web_cases"
+bash rust/tools/form-reference.sh parser "$seed" > "$scratch/fresh-parser.jsonl"
+JD_PARSER_CASES="$scratch/fresh-parser.jsonl" cargo test --locked --manifest-path rust/Cargo.toml -p jd-form --test parser
 mkdir -p "$scratch/rust" "$scratch/svn_browser/src/jd"
 cp -R svn_browser/src/jd/utils "$scratch/svn_browser/src/jd/"
 git ls-files -z rust/ports rust/crates rust/Cargo.toml rust/Cargo.lock rust/clippy.toml | tar --null -T - -cf - | tar -xf - -C "$scratch"

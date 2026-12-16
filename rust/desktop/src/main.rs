@@ -1,5 +1,6 @@
 mod cli;
 mod model;
+mod style;
 mod view;
 
 use cli::{Cli, Error};
@@ -17,9 +18,11 @@ fn main() -> ExitCode {
     };
     let app = iced::application(move || App::boot(cli.clone()), App::update, App::view)
         .title("JDownloader")
+        .theme(style::theme(true))
         .window(window::Settings {
-            size: iced::Size::new(980., 650.),
-            min_size: Some(iced::Size::new(780., 460.)),
+            size: iced::Size::new(1120., 740.),
+            min_size: Some(iced::Size::new(900., 600.)),
+            icon: style::icon(),
             ..window::Settings::default()
         })
         .subscription(App::subscription);

@@ -29,6 +29,15 @@ public final class PlanCases {
         var browser = new Browser();
         browser.setRequest(new GetRequest(BASE));
         var request = browser.createFormRequest(Form.getForms(html)[0]);
+        var headers = new HashMap<String, String>();
+        var bytes = capture(request, headers);
+        String url = request.getURL().toString();
+        if (print) System.out.println(RustAnythingJson.write(Arrays.asList(BASE, html, request.getRequestMethod().name(), url,
+            headers.get("Content-Type"), headers.get("Content-Length"), bytes.toString(StandardCharsets.UTF_8))));
+        return url.length() + bytes.size();
+    }
+
+    static ByteArrayOutputStream capture(Request request, HashMap<String,String> headers) throws Exception {
         if (request instanceof PostFormDataRequest multipart) {
             var boundary = PostFormDataRequest.class.getDeclaredField("boundary");
             boundary.setAccessible(true);
@@ -36,7 +45,6 @@ public final class PlanCases {
         }
         var bytes = new ByteArrayOutputStream();
         var output = new HTTPOutputStream(bytes);
-        var headers = new HashMap<String, String>();
         var adapter = Proxy.newProxyInstance(PlanCases.class.getClassLoader(), new Class[]{URLConnectionAdapter.class},
             (proxy, method, args) -> switch (method.getName()) {
                 case "getOutputStream" -> output;
@@ -49,10 +57,7 @@ public final class PlanCases {
         connection.set(request, adapter);
         request.preRequest();
         if (!(request instanceof GetRequest)) request.postRequest();
-        String url = request.getURL().toString();
-        if (print) System.out.println(RustAnythingJson.write(Arrays.asList(BASE, html, request.getRequestMethod().name(), url,
-            headers.get("Content-Type"), headers.get("Content-Length"), bytes.toString(StandardCharsets.UTF_8))));
-        return url.length() + bytes.size();
+        return bytes;
     }
 
     public static void main(String[] args) throws Exception {

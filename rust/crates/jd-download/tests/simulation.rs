@@ -3,14 +3,16 @@ use http::{
     header::{ETAG, IF_RANGE, RANGE},
 };
 use jd_download::{
+    atomic::{self, Target},
     ranges::ByteRange,
     rollback::AppendTransaction,
     simulation::{
-        Error, Expected, Fault, Fragmented, MAX_BYTES, MAX_FAULTS, MAX_STEPS, Script, Step,
+        Error, Expected, Fault, Fragmented, MAX_BYTES, MAX_FAULTS, MAX_STEPS, Script, Step, wire,
     },
     validators::{Decision, Validator, ValidatorError},
 };
-use jd_form::cancel::CancelToken;
+use jd_form::{cancel::CancelToken, limits::Limits};
+use std::fs;
 use std::io::{self, ErrorKind, Read, Seek, Write};
 
 type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -323,6 +325,147 @@ fn unconditional_range_accepts_only_the_canonical_single_field() -> Result {
     request.headers_mut().remove(IF_RANGE);
     let response = script.fetch(&request)?;
     assert_eq!(response.status(), StatusCode::OK);
+    script.finish()?;
+    Ok(())
+}
+
+const LIMITS: Limits = Limits {
+    head: 1024,
+    encoded: 1024,
+    decoded: 1024,
+    ratio: 32,
+};
+
+fn full(status: u16, bytes: &[u8], faults: impl IntoIterator<Item = Fault>) -> Result<Step> {
+    let response = Response::builder()
+        .status(status)
+        .header("content-length", bytes.len())
+        .body(Fragmented::new(bytes, 2, faults)?)?;
+    Ok(Step::reply(Expected::Full, response))
+}
+
+fn target(dir: &tempfile::TempDir) -> Result<Target<'_>> {
+    Ok(Target {
+        dir: dir.path(),
+        name: "artifact.bin",
+        length: 6,
+        digest: "bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721".parse()?,
+    })
+}
+
+#[test]
+fn atomic_publication_only_after_successful_retry_and_never_overwrites() -> Result {
+    let dir = tempfile::tempdir()?;
+    let target = target(&dir)?;
+    let file = dir.path().join(target.name);
+    let token = CancelToken::default();
+    let mut script = Script::new([
+        full(503, b"abcdef", [])?,
+        full(200, b"abcdeg", [])?,
+        full(200, b"abcdef", [Fault::Fail(5, ErrorKind::ConnectionReset)])?,
+        full(200, b"abcdef", [Fault::Interrupt(0), Fault::Interrupt(3)])?,
+        full(200, b"abcdef", [])?,
+    ])?;
+    let mut attempt = || -> Result<_> {
+        let response = script.fetch(&Request::new(()))?;
+        Ok(atomic::download(
+            &mut wire(response)?,
+            target,
+            LIMITS,
+            &token,
+        ))
+    };
+    assert!(matches!(attempt()?, Err(atomic::Error::Status(503))));
+    assert_eq!(fs::read_dir(dir.path())?.count(), 0);
+    assert!(matches!(attempt()?, Err(atomic::Error::Verify(_))));
+    assert_eq!(fs::read_dir(dir.path())?.count(), 0);
+    assert!(matches!(attempt()?, Err(atomic::Error::Replay(_))));
+    assert_eq!(fs::read_dir(dir.path())?.count(), 0);
+    assert_eq!(attempt()??.written, 6);
+    assert_eq!(fs::read(&file)?, b"abcdef");
+    fs::write(&file, b"protected")?;
+    assert!(matches!(attempt()?, Err(atomic::Error::Publish(_))));
+    assert_eq!(fs::read(file)?, b"protected");
+    assert_eq!(fs::read_dir(dir.path())?.count(), 1);
+    script.finish()?;
+    Ok(())
+}
+
+#[test]
+fn truncation_and_cancellation_clean_up_at_every_body_boundary() -> Result {
+    let dir = tempfile::tempdir()?;
+    let target = target(&dir)?;
+    for at in 0..=6 {
+        let token = CancelToken::default();
+        let mut script = Script::new([
+            full(200, b"abcdef", [Fault::Cancel(at, token.clone())])?,
+            full(200, b"abcdef", [Fault::Truncate(at)])?,
+        ])?;
+        let mut input = wire(script.fetch(&Request::new(()))?)?;
+        assert!(matches!(
+            atomic::download(&mut input, target, LIMITS, &token),
+            Err(atomic::Error::Cancelled)
+        ));
+        assert_eq!(fs::read_dir(dir.path())?.count(), 0);
+        let mut input = wire(script.fetch(&Request::new(()))?)?;
+        let outcome = atomic::download(&mut input, target, LIMITS, &CancelToken::default());
+        if at < 6 {
+            assert!(matches!(outcome, Err(atomic::Error::Replay(_))));
+            assert_eq!(fs::read_dir(dir.path())?.count(), 0);
+        } else {
+            assert_eq!(outcome?.written, 6);
+            assert_eq!(fs::read(dir.path().join(target.name))?, b"abcdef");
+        }
+        script.finish()?;
+    }
+    Ok(())
+}
+
+#[test]
+fn wire_preserves_duplicate_fields_and_raw_octets_but_rejects_http2() -> Result {
+    let response = Response::builder()
+        .header("x-test", "abc")
+        .header("x-test", HeaderValue::from_bytes(&[0xff])?)
+        .body(Fragmented::new([0, 255], 1, [])?)?;
+    let mut bytes = Vec::new();
+    wire(response)?.read_to_end(&mut bytes)?;
+    assert_eq!(
+        bytes,
+        b"HTTP/1.1 200 OK\r\nx-test: abc\r\nx-test: \xff\r\n\r\n\0\xff"
+    );
+    let response = Response::builder()
+        .version(http::Version::HTTP_2)
+        .body(Fragmented::new([], 1, [])?)?;
+    assert!(matches!(wire(response), Err(Error::UnsupportedVersion)));
+    Ok(())
+}
+
+#[test]
+fn chunked_transfer_requires_complete_trailers_even_after_digest_matches() -> Result {
+    let dir = tempfile::tempdir()?;
+    let target = target(&dir)?;
+    let payload = b"2\r\nab\r\n4\r\ncdef\r\n0\r\nX-Complete: yes\r\n\r\n";
+    let response = |fault| -> Result<Step> {
+        let reply = Response::builder()
+            .header("transfer-encoding", "chunked")
+            .body(Fragmented::new(payload, 3, [fault])?)?;
+        Ok(Step::reply(Expected::Full, reply))
+    };
+    let mut script = Script::new([
+        response(Fault::Truncate(payload.len() - 4))?,
+        response(Fault::Interrupt(payload.len() - 4))?,
+    ])?;
+    let token = CancelToken::default();
+    let mut short = wire(script.fetch(&Request::new(()))?)?;
+    assert!(matches!(
+        atomic::download(&mut short, target, LIMITS, &token),
+        Err(atomic::Error::Replay(_))
+    ));
+    assert_eq!(fs::read_dir(dir.path())?.count(), 0);
+    let mut retry = wire(script.fetch(&Request::new(()))?)?;
+    let receipt = atomic::download(&mut retry, target, LIMITS, &token)?;
+    assert_eq!(receipt.trailers.get("X-Complete"), Some("yes"));
+    assert_eq!(fs::read(dir.path().join(target.name))?, b"abcdef");
     script.finish()?;
     Ok(())
 }

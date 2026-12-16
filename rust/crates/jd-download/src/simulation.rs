@@ -16,6 +16,7 @@ pub const MAX_FAULTS: usize = 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
+    UnsupportedVersion,
     ZeroWidth,
     InvalidFault,
     TooManyFaults,
@@ -33,6 +34,7 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
+            Self::UnsupportedVersion => "expected HTTP/1.0 or HTTP/1.1",
             Self::ZeroWidth => "fragment width must be positive",
             Self::InvalidFault => "invalid or unreachable body fault",
             Self::TooManyFaults => "body fault limit exceeded",
@@ -271,4 +273,25 @@ impl Script {
         let step = self.steps.pop_front().ok_or(Error::Exhausted)?;
         step.result.map_err(|kind| Error::Injected(kind).into())
     }
+}
+
+pub fn wire(response: Response<Fragmented>) -> Result<impl io::BufRead, Error> {
+    let (parts, body) = response.into_parts();
+    let version = match parts.version {
+        http::Version::HTTP_10 => "HTTP/1.0",
+        http::Version::HTTP_11 => "HTTP/1.1",
+        _ => return Err(Error::UnsupportedVersion),
+    };
+    let reason = parts.status.canonical_reason().unwrap_or("");
+    let mut head = format!("{version} {} {reason}\r\n", parts.status.as_str()).into_bytes();
+    for (name, value) in &parts.headers {
+        for piece in [name.as_str().as_bytes(), b": ", value.as_bytes(), b"\r\n"] {
+            if piece.len() > MAX_BYTES - head.len() - 2 {
+                return Err(Error::TooManyBytes);
+            }
+            head.extend_from_slice(piece);
+        }
+    }
+    head.extend_from_slice(b"\r\n");
+    Ok(io::Cursor::new(head).chain(io::BufReader::new(body)))
 }

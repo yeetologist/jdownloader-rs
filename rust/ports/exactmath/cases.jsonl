@@ -1,0 +1,248 @@
+{"fn":"multiplyExact","args":[-1,-2147483648],"ok":2147483648,"post":true}
+{"fn":"multiplyExact","args":[2147483647,255],"ok":547608329985,"post":true}
+{"fn":"multiplyExact","args":[1,-100],"ok":-100,"post":true}
+{"fn":"multiplyExact","args":[100,100],"ok":10000,"post":true}
+{"fn":"multiplyExact","args":[255,255],"ok":65025,"post":true}
+{"fn":"multiplyExact","args":[7,-100],"ok":-700,"post":true}
+{"fn":"multiplyExact","args":[-100,-1],"ok":100,"post":true}
+{"fn":"multiplyExact","args":[2,2],"ok":4,"post":true}
+{"fn":"multiplyExact","args":[-1,1],"ok":-1,"post":true}
+{"fn":"multiplyExact","args":[255,-100],"ok":-25500,"post":true}
+{"fn":"multiplyExact","args":[2147483647,-100],"ok":-214748364700,"post":true}
+{"fn":"multiplyExact","args":[-100,-100],"ok":10000,"post":true}
+{"fn":"multiplyExact","args":[-1,-1],"ok":1,"post":true}
+{"fn":"multiplyExact","args":[7,-1],"ok":-7,"post":true}
+{"fn":"multiplyExact","args":[2147483647,-1],"ok":-2147483647,"post":true}
+{"fn":"multiplyExact","args":[7,9223372036854775807],"error":"long overflow","error_type":"ArithmeticException","post":true}
+{"fn":"multiplyExact","args":[2,-2147483648],"ok":-4294967296,"post":true}
+{"fn":"multiplyExact","args":[42,1],"ok":42,"post":true}
+{"fn":"multiplyExact","args":[9223372036854775807,1],"ok":9223372036854775807,"post":true}
+{"fn":"multiplyExact","args":[-100,1],"ok":-100,"post":true}
+{"fn":"multiplyExact","args":[2147483647,1],"ok":2147483647,"post":true}
+{"fn":"multiplyExact","args":[0,-2147483648],"ok":0,"post":true}
+{"fn":"multiplyExact","args":[7,100],"ok":700,"post":true}
+{"fn":"multiplyExact","args":[1,0],"ok":0,"post":true}
+{"fn":"multiplyExact","args":[-2147483648,2147483647],"ok":-4611686016279904256,"post":true}
+{"fn":"multiplyExact","args":[255,42],"ok":10710,"post":true}
+{"fn":"multiplyExact","args":[7,42],"ok":294,"post":true}
+{"fn":"multiplyExact","args":[9223372036854775807,-2147483648],"error":"long overflow","error_type":"ArithmeticException","post":true}
+{"fn":"multiplyExact","args":[100,-2147483648],"ok":-214748364800,"post":true}
+{"fn":"multiplyExact","args":[100,255],"ok":25500,"post":true}
+{"fn":"multiplyExact","args":[7,0],"ok":0,"post":true}
+{"fn":"multiplyExact","args":[1,1],"ok":1,"post":true}
+{"fn":"multiplyExact","args":[9223372036854775807,-1],"ok":-9223372036854775807,"post":true}
+{"fn":"multiplyExact","args":[255,100],"ok":25500,"post":true}
+{"fn":"multiplyExact","args":[42,7],"ok":294,"post":true}
+{"fn":"multiplyExact","args":[-100,2147483647],"ok":-214748364700,"post":true}
+{"fn":"multiplyExact","args":[-2147483648,0],"ok":0,"post":true}
+{"fn":"multiplyExact","args":[2,255],"ok":510,"post":true}
+{"fn":"multiplyExact","args":[0,1],"ok":0,"post":true}
+{"fn":"multiplyExact","args":[9223372036854775807,2147483647],"error":"long overflow","error_type":"ArithmeticException","post":true}
+{"fn":"multiplyExact","args":[1,100],"ok":100,"post":true}
+{"fn":"multiplyExact","args":[-2147483648,255],"ok":-547608330240,"post":true}
+{"fn":"multiplyExact","args":[0,7],"ok":0,"post":true}
+{"fn":"multiplyExact","args":[-1,-100],"ok":100,"post":true}
+{"fn":"multiplyExact","args":[255,-2147483648],"ok":-547608330240,"post":true}
+{"fn":"multiplyExact","args":[0,-1],"ok":0,"post":true}
+{"fn":"multiplyExact","args":[2,100],"ok":200,"post":true}
+{"fn":"multiplyExact","args":[100,2147483647],"ok":214748364700,"post":true}
+{"fn":"multiplyExact","args":[7,255],"ok":1785,"post":true}
+{"fn":"multiplyExact","args":[100,7],"ok":700,"post":true}
+{"fn":"multiplyExact","args":[9223372036854775807,0],"ok":0,"post":true}
+{"fn":"multiplyExact","args":[-1,0],"ok":0,"post":true}
+{"fn":"multiplyExact","args":[0,100],"ok":0,"post":true}
+{"fn":"multiplyExact","args":[2,-1],"ok":-2,"post":true}
+{"fn":"multiplyExact","args":[255,2],"ok":510,"post":true}
+{"fn":"multiplyExact","args":[255,0],"ok":0,"post":true}
+{"fn":"multiplyExact","args":[42,-100],"ok":-4200,"post":true}
+{"fn":"multiplyExact","args":[-2147483648,2],"ok":-4294967296,"post":true}
+{"fn":"multiplyExact","args":[2147483647,2],"ok":4294967294,"post":true}
+{"fn":"multiplyExact","args":[-2147483648,9223372036854775807],"error":"long overflow","error_type":"ArithmeticException","post":true}
+{"fn":"multiplyExact","args":[100,2],"ok":200,"post":true}
+{"fn":"multiplyExact","args":[7,7],"ok":49,"post":true}
+{"fn":"multiplyExact","args":[-100,2],"ok":-200,"post":true}
+{"fn":"multiplyExact","args":[9223372036854775807,7],"error":"long overflow","error_type":"ArithmeticException","post":true}
+{"fn":"multiplyExact","args":[255,9223372036854775807],"error":"long overflow","error_type":"ArithmeticException","post":true}
+{"fn":"multiplyExact","args":[2,42],"ok":84,"post":true}
+{"fn":"multiplyExact","args":[0,0],"ok":0,"post":true}
+{"fn":"multiplyExact","args":[42,2],"ok":84,"post":true}
+{"fn":"multiplyExact","args":[1,2],"ok":2,"post":true}
+{"fn":"multiplyExact","args":[2,1],"ok":2,"post":true}
+{"fn":"multiplyExact","args":[2147483647,2147483647],"ok":4611686014132420609,"post":true}
+{"fn":"multiplyExact","args":[9223372036854775807,42],"error":"long overflow","error_type":"ArithmeticException","post":true}
+{"fn":"multiplyExact","args":[0,42],"ok":0,"post":true}
+{"fn":"multiplyExact","args":[-2147483648,42],"ok":-90194313216,"post":true}
+{"fn":"multiplyExact","args":[9223372036854775807,2],"error":"long overflow","error_type":"ArithmeticException","post":true}
+{"fn":"multiplyExact","args":[-100,100],"ok":-10000,"post":true}
+{"fn":"multiplyExact","args":[42,255],"ok":10710,"post":true}
+{"fn":"multiplyExact","args":[2147483647,0],"ok":0,"post":true}
+{"fn":"multiplyExact","args":[7,2147483647],"ok":15032385529,"post":true}
+{"fn":"multiplyExact","args":[0,2],"ok":0,"post":true}
+{"fn":"multiplyExact","args":[1,7],"ok":7,"post":true}
+{"fn":"multiplyExact","args":[1,255],"ok":255,"post":true}
+{"fn":"multiplyExact","args":[1,9223372036854775807],"ok":9223372036854775807,"post":true}
+{"fn":"multiplyExact","args":[0,-100],"ok":0,"post":true}
+{"fn":"multiplyExact","args":[7,-2147483648],"ok":-15032385536,"post":true}
+{"fn":"multiplyExact","args":[42,-1],"ok":-42,"post":true}
+{"fn":"multiplyExact","args":[100,-1],"ok":-100,"post":true}
+{"fn":"multiplyExact","args":[255,-1],"ok":-255,"post":true}
+{"fn":"multiplyExact","args":[-2147483648,1],"ok":-2147483648,"post":true}
+{"fn":"multiplyExact","args":[42,0],"ok":0,"post":true}
+{"fn":"multiplyExact","args":[255,2147483647],"ok":547608329985,"post":true}
+{"fn":"multiplyExact","args":[100,0],"ok":0,"post":true}
+{"fn":"multiplyExact","args":[-100,7],"ok":-700,"post":true}
+{"fn":"multiplyExact","args":[-2147483648,100],"ok":-214748364800,"post":true}
+{"fn":"multiplyExact","args":[255,1],"ok":255,"post":true}
+{"fn":"multiplyExact","args":[2147483647,9223372036854775807],"error":"long overflow","error_type":"ArithmeticException","post":true}
+{"fn":"multiplyExact","args":[-1,100],"ok":-100,"post":true}
+{"fn":"multiplyExact","args":[9223372036854775807,-100],"error":"long overflow","error_type":"ArithmeticException","post":true}
+{"fn":"multiplyExact","args":[2,-100],"ok":-200,"post":true}
+{"fn":"multiplyExact","args":[42,2147483647],"ok":90194313174,"post":true}
+{"fn":"multiplyExact","args":[2147483647,100],"ok":214748364700,"post":true}
+{"fn":"multiplyExact","args":[100,9223372036854775807],"error":"long overflow","error_type":"ArithmeticException","post":true}
+{"fn":"multiplyExact","args":[-2147483648,-1],"ok":2147483648,"post":true}
+{"fn":"multiplyExact","args":[-1,2147483647],"ok":-2147483647,"post":true}
+{"fn":"multiplyExact","args":[255,7],"ok":1785,"post":true}
+{"fn":"multiplyExact","args":[42,-2147483648],"ok":-90194313216,"post":true}
+{"fn":"multiplyExact","args":[0,9223372036854775807],"ok":0,"post":true}
+{"fn":"multiplyExact","args":[-1,42],"ok":-42,"post":true}
+{"fn":"multiplyExact","args":[7,2],"ok":14,"post":true}
+{"fn":"multiplyExact","args":[2,2147483647],"ok":4294967294,"post":true}
+{"fn":"multiplyExact","args":[9223372036854775807,9223372036854775807],"error":"long overflow","error_type":"ArithmeticException","post":true}
+{"fn":"multiplyExact","args":[100,1],"ok":100,"post":true}
+{"fn":"multiplyExact","args":[-100,-2147483648],"ok":214748364800,"post":true}
+{"fn":"multiplyExact","args":[100,-100],"ok":-10000,"post":true}
+{"fn":"multiplyExact","args":[2,7],"ok":14,"post":true}
+{"fn":"multiplyExact","args":[-100,255],"ok":-25500,"post":true}
+{"fn":"multiplyExact","args":[-1,2],"ok":-2,"post":true}
+{"fn":"multiplyExact","args":[-1,9223372036854775807],"ok":-9223372036854775807,"post":true}
+{"fn":"multiplyExact","args":[9223372036854775807,255],"error":"long overflow","error_type":"ArithmeticException","post":true}
+{"fn":"multiplyExact","args":[2147483647,42],"ok":90194313174,"post":true}
+{"fn":"multiplyExact","args":[0,255],"ok":0,"post":true}
+{"fn":"multiplyExact","args":[7,1],"ok":7,"post":true}
+{"fn":"multiplyExact","args":[2,9223372036854775807],"error":"long overflow","error_type":"ArithmeticException","post":true}
+{"fn":"multiplyExact","args":[42,9223372036854775807],"error":"long overflow","error_type":"ArithmeticException","post":true}
+{"fn":"multiplyExact","args":[-2147483648,-100],"ok":214748364800,"post":true}
+{"fn":"multiplyExact","args":[-100,0],"ok":0,"post":true}
+{"fn":"multiplyExact","args":[2147483647,7],"ok":15032385529,"post":true}
+{"fn":"multiplyExact","args":[0,2147483647],"ok":0,"post":true}
+{"fn":"multiplyExact","args":[2147483647,-2147483648],"ok":-4611686016279904256,"post":true}
+{"fn":"multiplyExact","args":[100,42],"ok":4200,"post":true}
+{"fn":"multiplyExact","args":[2,0],"ok":0,"post":true}
+{"fn":"multiplyExact","args":[-100,9223372036854775807],"error":"long overflow","error_type":"ArithmeticException","post":true}
+{"fn":"multiplyExact","args":[1,-2147483648],"ok":-2147483648,"post":true}
+{"fn":"multiplyExact","args":[1,-1],"ok":-1,"post":true}
+{"fn":"multiplyExact","args":[1,2147483647],"ok":2147483647,"post":true}
+{"fn":"multiplyExact","args":[-1,7],"ok":-7,"post":true}
+{"fn":"multiplyExact","args":[-2147483648,7],"ok":-15032385536,"post":true}
+{"fn":"multiplyExact","args":[42,100],"ok":4200,"post":true}
+{"fn":"multiplyExact","args":[-1,255],"ok":-255,"post":true}
+{"fn":"multiplyExact","args":[-100,42],"ok":-4200,"post":true}
+{"fn":"multiplyExact","args":[42,42],"ok":1764,"post":true}
+{"fn":"multiplyExact","args":[1,42],"ok":42,"post":true}
+{"fn":"multiplyExact","args":[9223372036854775807,100],"error":"long overflow","error_type":"ArithmeticException","post":true}
+{"fn":"multiplyExact","args":[-2147483648,-2147483648],"ok":4611686018427387904,"post":true}
+{"fn":"multiplyExact","args":[-7,-2147483648],"ok":15032385536,"post":true}
+{"fn":"multiplyExact","args":[2147483648,-2147483648],"ok":-4611686018427387904,"post":true}
+{"fn":"multiplyExact","args":[-2147483649,-2147483648],"ok":4611686020574871552,"post":true}
+{"fn":"multiplyExact","args":[9007199254740993,-2147483648],"error":"long overflow","error_type":"ArithmeticException","post":true}
+{"fn":"multiplyExact","args":[-9223372036854775808,-2147483648],"error":"long overflow","error_type":"ArithmeticException","post":true}
+{"fn":"multiplyExact","args":[-1,-7],"ok":7,"post":true}
+{"fn":"multiplyExact","args":[-1,2147483648],"ok":-2147483648,"post":true}
+{"fn":"multiplyExact","args":[-1,-2147483649],"ok":2147483649,"post":true}
+{"fn":"multiplyExact","args":[-1,9007199254740993],"ok":-9007199254740993,"post":true}
+{"fn":"multiplyExact","args":[-1,-9223372036854775808],"error":"long overflow","error_type":"ArithmeticException","post":true}
+{"fn":"castExactToInt","args":[100],"ok":100,"post":true}
+{"fn":"castExactToInt","args":[255],"ok":255,"post":true}
+{"fn":"castExactToInt","args":[-100],"ok":-100,"post":true}
+{"fn":"castExactToInt","args":[0],"ok":0,"post":true}
+{"fn":"castExactToInt","args":[7],"ok":7,"post":true}
+{"fn":"castExactToInt","args":[2],"ok":2,"post":true}
+{"fn":"castExactToInt","args":[1],"ok":1,"post":true}
+{"fn":"castExactToInt","args":[-2147483648],"ok":-2147483648,"post":true}
+{"fn":"castExactToInt","args":[2147483647],"ok":2147483647,"post":true}
+{"fn":"castExactToInt","args":[42],"ok":42,"post":true}
+{"fn":"castExactToInt","args":[9223372036854775807],"error":"int overflow","error_type":"ArithmeticException","post":true}
+{"fn":"castExactToInt","args":[-1],"ok":-1,"post":true}
+{"fn":"castExactToInt","args":[-7],"ok":-7,"post":true}
+{"fn":"castExactToInt","args":[2147483648],"error":"int overflow","error_type":"ArithmeticException","post":true}
+{"fn":"castExactToInt","args":[-2147483649],"error":"int overflow","error_type":"ArithmeticException","post":true}
+{"fn":"castExactToInt","args":[9007199254740993],"error":"int overflow","error_type":"ArithmeticException","post":true}
+{"fn":"castExactToInt","args":[-9223372036854775808],"error":"int overflow","error_type":"ArithmeticException","post":true}
+{"fn":"castExactToInt","args":[-9223372036854775808],"error":"int overflow","error_type":"ArithmeticException","post":true,"from":{"source":"inputs","line":1,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"castExactToInt","args":[-9223372036854775807],"error":"int overflow","error_type":"ArithmeticException","post":true,"from":{"source":"inputs","line":2,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"castExactToInt","args":[-9007199254740993],"error":"int overflow","error_type":"ArithmeticException","post":true,"from":{"source":"inputs","line":3,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"castExactToInt","args":[-2147483649],"error":"int overflow","error_type":"ArithmeticException","post":true,"from":{"source":"inputs","line":4,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"castExactToInt","args":[-2147483648],"ok":-2147483648,"post":true,"from":{"source":"inputs","line":5,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"castExactToInt","args":[-2147483647],"ok":-2147483647,"post":true,"from":{"source":"inputs","line":6,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"castExactToInt","args":[-1],"ok":-1,"post":true,"from":{"source":"inputs","line":7,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"castExactToInt","args":[0],"ok":0,"post":true,"from":{"source":"inputs","line":8,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"castExactToInt","args":[1],"ok":1,"post":true,"from":{"source":"inputs","line":9,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"castExactToInt","args":[2147483646],"ok":2147483646,"post":true,"from":{"source":"inputs","line":10,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"castExactToInt","args":[2147483647],"ok":2147483647,"post":true,"from":{"source":"inputs","line":11,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"castExactToInt","args":[2147483648],"error":"int overflow","error_type":"ArithmeticException","post":true,"from":{"source":"inputs","line":12,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"castExactToInt","args":[9007199254740993],"error":"int overflow","error_type":"ArithmeticException","post":true,"from":{"source":"inputs","line":13,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"castExactToInt","args":[9223372036854775806],"error":"int overflow","error_type":"ArithmeticException","post":true,"from":{"source":"inputs","line":14,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"castExactToInt","args":[9223372036854775807],"error":"int overflow","error_type":"ArithmeticException","post":true,"from":{"source":"inputs","line":15,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"multiplyExact","args":[0,-9223372036854775808],"ok":0,"post":true,"from":{"source":"inputs","line":16,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"multiplyExact","args":[-9223372036854775808,0],"ok":0,"post":true,"from":{"source":"inputs","line":17,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"multiplyExact","args":[-9223372036854775808,1],"ok":-9223372036854775808,"post":true,"from":{"source":"inputs","line":18,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"multiplyExact","args":[1,-9223372036854775808],"ok":-9223372036854775808,"post":true,"from":{"source":"inputs","line":19,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"multiplyExact","args":[-9223372036854775808,-1],"error":"long overflow","error_type":"ArithmeticException","post":true,"from":{"source":"inputs","line":20,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"multiplyExact","args":[-1,-9223372036854775808],"error":"long overflow","error_type":"ArithmeticException","post":true,"from":{"source":"inputs","line":21,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"multiplyExact","args":[-9223372036854775808,2],"error":"long overflow","error_type":"ArithmeticException","post":true,"from":{"source":"inputs","line":22,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"multiplyExact","args":[2,-9223372036854775808],"error":"long overflow","error_type":"ArithmeticException","post":true,"from":{"source":"inputs","line":23,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"multiplyExact","args":[-9223372036854775808,-9223372036854775808],"error":"long overflow","error_type":"ArithmeticException","post":true,"from":{"source":"inputs","line":24,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"multiplyExact","args":[9223372036854775807,1],"ok":9223372036854775807,"post":true,"from":{"source":"inputs","line":25,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"multiplyExact","args":[1,9223372036854775807],"ok":9223372036854775807,"post":true,"from":{"source":"inputs","line":26,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"multiplyExact","args":[9223372036854775807,-1],"ok":-9223372036854775807,"post":true,"from":{"source":"inputs","line":27,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"multiplyExact","args":[-1,9223372036854775807],"ok":-9223372036854775807,"post":true,"from":{"source":"inputs","line":28,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"multiplyExact","args":[9223372036854775807,2],"error":"long overflow","error_type":"ArithmeticException","post":true,"from":{"source":"inputs","line":29,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"multiplyExact","args":[2,9223372036854775807],"error":"long overflow","error_type":"ArithmeticException","post":true,"from":{"source":"inputs","line":30,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"multiplyExact","args":[9223372036854775807,9223372036854775807],"error":"long overflow","error_type":"ArithmeticException","post":true,"from":{"source":"inputs","line":31,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"multiplyExact","args":[-4611686018427387904,2],"ok":-9223372036854775808,"post":true,"from":{"source":"inputs","line":32,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"multiplyExact","args":[2,-4611686018427387904],"ok":-9223372036854775808,"post":true,"from":{"source":"inputs","line":33,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"multiplyExact","args":[-4611686018427387905,2],"error":"long overflow","error_type":"ArithmeticException","post":true,"from":{"source":"inputs","line":34,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"multiplyExact","args":[2,-4611686018427387905],"error":"long overflow","error_type":"ArithmeticException","post":true,"from":{"source":"inputs","line":35,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"multiplyExact","args":[4611686018427387903,2],"ok":9223372036854775806,"post":true,"from":{"source":"inputs","line":36,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"multiplyExact","args":[2,4611686018427387903],"ok":9223372036854775806,"post":true,"from":{"source":"inputs","line":37,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"multiplyExact","args":[4611686018427387904,2],"error":"long overflow","error_type":"ArithmeticException","post":true,"from":{"source":"inputs","line":38,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"multiplyExact","args":[2,4611686018427387904],"error":"long overflow","error_type":"ArithmeticException","post":true,"from":{"source":"inputs","line":39,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"multiplyExact","args":[3037000499,3037000499],"ok":9223372030926249001,"post":true,"from":{"source":"inputs","line":40,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"multiplyExact","args":[3037000500,3037000500],"error":"long overflow","error_type":"ArithmeticException","post":true,"from":{"source":"inputs","line":41,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"multiplyExact","args":[-3037000500,3037000500],"error":"long overflow","error_type":"ArithmeticException","post":true,"from":{"source":"inputs","line":42,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"multiplyExact","args":[3037000500,-3037000500],"error":"long overflow","error_type":"ArithmeticException","post":true,"from":{"source":"inputs","line":43,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"multiplyExact","args":[-3037000499,3037000499],"ok":-9223372030926249001,"post":true,"from":{"source":"inputs","line":44,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"multiplyExact","args":[3037000499,-3037000499],"ok":-9223372030926249001,"post":true,"from":{"source":"inputs","line":45,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"multiplyExact","args":[2147483647,2147483647],"ok":4611686014132420609,"post":true,"from":{"source":"inputs","line":46,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"multiplyExact","args":[-2147483648,4294967296],"ok":-9223372036854775808,"post":true,"from":{"source":"inputs","line":47,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"multiplyExact","args":[4294967296,-2147483648],"ok":-9223372036854775808,"post":true,"from":{"source":"inputs","line":48,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"multiplyExact","args":[2147483648,4294967296],"error":"long overflow","error_type":"ArithmeticException","post":true,"from":{"source":"inputs","line":49,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"multiplyExact","args":[4294967296,2147483648],"error":"long overflow","error_type":"ArithmeticException","post":true,"from":{"source":"inputs","line":50,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"multiplyExact","args":[9007199254740993,3],"ok":27021597764222979,"post":true,"from":{"source":"inputs","line":51,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"multiplyExact","args":[3,9007199254740993],"ok":27021597764222979,"post":true,"from":{"source":"inputs","line":52,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"multiplyExact","args":[-9007199254740993,-3],"ok":27021597764222979,"post":true,"from":{"source":"inputs","line":53,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"multiplyExact","args":[-3,-9007199254740993],"ok":27021597764222979,"post":true,"from":{"source":"inputs","line":54,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"multiplyExact","args":[1048576,4096],"ok":4294967296,"post":true,"from":{"source":"inputs","line":55,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"multiplyExact","args":[4096,1048576],"ok":4294967296,"post":true,"from":{"source":"inputs","line":56,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"castExactToInt","args":[-65536],"ok":-65536,"post":true,"from":{"source":"inputs","line":57,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"castExactToInt","args":[-32768],"ok":-32768,"post":true,"from":{"source":"inputs","line":58,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"castExactToInt","args":[-128],"ok":-128,"post":true,"from":{"source":"inputs","line":59,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"castExactToInt","args":[127],"ok":127,"post":true,"from":{"source":"inputs","line":60,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"castExactToInt","args":[255],"ok":255,"post":true,"from":{"source":"inputs","line":61,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"castExactToInt","args":[256],"ok":256,"post":true,"from":{"source":"inputs","line":62,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"castExactToInt","args":[512],"ok":512,"post":true,"from":{"source":"inputs","line":63,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"castExactToInt","args":[1024],"ok":1024,"post":true,"from":{"source":"inputs","line":64,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"castExactToInt","args":[1500],"ok":1500,"post":true,"from":{"source":"inputs","line":65,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"castExactToInt","args":[4095],"ok":4095,"post":true,"from":{"source":"inputs","line":66,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"castExactToInt","args":[4096],"ok":4096,"post":true,"from":{"source":"inputs","line":67,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"castExactToInt","args":[4097],"ok":4097,"post":true,"from":{"source":"inputs","line":68,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"castExactToInt","args":[8192],"ok":8192,"post":true,"from":{"source":"inputs","line":69,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"castExactToInt","args":[16384],"ok":16384,"post":true,"from":{"source":"inputs","line":70,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"castExactToInt","args":[32767],"ok":32767,"post":true,"from":{"source":"inputs","line":71,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"castExactToInt","args":[32768],"ok":32768,"post":true,"from":{"source":"inputs","line":72,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"castExactToInt","args":[65535],"ok":65535,"post":true,"from":{"source":"inputs","line":73,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"castExactToInt","args":[65536],"ok":65536,"post":true,"from":{"source":"inputs","line":74,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"castExactToInt","args":[1048576],"ok":1048576,"post":true,"from":{"source":"inputs","line":75,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"castExactToInt","args":[16777216],"ok":16777216,"post":true,"from":{"source":"inputs","line":76,"file":"rust/ports/exactmath/inputs.jsonl"}}
+{"fn":"castExactToInt","args":[1073741824],"ok":1073741824,"post":true,"from":{"source":"inputs","line":77,"file":"rust/ports/exactmath/inputs.jsonl"}}

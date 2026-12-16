@@ -1,0 +1,75 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "../../../svn_utils/src/org/appwork/utils",
+  "unit": "MathUtils.java",
+  "language": "java",
+  "kind": "ffi",
+  "crate_name": "exactmath",
+  "exports": [
+    {
+      "name": "multiplyExact",
+      "file": "MathUtils.java",
+      "line": 43,
+      "params": [
+        {
+          "name": "x",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "long"
+        },
+        {
+          "name": "y",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "long"
+        }
+      ],
+      "returns": "int",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "long",
+      "prototype": "org.appwork.utils.MathUtils.multiplyExact(long x, long y)"
+    },
+    {
+      "name": "castExactToInt",
+      "file": "MathUtils.java",
+      "line": 103,
+      "params": [
+        {
+          "name": "l",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "long"
+        }
+      ],
+      "returns": "int",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "int",
+      "prototype": "org.appwork.utils.MathUtils.castExactToInt(long l)"
+    }
+  ],
+  "classes": [],
+  "js_only": [
+    {
+      "name": "subtractExact",
+      "file": "MathUtils.java",
+      "line": 58,
+      "reason": "overloaded: one name, several signatures"
+    },
+    {
+      "name": "addExact",
+      "file": "MathUtils.java",
+      "line": 80,
+      "reason": "overloaded: one name, several signatures"
+    }
+  ],
+  "messages": true
+}

@@ -1,0 +1,77 @@
+{"fn": "castExactToInt", "args": [-9223372036854775808]}
+{"fn": "castExactToInt", "args": [-9223372036854775807]}
+{"fn": "castExactToInt", "args": [-9007199254740993]}
+{"fn": "castExactToInt", "args": [-2147483649]}
+{"fn": "castExactToInt", "args": [-2147483648]}
+{"fn": "castExactToInt", "args": [-2147483647]}
+{"fn": "castExactToInt", "args": [-1]}
+{"fn": "castExactToInt", "args": [0]}
+{"fn": "castExactToInt", "args": [1]}
+{"fn": "castExactToInt", "args": [2147483646]}
+{"fn": "castExactToInt", "args": [2147483647]}
+{"fn": "castExactToInt", "args": [2147483648]}
+{"fn": "castExactToInt", "args": [9007199254740993]}
+{"fn": "castExactToInt", "args": [9223372036854775806]}
+{"fn": "castExactToInt", "args": [9223372036854775807]}
+{"fn": "multiplyExact", "args": [0, -9223372036854775808]}
+{"fn": "multiplyExact", "args": [-9223372036854775808, 0]}
+{"fn": "multiplyExact", "args": [-9223372036854775808, 1]}
+{"fn": "multiplyExact", "args": [1, -9223372036854775808]}
+{"fn": "multiplyExact", "args": [-9223372036854775808, -1]}
+{"fn": "multiplyExact", "args": [-1, -9223372036854775808]}
+{"fn": "multiplyExact", "args": [-9223372036854775808, 2]}
+{"fn": "multiplyExact", "args": [2, -9223372036854775808]}
+{"fn": "multiplyExact", "args": [-9223372036854775808, -9223372036854775808]}
+{"fn": "multiplyExact", "args": [9223372036854775807, 1]}
+{"fn": "multiplyExact", "args": [1, 9223372036854775807]}
+{"fn": "multiplyExact", "args": [9223372036854775807, -1]}
+{"fn": "multiplyExact", "args": [-1, 9223372036854775807]}
+{"fn": "multiplyExact", "args": [9223372036854775807, 2]}
+{"fn": "multiplyExact", "args": [2, 9223372036854775807]}
+{"fn": "multiplyExact", "args": [9223372036854775807, 9223372036854775807]}
+{"fn": "multiplyExact", "args": [-4611686018427387904, 2]}
+{"fn": "multiplyExact", "args": [2, -4611686018427387904]}
+{"fn": "multiplyExact", "args": [-4611686018427387905, 2]}
+{"fn": "multiplyExact", "args": [2, -4611686018427387905]}
+{"fn": "multiplyExact", "args": [4611686018427387903, 2]}
+{"fn": "multiplyExact", "args": [2, 4611686018427387903]}
+{"fn": "multiplyExact", "args": [4611686018427387904, 2]}
+{"fn": "multiplyExact", "args": [2, 4611686018427387904]}
+{"fn": "multiplyExact", "args": [3037000499, 3037000499]}
+{"fn": "multiplyExact", "args": [3037000500, 3037000500]}
+{"fn": "multiplyExact", "args": [-3037000500, 3037000500]}
+{"fn": "multiplyExact", "args": [3037000500, -3037000500]}
+{"fn": "multiplyExact", "args": [-3037000499, 3037000499]}
+{"fn": "multiplyExact", "args": [3037000499, -3037000499]}
+{"fn": "multiplyExact", "args": [2147483647, 2147483647]}
+{"fn": "multiplyExact", "args": [-2147483648, 4294967296]}
+{"fn": "multiplyExact", "args": [4294967296, -2147483648]}
+{"fn": "multiplyExact", "args": [2147483648, 4294967296]}
+{"fn": "multiplyExact", "args": [4294967296, 2147483648]}
+{"fn": "multiplyExact", "args": [9007199254740993, 3]}
+{"fn": "multiplyExact", "args": [3, 9007199254740993]}
+{"fn": "multiplyExact", "args": [-9007199254740993, -3]}
+{"fn": "multiplyExact", "args": [-3, -9007199254740993]}
+{"fn": "multiplyExact", "args": [1048576, 4096]}
+{"fn": "multiplyExact", "args": [4096, 1048576]}
+{"fn": "castExactToInt", "args": [-65536]}
+{"fn": "castExactToInt", "args": [-32768]}
+{"fn": "castExactToInt", "args": [-128]}
+{"fn": "castExactToInt", "args": [127]}
+{"fn": "castExactToInt", "args": [255]}
+{"fn": "castExactToInt", "args": [256]}
+{"fn": "castExactToInt", "args": [512]}
+{"fn": "castExactToInt", "args": [1024]}
+{"fn": "castExactToInt", "args": [1500]}
+{"fn": "castExactToInt", "args": [4095]}
+{"fn": "castExactToInt", "args": [4096]}
+{"fn": "castExactToInt", "args": [4097]}
+{"fn": "castExactToInt", "args": [8192]}
+{"fn": "castExactToInt", "args": [16384]}
+{"fn": "castExactToInt", "args": [32767]}
+{"fn": "castExactToInt", "args": [32768]}
+{"fn": "castExactToInt", "args": [65535]}
+{"fn": "castExactToInt", "args": [65536]}
+{"fn": "castExactToInt", "args": [1048576]}
+{"fn": "castExactToInt", "args": [16777216]}
+{"fn": "castExactToInt", "args": [1073741824]}

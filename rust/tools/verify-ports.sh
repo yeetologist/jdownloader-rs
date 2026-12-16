@@ -4,15 +4,14 @@ cd "$(dirname "$0")/../.."
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 export TMPDIR="$scratch"
-bash rust/tools/port-sources.sh > "$scratch/sources"
+repo=$PWD
 git ls-files -z rust/ports rust/crates rust/Cargo.toml rust/Cargo.lock rust/clippy.toml | tar --null -T - -cf - | tar -xf - -C "$scratch"
-while IFS= read -r source; do
-    mkdir -p "$scratch/$(dirname "$source")"
-    cp "$source" "$scratch/$source"
-done < "$scratch/sources"
 cd "$scratch"
 for manifest in rust/ports/*/rust-anything.json; do
     port=${manifest%/*}
+    source=$(bash "$repo/rust/tools/port-sources.sh" "$manifest")
+    mkdir -p "$(dirname "$source")"
+    cp "$repo/$source" "$source"
     echo "Verifying $port"
     if [[ -f $port/native/Cargo.toml ]]; then
         (cd "$port/native" && cargo fmt -- --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked)
@@ -22,4 +21,8 @@ for manifest in rust/ports/*/rust-anything.json; do
     rust-anything diff "$port"
     rust-anything fuzz "$port"
     rust-anything gate "$port"
+    if [[ -n ${PORT_AUDITS:-} ]]; then
+        tail -1 "$(dirname "$source")/rust/audit.jsonl" > "$PORT_AUDITS/${port##*/}-audit.jsonl"
+    fi
+    rm "$source"
 done

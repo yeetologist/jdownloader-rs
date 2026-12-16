@@ -9,6 +9,7 @@ pub mod progress;
 pub mod publish;
 pub mod ranges;
 pub mod resume;
+pub mod retry;
 pub mod rollback;
 pub mod scheduler;
 pub mod staging;

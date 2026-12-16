@@ -1,0 +1,55 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "../../../svn_utils/src/org/appwork/utils/net",
+  "unit": "Punycode.java",
+  "language": "java",
+  "kind": "ffi",
+  "crate_name": "punycode",
+  "exports": [
+    {
+      "name": "toASCII",
+      "file": "Punycode.java",
+      "line": 17,
+      "params": [
+        {
+          "name": "domain",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "String",
+      "prototype": "org.appwork.utils.net.Punycode.toASCII(String domain)"
+    },
+    {
+      "name": "isAscii",
+      "file": "Punycode.java",
+      "line": 127,
+      "params": [
+        {
+          "name": "s",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "boolean",
+      "prototype": "org.appwork.utils.net.Punycode.isAscii(String s)"
+    }
+  ],
+  "classes": [],
+  "js_only": [],
+  "messages": true
+}

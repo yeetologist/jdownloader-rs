@@ -1,0 +1,46 @@
+{
+  "unit": "Punycode.java",
+  "files": 1,
+  "fingerprint": "a45dab79098f7942",
+  "file_sha256": {
+    "Punycode.java": "117033478f24c66f9bdb09ab596179e051f7aae24f010ee3c7b783287995ed86"
+  },
+  "closure": 2,
+  "loosened": {
+    "float_tolerance": null,
+    "ignore_key_order": false,
+    "messages": true,
+    "no_messages": false
+  },
+  "time_zone": {
+    "TZ": null,
+    "localtime": "Asia/Jakarta"
+  },
+  "locale": {
+    "LC_ALL": null,
+    "LC_CTYPE": null,
+    "LC_MESSAGES": null,
+    "LANG": "en_US.UTF-8"
+  },
+  "cases": 510,
+  "cases_hash": "1c919297ce11dcfa",
+  "generated": 510,
+  "dropped": 0,
+  "inapplicable": 0,
+  "explored": [],
+  "sources": true,
+  "runtime": {
+    "program": "java",
+    "version": "openjdk version \"21.0.13.0.2\" 2026-10-22"
+  },
+  "invocation": {
+    "args": [
+      "record",
+      "rust/ports/punycode",
+      "--messages",
+      "--inputs",
+      "rust/ports/punycode/inputs.jsonl"
+    ],
+    "cwd": "../../.."
+  }
+}

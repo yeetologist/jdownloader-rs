@@ -6,6 +6,7 @@ pub mod chain;
 pub mod collision;
 pub mod context;
 pub mod cookiecache;
+pub mod deflate;
 pub mod delimiter;
 pub mod destination;
 pub mod disposition;

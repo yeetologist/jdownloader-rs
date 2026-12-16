@@ -41,7 +41,7 @@ public final class RedirectCases {
         return r.getClass().getSimpleName();
     }
 
-    private static void record(int code, String method, String location) {
+    static void record(int code, String method, String location) {
         String result = null;
         String url = null;
         String error = null;

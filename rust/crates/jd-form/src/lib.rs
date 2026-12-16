@@ -1,4 +1,5 @@
 pub mod action;
+pub mod binary;
 mod document;
 pub mod routing;
 pub mod variable;

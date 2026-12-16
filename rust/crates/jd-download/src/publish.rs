@@ -1,4 +1,7 @@
-use std::fmt;
+use std::error::Error;
+use std::path::PathBuf;
+use std::{fmt, io};
+use tempfile::NamedTempFile;
 
 const MAX_NAME_BYTES: usize = 255;
 
@@ -56,4 +59,107 @@ pub fn validate_name(name: &str) -> Result<(), NameError> {
         return Err(NameError::Reserved);
     }
     Ok(())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Collision {
+    Fail,
+    Numbered { max_suffix: u16 },
+}
+
+#[derive(Debug)]
+pub struct PublishError {
+    pub file: NamedTempFile,
+    pub kind: PublishErrorKind,
+}
+
+#[derive(Debug)]
+pub enum PublishErrorKind {
+    InvalidName(NameError),
+    Occupied { path: PathBuf, attempts: u32 },
+    Io { path: PathBuf, source: io::Error },
+}
+
+impl fmt::Display for PublishError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.kind {
+            PublishErrorKind::InvalidName(err) => err.fmt(f),
+            PublishErrorKind::Occupied { path, attempts } => write!(
+                f,
+                "destination occupied after {attempts} attempt(s): {}",
+                path.display()
+            ),
+            PublishErrorKind::Io { path, source } => {
+                write!(f, "cannot publish to {}: {source}", path.display())
+            }
+        }
+    }
+}
+
+impl Error for PublishError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match &self.kind {
+            PublishErrorKind::InvalidName(err) => Some(err),
+            PublishErrorKind::Occupied { .. } => None,
+            PublishErrorKind::Io { source, .. } => Some(source),
+        }
+    }
+}
+
+fn numbered(name: &str, suffix: u16) -> String {
+    match name.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() => format!("{stem} ({suffix}).{ext}"),
+        _ => format!("{name} ({suffix})"),
+    }
+}
+
+pub fn publish(
+    mut file: NamedTempFile,
+    name: &str,
+    policy: Collision,
+) -> Result<PathBuf, PublishError> {
+    let max_suffix = match policy {
+        Collision::Fail => 0,
+        Collision::Numbered { max_suffix } => max_suffix,
+    };
+    let mut suffix = 0;
+    loop {
+        let generated;
+        let leaf = if suffix == 0 {
+            name
+        } else {
+            generated = numbered(name, suffix);
+            &generated
+        };
+        if let Err(err) = validate_name(leaf) {
+            return Err(PublishError {
+                file,
+                kind: PublishErrorKind::InvalidName(err),
+            });
+        }
+        let path = file.path().with_file_name(leaf);
+        let Err(failure) = file.persist_noclobber(&path) else {
+            return Ok(path);
+        };
+        file = failure.file;
+        if failure.error.kind() != io::ErrorKind::AlreadyExists {
+            return Err(PublishError {
+                file,
+                kind: PublishErrorKind::Io {
+                    path,
+                    source: failure.error,
+                },
+            });
+        }
+        if suffix == max_suffix {
+            return Err(PublishError {
+                file,
+                kind: PublishErrorKind::Occupied {
+                    path,
+                    attempts: u32::from(suffix) + 1,
+                },
+            });
+        }
+        suffix += 1;
+    }
 }

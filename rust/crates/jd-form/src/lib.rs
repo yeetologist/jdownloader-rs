@@ -2,6 +2,7 @@ pub mod action;
 pub mod binary;
 mod document;
 pub mod postmode;
+pub mod postvars;
 pub mod routing;
 pub mod variable;
 pub use document::{DocumentParser, ParsedForm};

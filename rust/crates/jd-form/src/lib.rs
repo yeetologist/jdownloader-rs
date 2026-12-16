@@ -1,6 +1,7 @@
 pub mod action;
 pub mod binary;
 mod document;
+pub mod postedit;
 pub mod postmode;
 pub mod postvars;
 pub mod routing;

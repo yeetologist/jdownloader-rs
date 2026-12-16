@@ -1,6 +1,6 @@
 use sha2::{Digest as _, Sha256};
 use std::fmt;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::str::FromStr;
 
 const MAX_BYTES: u64 = u64::MAX / 8;
@@ -70,6 +70,8 @@ impl FromStr for Digest {
 
 #[derive(Debug)]
 pub enum Error {
+    TooLong(u64),
+    Read { hashed: u64, source: io::Error },
     InvalidWrite,
     Flush(io::Error),
     Truncated { expected: u64, actual: u64 },
@@ -80,6 +82,10 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::TooLong(n) => write!(f, "{n} bytes exceeds SHA-256 length limit"),
+            Self::Read { hashed, source } => {
+                write!(f, "read failed after hashing {hashed} bytes: {source}")
+            }
             Self::InvalidWrite => f.write_str("writer reported more bytes than supplied"),
             Self::Flush(e) => write!(f, "flush failed: {e}"),
             Self::Truncated { expected, actual } => {
@@ -98,7 +104,7 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Flush(error) => Some(error),
+            Self::Flush(error) | Self::Read { source: error, .. } => Some(error),
             _ => None,
         }
     }
@@ -122,6 +128,34 @@ impl<W: Write> HashWriter<W> {
         }
     }
 
+    pub fn with_prefix<R: Read + ?Sized>(
+        writer: W,
+        prefix: &mut R,
+        length: u64,
+    ) -> Result<Self, Error> {
+        check_length(length)?;
+        let mut state = Self::new(writer);
+        let mut buffer = [0; 8192];
+        while state.count < length {
+            let remaining = length - state.count;
+            let wanted = usize::try_from(remaining).map_or(buffer.len(), |n| n.min(buffer.len()));
+            let chunk = read_chunk(prefix, &mut buffer[..wanted], state.count)?;
+            if chunk.is_empty() {
+                return Err(Error::Truncated {
+                    expected: length,
+                    actual: state.count,
+                });
+            }
+            state.absorb(chunk);
+        }
+        Ok(state)
+    }
+
+    fn absorb(&mut self, bytes: &[u8]) {
+        self.hash.update(bytes);
+        self.count += bytes.len() as u64;
+    }
+
     pub fn bytes_hashed(&self) -> u64 {
         self.count
     }
@@ -130,6 +164,7 @@ impl<W: Write> HashWriter<W> {
         if self.invalid_write {
             return Err(Error::InvalidWrite);
         }
+        check_length(expected_bytes)?;
         if self.count < expected_bytes {
             return Err(Error::Truncated {
                 expected: expected_bytes,
@@ -169,12 +204,54 @@ impl<W: Write> Write for HashWriter<W> {
             self.invalid_write = true;
             return Err(io::ErrorKind::InvalidData.into());
         };
-        self.hash.update(accepted);
-        self.count += n as u64;
+        self.absorb(accepted);
         Ok(n)
     }
 
     fn flush(&mut self) -> io::Result<()> {
         self.writer.flush()
     }
+}
+
+fn check_length(length: u64) -> Result<(), Error> {
+    if length > MAX_BYTES {
+        Err(Error::TooLong(length))
+    } else {
+        Ok(())
+    }
+}
+
+fn read_chunk<'a, R: Read + ?Sized>(
+    reader: &mut R,
+    buffer: &'a mut [u8],
+    hashed: u64,
+) -> Result<&'a [u8], Error> {
+    loop {
+        match reader.read(buffer) {
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(source) => return Err(Error::Read { hashed, source }),
+            Ok(n) => {
+                return buffer.get(..n).ok_or_else(|| Error::Read {
+                    hashed,
+                    source: io::ErrorKind::InvalidData.into(),
+                });
+            }
+        }
+    }
+}
+
+pub fn verify<R: Read + ?Sized>(
+    reader: &mut R,
+    expected_bytes: u64,
+    expected: Digest,
+) -> Result<(), Error> {
+    let state = HashWriter::with_prefix(io::sink(), reader, expected_bytes)?;
+    if !read_chunk(reader, &mut [0], expected_bytes)?.is_empty() {
+        return Err(Error::Excess {
+            expected: expected_bytes,
+            observed: expected_bytes + 1,
+        });
+    }
+    state.finish(expected_bytes, expected)?;
+    Ok(())
 }

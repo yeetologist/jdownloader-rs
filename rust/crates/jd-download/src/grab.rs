@@ -14,6 +14,8 @@ pub enum Error {
     LimitExceeded,
     NoFiles,
     NoMedia,
+    InvalidIntermediate,
+    DynamicOnly,
 }
 
 impl fmt::Display for Error {
@@ -23,6 +25,8 @@ impl fmt::Display for Error {
             Self::InvalidBase => "invalid link base URL",
             Self::NoFiles => "no file pages found in album",
             Self::NoMedia => "no supported public Bunkr media link on this page",
+            Self::InvalidIntermediate => "invalid or conflicting Bunkr intermediate links",
+            Self::DynamicOnly => "dynamic Bunkr download unsupported: no static public media link",
             Self::LimitExceeded => "link extraction limit exceeded",
         })
     }
@@ -188,14 +192,18 @@ pub fn extract(input: &str, base: Option<&Url>) -> Result<Vec<Url>, Error> {
     scan(input, base, false)
 }
 
-fn bunkr_path(url: &Url, prefix: &str) -> bool {
+fn bunkr_origin(url: &Url, host: &str) -> bool {
     url.scheme() == "https"
-        && url.host_str() == Some("bunkr.cr")
+        && url.host_str() == Some(host)
         && url.port().is_none()
         && url.query().is_none()
         && url.fragment().is_none()
         && url.username().is_empty()
         && url.password().is_none()
+}
+
+fn bunkr_path(url: &Url, prefix: &str) -> bool {
+    bunkr_origin(url, "bunkr.cr")
         && url.path().strip_prefix(prefix).is_some_and(|id| {
             !id.is_empty()
                 && id
@@ -286,14 +294,66 @@ fn scan(input: &str, base: Option<&Url>, anchors: bool) -> Result<Vec<Url>, Erro
     Ok(links.ordered)
 }
 
-pub fn bunkr_media(input: &str, base: &Url) -> Result<Url, Error> {
-    if !is_file_page(base) {
+const DOWNLOAD_HOST: &str = "dl.bunkr.cr";
+
+fn is_intermediate(url: &Url) -> bool {
+    bunkr_origin(url, DOWNLOAD_HOST)
+        && url
+            .path()
+            .strip_prefix("/file/")
+            .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
+}
+
+fn bunkr_html(input: &str, base: &Url) -> Result<scraper::Html, Error> {
+    if base.as_str().len() > MAX_URL {
         return Err(Error::InvalidBase);
     }
     if input.len() > MAX_INPUT {
         return Err(Error::InputTooLarge);
     }
-    let page = scraper::Html::parse_document(input);
+    Ok(scraper::Html::parse_document(input))
+}
+
+pub fn bunkr_intermediate(input: &str, base: &Url) -> Result<Url, Error> {
+    if !is_file_page(base) {
+        return Err(Error::InvalidBase);
+    }
+    let page = bunkr_html(input, base)?;
+    let mut target = None;
+    let anchors = page
+        .tree
+        .nodes()
+        .filter_map(scraper::ElementRef::wrap)
+        .filter(|element| element.value().name() == "a")
+        .filter_map(|element| element.attr("href"));
+    for (index, href) in anchors.enumerate() {
+        if index >= MAX_CANDIDATES || href.len() > MAX_URL {
+            return Err(Error::LimitExceeded);
+        }
+        let url = match Url::parse(href) {
+            Ok(url) if url.host_str() == Some(DOWNLOAD_HOST) => url,
+            _ if href.to_ascii_lowercase().contains(DOWNLOAD_HOST) => {
+                return Err(Error::InvalidIntermediate);
+            }
+            _ => continue,
+        };
+        if !is_intermediate(&url)
+            || !href.eq_ignore_ascii_case(url.as_str())
+            || target.as_ref().is_some_and(|previous| previous != &url)
+        {
+            return Err(Error::InvalidIntermediate);
+        }
+        target = Some(url);
+    }
+    target.ok_or(Error::NoMedia)
+}
+
+pub fn bunkr_media(input: &str, base: &Url) -> Result<Url, Error> {
+    let intermediate = is_intermediate(base);
+    if !intermediate && !is_file_page(base) {
+        return Err(Error::InvalidBase);
+    }
+    let page = bunkr_html(input, base)?;
     let mut fallback = None;
     for element in page.tree.nodes().filter_map(scraper::ElementRef::wrap) {
         let (raw, download) = match element.value().name() {
@@ -327,7 +387,11 @@ pub fn bunkr_media(input: &str, base: &Url) -> Result<Url, Error> {
         }
         fallback.get_or_insert(url);
     }
-    fallback.ok_or(Error::NoMedia)
+    fallback.ok_or(if intermediate {
+        Error::DynamicOnly
+    } else {
+        Error::NoMedia
+    })
 }
 
 fn media_url(url: &Url) -> bool {

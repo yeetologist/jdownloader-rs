@@ -251,3 +251,123 @@ fn bunkr_unsupported_pages_never_fall_back_to_html() -> Result {
     );
     Ok(())
 }
+
+#[test]
+fn bunkr_intermediate_requires_a_unique_anchor_on_a_file_page() -> Result {
+    use jd_download::grab::bunkr_intermediate;
+    let base = Url::parse("https://bunkr.cr/f/Synthetic")?;
+    let target = Url::parse("https://dl.bunkr.cr/file/007")?;
+    let noise = r"<!-- <a href='https://dl.bunkr.cr/file/1'> -->
+        <script>'<a href=https://dl.bunkr.cr/file/2>'</script>
+        <a data-href='https://dl.bunkr.cr/file/3'>https://dl.bunkr.cr/file/4</a>
+        <img src='https://dl.bunkr.cr/file/5'><a href='/f/other'>Other</a>";
+    assert_eq!(bunkr_intermediate(noise, &base), Err(Error::NoMedia));
+    let html = format!(
+        "{noise}<A HREF='HTTPS://DL.BUNKR.CR/file/00&#55;'>Get</A><a href='{target}'>Again</a>"
+    );
+    assert_eq!(bunkr_intermediate(&html, &base)?, target);
+    assert_eq!(bunkr_intermediate(&html, &target), Err(Error::InvalidBase));
+    for path in [
+        "/a/album",
+        "/f/",
+        "/f/nested/file",
+        "/f/x?private",
+        "/f/x#frag",
+        "//other.test/f/x",
+    ] {
+        assert_eq!(
+            bunkr_intermediate(&html, &base.join(path)?),
+            Err(Error::InvalidBase)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn bunkr_intermediate_rejects_conflicts_and_malformed_links_even_after_a_match() -> Result {
+    use jd_download::grab::bunkr_intermediate;
+    let base = Url::parse("https://bunkr.cr/f/Synthetic")?;
+    let valid = "<a href='https://dl.bunkr.cr/file/1'>Get</a>";
+    for href in [
+        "http://dl.bunkr.cr/file/2",
+        "//dl.bunkr.cr/file/2",
+        "https://dl.bunkr.cr.example/file/2",
+        "https://private@dl.bunkr.cr/file/2",
+        "https://dl.bunkr.cr@other.test/file/2",
+        "https://dl.bunkr.cr:8443/file/2",
+        "https://dl.bunkr.cr/file/",
+        "https://dl.bunkr.cr/file/2a",
+        "https://dl.bunkr.cr/file/２",
+        "https://dl.bunkr.cr/file/%32",
+        "https://%64l.bunkr.cr/file/2",
+        "https://dl.bunkr.cr/FILE/2",
+        "https://dl.bunkr.cr/file/1#",
+        "https://dl.bunkr.cr/file/2/",
+        "https://dl.bunkr.cr/a/../file/2",
+        "https://dl.bunkr.cr/file/2&#63;private",
+        "https://dl.bunkr.cr/file/2#private",
+        "https://dl.bunkr.cr/file/2",
+    ] {
+        let html = format!("{valid}<a href='{href}'>Other</a>");
+        assert_eq!(
+            bunkr_intermediate(&html, &base),
+            Err(Error::InvalidIntermediate)
+        );
+    }
+    for err in [Error::InvalidIntermediate, Error::DynamicOnly] {
+        assert!(!err.to_string().contains("private"));
+        assert!(!err.to_string().contains("https://"));
+    }
+    Ok(())
+}
+
+#[test]
+fn bunkr_intermediate_observes_extraction_limits() -> Result {
+    use jd_download::grab::bunkr_intermediate;
+    let base = Url::parse("https://bunkr.cr/f/Synthetic")?;
+    assert_eq!(
+        bunkr_intermediate(&"x".repeat(1_048_577), &base),
+        Err(Error::InputTooLarge)
+    );
+    let long = format!(
+        "<a href='https://dl.bunkr.cr/file/{}'>Get</a>",
+        "1".repeat(8192)
+    );
+    assert_eq!(bunkr_intermediate(&long, &base), Err(Error::LimitExceeded));
+    let many = "<a href='https://dl.bunkr.cr/file/1'>Get</a>".repeat(4097);
+    assert_eq!(bunkr_intermediate(&many, &base), Err(Error::LimitExceeded));
+    Ok(())
+}
+
+#[test]
+fn bunkr_intermediate_media_uses_static_links_only() -> Result {
+    use jd_download::grab::bunkr_media;
+    let base = Url::parse("https://dl.bunkr.cr/file/123")?;
+    let dynamic = r"<button>Download</button><script>'<a download href=/fake.zip>'</script>
+        <a download href='/file/456'>Next</a><a download href='/x.zip?private'>Other</a>";
+    assert_eq!(bunkr_media(dynamic, &base), Err(Error::DynamicOnly));
+    let video = format!("{dynamic}<video><source type='video/mp4' src='/preview.mp4'></video>");
+    assert_eq!(bunkr_media(&video, &base)?, base.join("/preview.mp4")?);
+    let html = format!("{video}<a download href='https://cdn.bunkr.cr/full.zip'>Get</a>");
+    assert_eq!(
+        bunkr_media(&html, &base)?,
+        Url::parse("https://cdn.bunkr.cr/full.zip")?
+    );
+    for raw in [
+        "https://dl.bunkr.cr/file/1?private",
+        "https://dl.bunkr.cr/file/1#frag",
+        "https://dl.bunkr.cr/file/1a",
+        "https://dl.bunkr.cr/file/1/2",
+        "http://dl.bunkr.cr/file/1",
+        "https://private@dl.bunkr.cr/file/1",
+        "https://dl.bunkr.cr:8443/file/1",
+        "https://dl.bunkr.cr.example/file/1",
+        "https://bunkr.cr/file/1",
+    ] {
+        assert_eq!(
+            bunkr_media(&html, &Url::parse(raw)?),
+            Err(Error::InvalidBase)
+        );
+    }
+    Ok(())
+}

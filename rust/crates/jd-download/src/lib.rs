@@ -32,6 +32,7 @@ pub mod session;
 pub mod signals;
 pub mod simulation;
 pub mod staging;
+pub mod throttle;
 pub mod transport;
 pub mod validators;
 pub mod writecancel;

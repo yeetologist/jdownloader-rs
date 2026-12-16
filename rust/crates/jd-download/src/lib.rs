@@ -20,6 +20,7 @@ pub mod retry;
 pub mod rollback;
 pub mod runner;
 pub mod scheduler;
+pub mod session;
 pub mod signals;
 pub mod simulation;
 pub mod staging;

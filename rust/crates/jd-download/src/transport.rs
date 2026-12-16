@@ -1,7 +1,7 @@
 use bytes::Bytes;
 use http::{
-    HeaderMap, Response,
-    header::{ACCEPT_ENCODING, IF_RANGE, RANGE},
+    HeaderMap, HeaderValue, Response,
+    header::{ACCEPT_ENCODING, COOKIE, IF_RANGE, RANGE},
 };
 use reqwest::{Url, redirect, retry};
 use std::{
@@ -98,6 +98,15 @@ impl Client {
         url: &str,
         headers: &HeaderMap,
     ) -> io::Result<Response<Box<dyn Read + Send>>> {
+        self.get_scoped(url, headers, None)
+    }
+
+    pub(crate) fn get_scoped(
+        &self,
+        url: &str,
+        headers: &HeaderMap,
+        cookie: Option<HeaderValue>,
+    ) -> io::Result<Response<Box<dyn Read + Send>>> {
         for (name, value) in headers {
             if !(matches!(*name, RANGE | IF_RANGE)
                 || (name == ACCEPT_ENCODING && value.as_bytes().eq_ignore_ascii_case(b"identity")))
@@ -109,11 +118,15 @@ impl Client {
                 ));
             }
         }
-        let request = self
+        let mut request = self
             .0
             .get(checked_url(url)?)
             .header(ACCEPT_ENCODING, "identity")
             .headers(headers.clone());
+        if let Some(mut value) = cookie {
+            value.set_sensitive(true);
+            request = request.header(COOKIE, value);
+        }
         let (head, response) = sync_channel(1);
         let (sender, chunks) = sync_channel(1);
         let (cancel, dropped) = oneshot::channel();

@@ -1,0 +1,90 @@
+use std::collections::HashMap;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InputField {
+    pub key: Option<String>,
+    pub value: Option<String>,
+    pub disabled: bool,
+}
+
+#[derive(Default, Debug)]
+pub struct Form {
+    fields: Vec<InputField>,
+}
+
+impl Form {
+    #[must_use]
+    pub fn fields(&self) -> &[InputField] {
+        &self.fields
+    }
+
+    pub fn insert(&mut self, field: InputField, index: i32) {
+        let index = usize::try_from(index)
+            .unwrap_or(self.fields.len())
+            .min(self.fields.len());
+        self.fields.insert(index, field);
+    }
+
+    pub fn best_variable(&self, query: Option<&str>) -> Result<Option<&str>, jd_distance::Error> {
+        let mut best = None;
+        let mut minimum = i32::MAX;
+        for field in &self.fields {
+            let key = field.key.as_deref();
+            let edits = jd_distance::distance(query, key)?;
+            if edits < minimum {
+                best = key;
+                minimum = edits;
+            }
+        }
+        Ok(best)
+    }
+
+    #[must_use]
+    pub fn index_by_name(&self, name: &str) -> Option<usize> {
+        self.fields.iter().position(|field| {
+            field
+                .key
+                .as_deref()
+                .unwrap_or_default()
+                .eq_ignore_ascii_case(name)
+        })
+    }
+
+    pub fn put(&mut self, name: &str, value: Option<&str>) {
+        if let Some(index) = self.index_by_name(name) {
+            self.fields[index].value = value.map(|text| text.trim_matches(|c| c <= ' ').to_owned());
+        } else {
+            self.fields.push(InputField {
+                key: Some(name.to_owned()),
+                value: value.map(str::to_owned),
+                disabled: false,
+            });
+        }
+    }
+
+    fn enabled_pairs(&self) -> impl Iterator<Item = (&str, Option<&str>)> {
+        self.fields
+            .iter()
+            .filter(|field| !field.disabled)
+            .filter_map(|field| Some((field.key.as_deref()?, field.value.as_deref())))
+    }
+
+    #[must_use]
+    pub fn vars_map(&self) -> HashMap<&str, Option<&str>> {
+        self.enabled_pairs().collect()
+    }
+
+    #[must_use]
+    pub fn property_string(&self) -> String {
+        let mut result = String::new();
+        for (key, value) in self.enabled_pairs() {
+            if !result.is_empty() {
+                result.push('&');
+            }
+            result.push_str(key);
+            result.push('=');
+            result.push_str(value.unwrap_or("null"));
+        }
+        result
+    }
+}

@@ -13,6 +13,7 @@ pub mod resume;
 pub mod retry;
 pub mod rollback;
 pub mod scheduler;
+pub mod simulation;
 pub mod staging;
 pub mod validators;
 pub mod writecancel;

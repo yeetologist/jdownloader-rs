@@ -3,6 +3,7 @@ pub mod binary;
 pub mod boundary;
 mod case;
 pub mod chain;
+pub mod chunked;
 pub mod collision;
 pub mod context;
 pub mod cookiecache;

@@ -8,4 +8,6 @@ The [ordered form caller](evidence/forms.md) now uses `jd-distance` directly. Th
 
 [Field parser evidence](evidence/parser.md): both Java parsing paths now replay key, value and disabled state. The full verification chain passed for 470 recorded and 256 fresh HTML fragments, 512 ordered-form scenarios, 740 recorded and 551 fresh distance cases. The distance gate passed. No Form gate or app integration yet.
 
-Next: extend the Java reference runner to record `InputField.getElementType`, `isSubmitType`, property lookups, checkbox state and select option metadata. Preserve the existing snapshots and test `Form.getPreferredSubmit` against that richer model before attempting submission. Review upstream changes before replacing any recordings.
+[Metadata and preferred submit](evidence/selection.md): the combined checkpoint passed 550 metadata scenarios through both paths, 525 typed submit scenarios, and 512 HTML-to-selection cases (FORM_SEED=1720123088). Existing form and parser replays passed, as did 740 recorded and 553 fresh distance cases and the distance gate. No Form gate or network submission.
+
+Next: compare `Form.getFormData` against original Java using the detailed parser and submit selection together. Record ordered duplicates, null keys versus null values, non-preferred submits, disabled controls, image coordinates and synthetic file metadata without user files or network requests. Keep selection indices stable or explicitly remap after structural changes. Review upstream changes before replacing recordings.

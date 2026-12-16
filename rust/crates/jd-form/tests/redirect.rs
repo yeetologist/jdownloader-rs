@@ -1,5 +1,4 @@
-use jd_form::action::resolve;
-use jd_form::redirect::{Method, destination, transition};
+use jd_form::redirect::{Method, from_location, transition};
 
 const BASE: &str = "https://base.invalid/dir/page?x=1";
 
@@ -31,23 +30,15 @@ fn name(method: Method) -> &'static str {
 
 fn check(line: &str) -> Result<(), Box<dyn std::error::Error>> {
     let (code, verb, location, result, url, error): Case = serde_json::from_str(line)?;
-    let headered = matches!(code, 201 | 301 | 302 | 303 | 305 | 307 | 308);
-    let location = location.filter(|_| headered);
-    let target = location.and_then(|location| {
-        if location.is_empty() {
-            resolve(Some(BASE), Some("")).ok().flatten()
-        } else {
-            destination(&location).ok()
-        }
-    });
-    let actual = match target {
-        None => (None, None, Some("IllegalStateException".to_owned())),
-        Some(target) => {
-            match transition(u16::try_from(code)?, method(&verb).ok_or("unknown method")?) {
-                None => (None, None, None),
-                Some(next) => (Some(name(next).to_owned()), Some(target), None),
-            }
-        }
+    let actual = match from_location(
+        code,
+        method(&verb).ok_or("unknown method")?,
+        BASE,
+        location.as_deref(),
+    ) {
+        Err(_) => (None, None, Some("IllegalStateException".to_owned())),
+        Ok(None) => (None, None, None),
+        Ok(Some((next, target))) => (Some(name(next).to_owned()), Some(target), None),
     };
     assert_eq!(actual, (result, url, error), "{line}");
     Ok(())

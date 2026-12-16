@@ -1,6 +1,6 @@
-use jd_form::cancel::CancelToken;
+use jd_form::{cancel::CancelToken, transfer};
 use std::fmt;
-use std::io::{self, ErrorKind, Write};
+use std::io::{self, ErrorKind, Read, Write};
 
 pub const MAX_WRITE: usize = 8192;
 
@@ -125,6 +125,97 @@ impl<W: Write> Write for CancelWriter<W> {
         };
         result
     }
+}
+
+#[derive(Debug)]
+pub enum Failure {
+    Cancelled(Stage),
+    Io(Stage, io::Error),
+    Limit,
+}
+
+impl Failure {
+    fn io(stage: Stage, error: io::Error) -> Self {
+        if let Some(cancelled) = error.get_ref().and_then(|e| e.downcast_ref::<Cancelled>()) {
+            Self::Cancelled(cancelled.0)
+        } else {
+            Self::Io(stage, error)
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct CopyError {
+    pub read: u64,
+    pub written: u64,
+    pub kind: Failure,
+}
+
+impl fmt::Display for CopyError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} bytes read, {} written: ", self.read, self.written)?;
+        match &self.kind {
+            Failure::Cancelled(stage) => Cancelled(*stage).fmt(f),
+            Failure::Io(stage, error) => write!(f, "{stage:?} failed: {error}"),
+            Failure::Limit => f.write_str("transfer limit exceeded"),
+        }
+    }
+}
+
+impl std::error::Error for CopyError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match &self.kind {
+            Failure::Io(_, error) => Some(error),
+            Failure::Limit | Failure::Cancelled(_) => None,
+        }
+    }
+}
+
+impl From<transfer::Error> for CopyError {
+    fn from(error: transfer::Error) -> Self {
+        let kind = match error.kind {
+            transfer::ErrorKind::Read(e) => Failure::io(Stage::Read, e),
+            transfer::ErrorKind::Write(e) => Failure::io(Stage::Write, e),
+            transfer::ErrorKind::Limit => Failure::Limit,
+        };
+        Self {
+            read: error.read,
+            written: error.written,
+            kind,
+        }
+    }
+}
+
+struct CheckedReader<R> {
+    inner: R,
+    token: CancelToken,
+}
+
+impl<R: Read> Read for CheckedReader<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        check(&self.token, Stage::Read)?;
+        self.inner.read(buf)
+    }
+}
+
+pub fn copy<R: Read + ?Sized, W: Write + ?Sized>(
+    reader: &mut R,
+    writer: &mut W,
+    limit: u64,
+    token: CancelToken,
+) -> Result<u64, CopyError> {
+    let mut source = CheckedReader {
+        inner: reader,
+        token: token.clone(),
+    };
+    let mut sink = CancelWriter::new(writer, token);
+    let written = transfer::copy(&mut source, &mut sink, limit)?;
+    sink.flush().map_err(|e| CopyError {
+        read: written,
+        written,
+        kind: Failure::io(Stage::Flush, e),
+    })?;
+    Ok(written)
 }
 
 #[cfg(test)]

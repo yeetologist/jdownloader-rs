@@ -39,3 +39,13 @@ Linux: formatting, strict Clippy, 485 workspace tests and eight progress tests p
 Ten isolated gates passed (5,821 recorded cases). All ten source maps checked together. See [package totals and gaps](PROGRESS.md), [URLEncode](evidence/urlencode-domain.md) and [Swing conversion](evidence/plainhtml.md). Java gates skip built-in held-out checks; separate fuzzing is not app replay. Bridge-inclusive timings were slower than Java, from 2.2× for MathUtils to 1,347.3× for the constant validator. See individual evidence files for noisy per-method results and AppWork license restrictions. No JNI dependency in the CLI.
 
 Next: bind persistent jobs to trusted destinations and resource identities, reconnect the range engine to fresh GETs and test interrupted transfers through verified publication across process restarts. Check Windows and macOS CI. No external live tests without approval.
+
+## Hybrid batch 2 — persistent CLI
+
+[Queue usage and limits](crates/jd-cli/README.md) supersede the earlier next step. The persistent catalog is separate from the one-shot runner. An exclusive process lock protects Turso. `start` marks a snapshot running, dispatches scoped workers and persists results after joining. An interrupted batch reconciles on the next command. Live pause/cancel are asynchronous; `list` and `resume` require the lock. Outputs are never replaced. No plugin execution or GUI.
+
+Local Linux: formatting, strict Clippy, 521 workspace tests, eight reporting tests. Additional temporary loopback experiment: killed a 2,400,000-byte transfer during its second range, reopened the catalog, saw the metadata GET followed by `bytes=1048576-2097151` and `bytes=2097152-2399999`, and compared the whole file. Also paused a running full stream from a second process, resumed it and required two same-host requests to meet at a barrier with both limits set to two. No external downloads or HTTPS exercise.
+
+[WebView2 host extraction](evidence/webviewhosts.md) passed 270 recorded cases and 135 separate fuzz cases. JNI-inclusive benchmark 113.4× slower. No new complete package: 3/636 complete, five partial, 11 audited gates and 6,091 matches. This checkpoint ran the new port gate, not a full application replay or rerun of the ten historical gates. Overload verification remains outstanding.
+
+Next: replace the initial full GET with a bounded probe where possible, add automated process-kill coverage, reconcile retained partial files and explore queue inspection during active runs. Check cross-platform CI before assuming parity.

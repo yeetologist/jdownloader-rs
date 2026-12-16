@@ -1,6 +1,6 @@
 # JDownloader migration checkpoint
 
-Baseline: `224b8d9d`, rust-anything 6.1.0. **3 of 636 analyzer packages complete; 4 more have partial bridge coverage.** [Progress](PROGRESS.md) lists all ten passing export gates, 5,821 matching recordings and retained methods. The two new complete packages preserve a constant toolbar string and an always-false email stub. They do not implement a toolbar or email validation. The [direct downloader](crates/jd-cli/README.md) runs without Java. No desktop port, app replay, shadow, switch or lift.
+Baseline: `224b8d9d`, rust-anything 6.1.0. **3 of 636 analyzer packages complete; 5 more have partial bridge coverage.** [Progress](PROGRESS.md) lists all eleven passing export gates, 6,091 matching recordings and retained methods. The two new complete packages preserve a constant toolbar string and an always-false email stub. They do not implement a toolbar or email validation. The [direct downloader](crates/jd-cli/README.md) runs without Java. No desktop port, app replay, shadow, switch or lift.
 
 | Source | Native library | Verification | Status |
 | --- | --- | --- | --- |
@@ -11,7 +11,9 @@ Baseline: `224b8d9d`, rust-anything 6.1.0. **3 of 636 analyzer packages complete
 | [ChunkedInputStream and LimitedInputStream](../svn_utils/src/org/appwork/utils/net/) and HTTP codecs | [jd-form](crates/jd-form/src/streaming.rs) | [Offline framing and decoding](evidence/streaming.md) | Bounded buffered replay and [incremental reader-to-writer replay](evidence/incremental.md), partial Java comparisons and Rust policies; no HTTP gate |
 | Download policies | [jd-download](crates/jd-download) | [Rust integration tests](evidence/download.md) | [Offline resume and publication](evidence/engine.md), Turso queue and checkpoints; [range comparison](evidence/rangeflow.md), no Java gate |
 | Direct download | [jd-cli](crates/jd-cli) | [Loopback tests](crates/jd-cli/tests/download.rs) | [Transport](crates/jd-download/src/transport.rs) and [sequential runner](crates/jd-download/src/runner.rs), one full GET per invocation; no persistent resume |
-| Two-hop redirects | [jd-form](crates/jd-form) | [Java comparison](evidence/browserflow.md) | Secure cookie replacement differs; not used by the CLI |
+| Persistent queue | [jd-cli](crates/jd-cli/README.md) | [Process tests](crates/jd-cli/tests/persistent.rs), [restart](crates/jd-download/tests/rangeget.rs) | Concurrent dispatch, pause/cancel, proof recovery, conditional ranges, retries, per-job sessions; not a Java gate |
+| WebView2UrlFilter | [webviewhosts](ports/webviewhosts/native) | [Host extraction](evidence/webviewhosts.md) | One export gated; two address methods remain Java |
+| Two-hop redirects | [jd-form](crates/jd-form) | [Java comparison](evidence/browserflow.md) | Secure cookie replacement differs; queued transfers use a separate same-origin redirect loop |
 
 `units.jsonl` is the source inventory, not completion evidence. Analyzer results: 7,202 sources (1,046,970 LOC), 204 ready and 432 caution units; 223 tests and one build-path file outside source units are listed in `outside-analysis.txt`. One parse error in `svn_trunk/src/org/jdownloader/crosssystem/macos/` makes that unit partial. The server classification and zero UI files are not reliable for Swing. Hoster/decrypter directories contain 1,436/865 Java files; none verified.
 

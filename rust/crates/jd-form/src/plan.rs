@@ -21,6 +21,8 @@ pub enum Error {
     Url(action::Error),
     Boundary(boundary::Error),
     FileUnsupported,
+    InvalidPart,
+    Collision(crate::collision::Error),
 }
 
 impl std::fmt::Display for Error {
@@ -29,6 +31,8 @@ impl std::fmt::Display for Error {
             Self::Context(error) => error.fmt(f),
             Self::Url(error) => error.fmt(f),
             Self::Boundary(error) => error.fmt(f),
+            Self::Collision(error) => error.fmt(f),
+            Self::InvalidPart => f.write_str("invalid multipart metadata or file selection"),
             Self::FileUnsupported => f.write_str("multipart files require explicit content"),
         }
     }
@@ -42,6 +46,31 @@ impl ParsedForm {
         current: Option<&str>,
         preferred: Option<usize>,
         boundary: &str,
+    ) -> Result<Plan, Error> {
+        self.build(current, preferred, boundary, None)
+    }
+
+    pub fn multipart(
+        &self,
+        current: Option<&str>,
+        preferred: Option<usize>,
+        boundary: &str,
+        files: &[Attachment<'_>],
+    ) -> Result<Plan, Error> {
+        if self.method != Method::Post || !self.encoding.eq_ignore_ascii_case("multipart/form-data")
+        {
+            return Err(Error::InvalidPart);
+        }
+        crate::collision::validate(boundary, &[]).map_err(Error::Collision)?;
+        self.build(current, preferred, boundary, Some(files))
+    }
+
+    fn build(
+        &self,
+        current: Option<&str>,
+        preferred: Option<usize>,
+        boundary: &str,
+        files: Option<&[Attachment<'_>]>,
     ) -> Result<Plan, Error> {
         let target = context::target(current, self.action.as_deref()).map_err(Error::Context)?;
         let mut headers = Headers::default();
@@ -60,11 +89,39 @@ impl ParsedForm {
                 let content_type =
                     boundary::content_type(&self.encoding, boundary).map_err(Error::Boundary)?;
                 headers.put("Content-Type", &content_type);
+                let mut attachments = files.unwrap_or_default().iter();
                 for part in form_data(&self.fields, preferred) {
-                    let FormPart::Variable { key, value } = part else {
-                        return Err(Error::FileUnsupported);
+                    let bytes = match part {
+                        FormPart::Variable { key, value } => {
+                            if files.is_some() {
+                                validate_name(&key)?;
+                            }
+                            variable::write(boundary, &key, value.as_deref())
+                        }
+                        FormPart::File(file) => {
+                            let attachment = attachments.next().ok_or(Error::FileUnsupported)?;
+                            if file.key != attachment.key || file.filename != attachment.filename {
+                                return Err(Error::InvalidPart);
+                            }
+                            validate_name(&file.key)?;
+                            validate_name(&file.filename)?;
+                            crate::filebytes::write(
+                                boundary,
+                                &file.key,
+                                &file.filename,
+                                "application/octet-stream",
+                                attachment.data,
+                            )
+                        }
                     };
-                    body.extend(variable::write(boundary, &key, value.as_deref()));
+                    if files.is_some() {
+                        crate::collision::validate(boundary, &[&bytes[boundary.len()..]])
+                            .map_err(Error::Collision)?;
+                    }
+                    body.extend(bytes);
+                }
+                if attachments.next().is_some() {
+                    return Err(Error::InvalidPart);
                 }
                 body.extend(boundary::closing(boundary));
                 target
@@ -80,4 +137,20 @@ impl ParsedForm {
             body,
         })
     }
+}
+
+pub struct Attachment<'a> {
+    pub key: &'a str,
+    pub filename: &'a str,
+    pub data: &'a [u8],
+}
+
+fn validate_name(name: &str) -> Result<(), Error> {
+    if name
+        .chars()
+        .any(|c| c.is_control() || matches!(c, '"' | '\\'))
+    {
+        return Err(Error::InvalidPart);
+    }
+    Ok(())
 }

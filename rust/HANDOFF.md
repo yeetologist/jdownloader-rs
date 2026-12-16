@@ -1,0 +1,7 @@
+# Checkpoint — 2026-12-16
+
+On `rust-migration` in `yeetologist/jdownloader-rs`, `origin` is the independent private project, `upstream` is the SVN mirror. The inherited scheduled mirror workflow is disabled on the new remote, not edited. Do not run its force-push job. Compare and review upstream changes explicitly.
+
+Read [PORT_MAP](PORT_MAP.md), [rules](RULES.md), [dependency candidates](DEPENDENCIES.md) and the [first benchmark](evidence/edit-distance.md). The first unit passed; it is not a working downloader. Use `nix develop` or Cargo with rustfmt, Clippy, JDK 21 and rust-anything 6.1.0. The flake was locked and evaluated; local verification used the installed tools. Run the workspace checks in `../AGENTS.md` and `bash rust/tools/verify.sh` from repository root. The latter copies tracked sources to scratch so gate audit writes never change the mirror. Add each new reference directory to the script and CI sparse checkout before adding a port.
+
+Next: follow `svn_browser/src/jd/parser/html/Form.java`'s nearest-key caller and its `InputField` dependencies. Check actual exports; the analyzer's package classification is not a promise of standalone compilation. Build a synthetic form corpus and isolate dependencies before attempting to integrate. Preserve the current JNI gate. For an original change use `rust-anything record --again rust/ports/edit-distance` in an isolated checkout and review the new behavior before replacing the baseline.

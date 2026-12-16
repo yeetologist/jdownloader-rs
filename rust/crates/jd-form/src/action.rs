@@ -440,3 +440,13 @@ pub(crate) fn request_url(url: &str) -> Result<String, Error> {
         .map(|url| url.render())
         .ok_or(Error::InvalidLocation)
 }
+
+pub(crate) fn valid_base(text: &str) -> bool {
+    Url::parse(text).is_some()
+}
+
+pub(crate) fn relative(current: &str, location: &str) -> Result<Option<String>, Error> {
+    let url = Url::parse(current).ok_or(Error::MalformedBase)?;
+    let resolved = parse_location(&url, location).ok_or(Error::InvalidLocation)?;
+    Ok(create(&resolved).map(|url| url.render()))
+}

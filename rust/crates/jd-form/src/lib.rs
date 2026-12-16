@@ -7,6 +7,7 @@ pub mod context;
 mod document;
 pub mod entities;
 pub mod extract;
+pub mod fallback;
 pub mod filebytes;
 pub mod getquery;
 pub mod header;

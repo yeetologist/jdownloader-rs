@@ -1,0 +1,62 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "../../../svn_utils/src/org/appwork/io/unixsplit",
+  "unit": "UnixSplitInputStream.java",
+  "language": "java",
+  "kind": "ffi",
+  "crate_name": "unixsplit",
+  "exports": [
+    {
+      "name": "parseSegment",
+      "file": "UnixSplitInputStream.java",
+      "line": 189,
+      "params": [
+        {
+          "name": "segment",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "int",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "int",
+      "prototype": "org.appwork.io.unixsplit.UnixSplitInputStream.parseSegment(String segment)"
+    },
+    {
+      "name": "buildSegment",
+      "file": "UnixSplitInputStream.java",
+      "line": 199,
+      "params": [
+        {
+          "name": "value",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        },
+        {
+          "name": "suffixLength",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "String",
+      "prototype": "org.appwork.io.unixsplit.UnixSplitInputStream.buildSegment(int value, int suffixLength)"
+    }
+  ],
+  "classes": [],
+  "js_only": [],
+  "messages": true
+}

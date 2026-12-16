@@ -147,3 +147,177 @@ async fn failed_migration_rolls_back_schema_and_version() -> Result {
     ));
     Ok(())
 }
+
+#[tokio::test]
+async fn generated_priority_then_fifo_matches_stable_sort() -> Result {
+    let dir = tempdir()?;
+    let path = dir.path().join("priority.db");
+    let queue = Queue::create(&path).await?;
+    let mut expected = Vec::new();
+    for i in 0..64_i32 {
+        let priority = match i {
+            0 => i32::MIN,
+            63 => i32::MAX,
+            n => n * 13 % 7 - 3,
+        };
+        let job =
+            JobId(u64::MAX.wrapping_sub(u64::try_from(i)?.wrapping_mul(0x9e37_79b9_7f4a_7c15)));
+        expected.push(queue.enqueue(job, priority, u64::try_from(i)?).await?);
+    }
+    drop(queue);
+    let queue = Queue::open(&path).await?;
+    expected.sort_by_key(|entry| std::cmp::Reverse(entry.priority));
+    for mut entry in expected {
+        let claim = queue.claim().await?.ok_or("lost pending job")?;
+        entry.state = State::Claimed;
+        assert_eq!(claim.entry(), entry);
+        queue.complete(claim).await?;
+        assert!(matches!(queue.requeue(claim).await, Err(Error::Stale)));
+    }
+    assert_eq!(queue.claim().await?, None);
+    Ok(())
+}
+
+#[tokio::test]
+async fn requeue_goes_to_back_and_invalidates_prior_attempt() -> Result {
+    let dir = tempdir()?;
+    let path = dir.path().join("retry.db");
+    let queue = Queue::create(&path).await?;
+    let first = JobId(8);
+    queue.enqueue(first, 1, 90).await?;
+    queue.enqueue(JobId(2), 1, 1).await?;
+    let old = queue.claim().await?.ok_or("missing first claim")?;
+    queue.requeue(old).await?;
+    assert!(matches!(queue.complete(old).await, Err(Error::Stale)));
+    let second = queue.claim().await?.ok_or("missing equal priority job")?;
+    assert_eq!(second.entry().job, JobId(2));
+    let retry = queue.claim().await?.ok_or("missing retry")?;
+    assert_eq!(retry.entry().job, first);
+    assert_eq!(retry.entry().order, 3);
+    assert!(matches!(queue.requeue(old).await, Err(Error::Stale)));
+    assert!(matches!(queue.complete(old).await, Err(Error::Stale)));
+    queue.complete(retry).await?;
+    assert_eq!(queue.enqueue(JobId(7), 0, 0).await?.order, 4);
+    Ok(())
+}
+
+#[tokio::test]
+async fn explicit_restart_recovers_only_claimed_and_invalidates_tokens() -> Result {
+    let dir = tempdir()?;
+    let path = dir.path().join("restart.db");
+    let queue = Queue::create(&path).await?;
+    for id in 0..4 {
+        queue.enqueue(JobId(id), 0, 20).await?;
+    }
+    let done = queue.claim().await?.ok_or("missing first job")?;
+    queue.complete(done).await?;
+    let old = queue.claim().await?.ok_or("missing second job")?;
+    let other = queue.claim().await?.ok_or("missing third job")?;
+    drop(queue);
+    let queue = Queue::open(&path).await?;
+    assert_eq!(queue.read(JobId(1)).await?, Some(old.entry()));
+    assert_eq!(queue.recover_interrupted().await?, 2);
+    assert_eq!(queue.recover_interrupted().await?, 0);
+    assert!(matches!(queue.requeue(other).await, Err(Error::Stale)));
+    for id in 1..4 {
+        let current = queue.claim().await?.ok_or("missing recovered job")?;
+        assert_eq!(current.entry().job, JobId(id));
+        assert!(matches!(queue.complete(old).await, Err(Error::Stale)));
+        assert!(matches!(queue.requeue(other).await, Err(Error::Stale)));
+        queue.complete(current).await?;
+    }
+    drop(queue);
+    let queue = Queue::open(path).await?;
+    assert_eq!(queue.claim().await?, None);
+    assert_eq!(
+        queue
+            .read(JobId(0))
+            .await?
+            .ok_or("lost completed row")?
+            .state,
+        State::Complete
+    );
+    assert!(matches!(
+        queue.enqueue(JobId(0), 0, 0).await,
+        Err(Error::Duplicate)
+    ));
+    Ok(())
+}
+
+#[tokio::test]
+async fn competing_handles_and_independent_databases() -> Result {
+    let dir = tempdir()?;
+    let path = dir.path().join("writers.db");
+    let queue = Queue::create(&path).await?;
+    let peer = Queue::open(&path).await?;
+    let foreign = Queue::create(dir.path().join("other.db")).await?;
+    for q in [&queue, &foreign] {
+        q.enqueue(JobId(42), 0, 1).await?;
+    }
+    let (a, b) = tokio::join!(queue.claim(), peer.claim());
+    let (a, b) = (a?, b?);
+    assert_ne!(a.is_some(), b.is_some());
+    let claim = a.or(b).ok_or("no winner")?;
+    let other = foreign.claim().await?.ok_or("no independent claim")?;
+    assert!(matches!(foreign.complete(claim).await, Err(Error::Stale)));
+    assert!(matches!(queue.requeue(other).await, Err(Error::Stale)));
+    foreign.complete(other).await?;
+    let (finish, retry) = tokio::join!(queue.complete(claim), peer.requeue(claim));
+    assert!(matches!(
+        (finish, retry),
+        (Ok(()), Err(Error::Stale)) | (Err(Error::Stale), Ok(()))
+    ));
+    Ok(())
+}
+
+#[tokio::test]
+async fn counters_never_wrap_or_lose_a_claim() -> Result {
+    let dir = tempdir()?;
+    let path = dir.path().join("full.db");
+    let queue = Queue::create(&path).await?;
+    queue.enqueue(JobId(0), 0, 10).await?;
+    queue.enqueue(JobId(1), 0, 10).await?;
+    let claim = queue.claim().await?.ok_or("no initial claim")?;
+    drop(queue);
+    let conn = raw(&path).await?;
+    conn.execute("UPDATE queue_clock SET last_order = ?", [i64::MAX])
+        .await?;
+    conn.execute(
+        "UPDATE queue_jobs SET attempt = ? WHERE job = 1",
+        [i64::MAX],
+    )
+    .await?;
+    drop(conn);
+    let queue = Queue::open(path).await?;
+    assert!(matches!(queue.requeue(claim).await, Err(Error::Exhausted)));
+    assert!(matches!(
+        queue.enqueue(JobId(2), 1, 0).await,
+        Err(Error::Exhausted)
+    ));
+    assert!(matches!(queue.claim().await, Err(Error::Exhausted)));
+    assert_eq!(queue.read(JobId(0)).await?, Some(claim.entry()));
+    queue.complete(claim).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn reopen_rejects_a_regressed_order_counter_or_extra_schema() -> Result {
+    let dir = tempdir()?;
+    let path = dir.path().join("corrupt.db");
+    let queue = Queue::create(&path).await?;
+    queue.enqueue(JobId(1), 1, 100).await?;
+    drop(queue);
+    raw(&path)
+        .await?
+        .execute("UPDATE queue_clock SET last_order = 0", ())
+        .await?;
+    assert!(matches!(Queue::open(&path).await, Err(Error::Corrupt)));
+    raw(&path)
+        .await?
+        .execute_batch(
+            "UPDATE queue_clock SET last_order = 1; CREATE TABLE unexpected (number INTEGER);",
+        )
+        .await?;
+    assert!(matches!(Queue::open(path).await, Err(Error::InvalidSchema)));
+    Ok(())
+}

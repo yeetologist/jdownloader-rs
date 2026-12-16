@@ -16,9 +16,9 @@ const SCHEMA: [&str; 4] = [CLOCK, JOBS, ORDER, READY];
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 pub enum State {
-    Pending,
-    Claimed,
-    Complete,
+    Pending = 0,
+    Claimed = 1,
+    Complete = 2,
 }
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
@@ -28,6 +28,20 @@ pub struct Entry {
     pub total: u64,
     pub order: u64,
     pub state: State,
+}
+
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub struct Claim {
+    entry: Entry,
+    identity: i64,
+    attempt: i64,
+}
+
+impl Claim {
+    #[must_use]
+    pub fn entry(self) -> Entry {
+        self.entry
+    }
 }
 
 #[derive(Debug)]
@@ -161,13 +175,119 @@ impl Queue {
     pub async fn enqueue(&self, job: JobId, priority: i32, total: u64) -> Result<Entry> {
         let size = i64::try_from(total).map_err(|_| Error::OutOfRange)?;
         self.write(async move |conn| {
-            if load(conn, job).await?.is_some() { return Err(Error::Duplicate); }
+            if load(conn, job).await?.is_some() {
+                return Err(Error::Duplicate);
+            }
             let order = next_order(conn).await?;
-            let changed = conn.execute("INSERT INTO queue_jobs (job, priority, total, ordinal, state, attempt) VALUES (?, ?, ?, ?, 0, 0)", [job.0.cast_signed(), i64::from(priority), size, order]).await?;
-            if changed != 1 { return Err(Error::Corrupt); }
-            Ok(Entry { job, priority, total, order: order.cast_unsigned(), state: State::Pending })
-        }).await
+            let changed = conn
+                .execute(
+                    "INSERT INTO queue_jobs (job, priority, total, ordinal, state, attempt) \
+                     VALUES (?, ?, ?, ?, 0, 0)",
+                    [job.0.cast_signed(), i64::from(priority), size, order],
+                )
+                .await?;
+            if changed != 1 {
+                return Err(Error::Corrupt);
+            }
+            Ok(Entry {
+                job,
+                priority,
+                total,
+                order: order.cast_unsigned(),
+                state: State::Pending,
+            })
+        })
+        .await
     }
+
+    pub async fn claim(&self) -> Result<Option<Claim>> {
+        self.write(async |conn| {
+            let mut rows = conn
+                .query(
+                    "SELECT job, attempt FROM queue_jobs WHERE state = 0 \
+                     ORDER BY priority DESC, ordinal ASC LIMIT 1",
+                    (),
+                )
+                .await?;
+            let Some(row) = rows.next().await? else {
+                return Ok(None);
+            };
+            drop(rows);
+            let id = row.get::<i64>(0)?;
+            let attempt = row.get::<i64>(1)?.checked_add(1).ok_or(Error::Exhausted)?;
+            let identity =
+                scalar(conn, "SELECT identity FROM queue_clock WHERE singleton = 1").await?;
+            let changed = conn
+                .execute(
+                    "UPDATE queue_jobs SET state = 1, attempt = ? WHERE job = ? AND state = 0",
+                    [attempt, id],
+                )
+                .await?;
+            if changed != 1 {
+                return Err(Error::Corrupt);
+            }
+            let entry = load(conn, JobId(id.cast_unsigned()))
+                .await?
+                .ok_or(Error::Corrupt)?;
+            Ok(Some(Claim {
+                entry,
+                identity,
+                attempt,
+            }))
+        })
+        .await
+    }
+
+    pub async fn complete(&self, claim: Claim) -> Result<()> {
+        self.write(async move |conn| release(conn, claim, State::Complete).await)
+            .await
+    }
+
+    pub async fn requeue(&self, claim: Claim) -> Result<()> {
+        self.write(async move |conn| {
+            release(conn, claim, State::Pending).await?;
+            let order = next_order(conn).await?;
+            let changed = conn
+                .execute(
+                    "UPDATE queue_jobs SET ordinal = ? WHERE job = ?",
+                    [order, claim.entry.job.0.cast_signed()],
+                )
+                .await?;
+            if changed != 1 {
+                return Err(Error::Corrupt);
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    pub async fn recover_interrupted(&self) -> Result<u64> {
+        self.write(async |conn| {
+            Ok(conn
+                .execute("UPDATE queue_jobs SET state = 0 WHERE state = 1", ())
+                .await?)
+        })
+        .await
+    }
+}
+
+async fn release(conn: &Connection, claim: Claim, state: State) -> Result<()> {
+    let changed = conn
+        .execute(
+            "UPDATE queue_jobs SET state = ? WHERE job = ? AND state = 1 AND attempt = ? \
+             AND (SELECT identity FROM queue_clock WHERE singleton = 1) = ?",
+            [
+                state as i64,
+                claim.entry.job.0.cast_signed(),
+                claim.attempt,
+                claim.identity,
+            ],
+        )
+        .await?;
+    if changed != 1 {
+        return Err(Error::Stale);
+    }
+    Ok(())
 }
 
 fn local_name(path: &Path) -> Result<&str> {
@@ -188,7 +308,12 @@ async fn initialize(conn: &Connection, migrate: bool) -> Result<()> {
         conn.execute(sql, ()).await?;
     }
     if migrate {
-        conn.execute("INSERT INTO queue_jobs (job, priority, total, ordinal, state, attempt) SELECT job, 0, total, ordinal, 0, 0 FROM queue_pending", ()).await?;
+        conn.execute(
+            "INSERT INTO queue_jobs (job, priority, total, ordinal, state, attempt) \
+             SELECT job, 0, total, ordinal, 0, 0 FROM queue_pending",
+            (),
+        )
+        .await?;
         conn.execute("DROP TABLE queue_pending", ()).await?;
     }
     conn.execute(

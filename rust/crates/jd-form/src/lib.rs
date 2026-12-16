@@ -50,6 +50,7 @@ pub mod redirect;
 pub mod replaybody;
 pub mod response;
 pub mod responseheaders;
+pub mod reuse;
 pub mod routing;
 pub mod scope;
 pub mod sequence;

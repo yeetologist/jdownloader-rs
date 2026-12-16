@@ -22,6 +22,7 @@ pub mod image;
 pub mod inherit;
 pub mod jar;
 pub mod length;
+pub mod limits;
 pub mod mediatype;
 mod metadata;
 pub mod method;

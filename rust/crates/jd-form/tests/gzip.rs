@@ -78,3 +78,8 @@ fn malformed_input() {
     );
     assert!(std::error::Error::source(&Error::Limit).is_none());
 }
+
+#[test]
+fn bad_crc_precedes_truncated_size() {
+    check(r#"["1f8b08000000000000ff000000ffff13000000000000000000","error","ZipException:Corrupt GZIP trailer"]"#).unwrap();
+}

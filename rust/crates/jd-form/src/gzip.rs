@@ -156,9 +156,7 @@ pub fn decode(input: &[u8], max_output: usize) -> Result<Vec<u8>, Error> {
     loop {
         let member = inflate(input, start, &mut buffer_end, &mut output, max_output)?;
         let mut pos = member.end;
-        let crc = word(input, &mut pos)?;
-        let size = word(input, &mut pos)?;
-        if crc != member.crc || size != member.size {
+        if word(input, &mut pos)? != member.crc || word(input, &mut pos)? != member.size {
             return Err(Error::CorruptTrailer);
         }
         buffer_end = buffer_end.max(pos);

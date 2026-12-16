@@ -1,0 +1,30 @@
+{"fn": "escapeTitle", "args": [null]}
+{"fn": "escapeTitle", "args": [""]}
+{"fn": "escapeTitle", "args": ["\"'&<>"]}
+{"fn": "escapeTitle", "args": ["<title>A & B</title>"]}
+{"fn": "escapeTitle", "args": ["<a href='?a=1&b=2'>"]}
+{"fn": "escapeTitle", "args": ["&lt;&#39;&quot;"]}
+{"fn": "escapeTitle", "args": ["a\r\nb\n\r\r\nc"]}
+{"fn": "escapeTitle", "args": ["\r\n\r"]}
+{"fn": "escapeTitle", "args": [" \n \r\n "]}
+{"fn": "escapeTitle", "args": ["\ta\tb\f\u000b"]}
+{"fn": "escapeTitle", "args": ["\u0000&\u0000"]}
+{"fn": "escapeTitle", "args": ["🧩\r\n中 é "]}
+{"fn": "escapeTitle", "args": ["a\n\n\n👀<\r"]}
+{"fn": "escapeTitle", "args": ["linebreak"]}
+{"fn": "escapeTitle", "args": ["\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n"]}
+{"fn": "escapeAttribute", "args": [null]}
+{"fn": "escapeAttribute", "args": [""]}
+{"fn": "escapeAttribute", "args": ["\"'&<>"]}
+{"fn": "escapeAttribute", "args": ["<title>A & B</title>"]}
+{"fn": "escapeAttribute", "args": ["<a href='?a=1&b=2'>"]}
+{"fn": "escapeAttribute", "args": ["&lt;&#39;&quot;"]}
+{"fn": "escapeAttribute", "args": ["a\r\nb\n\r\r\nc"]}
+{"fn": "escapeAttribute", "args": ["\r\n\r"]}
+{"fn": "escapeAttribute", "args": [" \n \r\n "]}
+{"fn": "escapeAttribute", "args": ["\ta\tb\f\u000b"]}
+{"fn": "escapeAttribute", "args": ["\u0000&\u0000"]}
+{"fn": "escapeAttribute", "args": ["🧩\r\n中 é "]}
+{"fn": "escapeAttribute", "args": ["a\n\n\n👀<\r"]}
+{"fn": "escapeAttribute", "args": ["linebreak"]}
+{"fn": "escapeAttribute", "args": ["\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n\r\n<>&\r\n"]}

@@ -433,3 +433,10 @@ pub(crate) fn locate(action: &str, location: &str) -> Result<String, Error> {
     let url = create(action).ok_or(Error::MalformedBase)?;
     parse_location(&url, location).ok_or(Error::InvalidLocation)
 }
+
+pub(crate) fn request_url(url: &str) -> Result<String, Error> {
+    create(url)
+        .and_then(fix_traversal)
+        .map(|url| url.render())
+        .ok_or(Error::InvalidLocation)
+}

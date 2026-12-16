@@ -15,6 +15,7 @@ pub mod method;
 mod parser;
 mod parts;
 pub mod payload;
+pub mod plan;
 pub mod postedit;
 pub mod postmode;
 pub mod postvars;
@@ -109,15 +110,23 @@ impl Form {
 
     #[must_use]
     pub fn property_string(&self) -> String {
-        let mut result = String::new();
-        for (key, value) in self.enabled_pairs() {
-            if !result.is_empty() {
-                result.push('&');
-            }
-            result.push_str(key);
-            result.push('=');
-            result.push_str(value.unwrap_or("null"));
-        }
-        result
+        properties(&self.fields)
     }
+}
+
+fn properties<'a>(fields: impl IntoIterator<Item = &'a InputField>) -> String {
+    let mut result = String::new();
+    for field in fields {
+        let Some(key) = field.key.as_deref().filter(|_| !field.disabled) else {
+            continue;
+        };
+        let value = field.value.as_deref();
+        if !result.is_empty() {
+            result.push('&');
+        }
+        result.push_str(key);
+        result.push('=');
+        result.push_str(value.unwrap_or("null"));
+    }
+    result
 }

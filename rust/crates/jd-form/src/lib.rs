@@ -10,6 +10,7 @@ pub mod collision;
 pub mod context;
 pub mod cookiecache;
 pub mod deflate;
+pub mod deflatereader;
 pub mod delimiter;
 pub mod destination;
 pub mod disposition;

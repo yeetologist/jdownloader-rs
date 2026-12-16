@@ -1,0 +1,46 @@
+{
+  "unit": "HTMLTranscoder.java",
+  "files": 1,
+  "fingerprint": "df7d883e34cec827",
+  "file_sha256": {
+    "HTMLTranscoder.java": "1cb309ae48eea93ddd3f3882919b3f609f637a1a5b5299aeb7eb70280cf24e32"
+  },
+  "closure": 2,
+  "loosened": {
+    "float_tolerance": null,
+    "ignore_key_order": false,
+    "messages": true,
+    "no_messages": false
+  },
+  "time_zone": {
+    "TZ": null,
+    "localtime": "Asia/Jakarta"
+  },
+  "locale": {
+    "LC_ALL": null,
+    "LC_CTYPE": null,
+    "LC_MESSAGES": null,
+    "LANG": "en_US.UTF-8"
+  },
+  "cases": 661,
+  "cases_hash": "6e00c86ad0a02be6",
+  "generated": 662,
+  "dropped": 0,
+  "inapplicable": 1,
+  "explored": [],
+  "sources": true,
+  "runtime": {
+    "program": "java",
+    "version": "openjdk version \"21.0.13.0.2\" 2026-10-22"
+  },
+  "invocation": {
+    "args": [
+      "record",
+      "rust/ports/htmltranscoder",
+      "--messages",
+      "--inputs",
+      "rust/ports/htmltranscoder/inputs.jsonl"
+    ],
+    "cwd": "../../.."
+  }
+}

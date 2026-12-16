@@ -1,0 +1,39 @@
+{"fn": "encode", "args": [null]}
+{"fn": "encode", "args": [""]}
+{"fn": "encode", "args": ["!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"]}
+{"fn": "encode", "args": ["0123456789 AZaz"]}
+{"fn": "encode", "args": ["<a href=\"/?x=1&y=2\">'\u03a9'</a>"]}
+{"fn": "encode", "args": ["&lt;&amp;&#009;\t&nbsp;"]}
+{"fn": "encode", "args": ["\u0000\t \u000b\f\u00a0\u2003\u2028\u2029"]}
+{"fn": "encode", "args": ["a\rb\nc\r\nd"]}
+{"fn": "encode", "args": ["\r\n"]}
+{"fn": "encode", "args": ["\r\n\r\n"]}
+{"fn": "encode", "args": ["\r\n\n\r\r\n<"]}
+{"fn": "encode", "args": ["\r\n\uffff&"]}
+{"fn": "encode", "args": ["head\uffff<tail>"]}
+{"fn": "encode", "args": ["\uffff"]}
+{"fn": "encode", "args": ["\ud83d\ude00\r\n\ud83e\udd80&e\u0301"]}
+{"fn": "encode", "args": ["\ufffe\udbff\udfff\u200d\u4e2d"]}
+{"fn": "encode", "args": ["\r\n\u0000\n"]}
+{"fn": "encode", "args": ["\r\n\r\n>"]}
+{"fn": "encodeSimple", "args": [null]}
+{"fn": "encodeSimple", "args": [""]}
+{"fn": "encodeSimple", "args": ["!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"]}
+{"fn": "encodeSimple", "args": ["0123456789 AZaz"]}
+{"fn": "encodeSimple", "args": ["<a href=\"/?x=1&y=2\">'\u03a9'</a>"]}
+{"fn": "encodeSimple", "args": ["&lt;&amp;&#009;\t&nbsp;"]}
+{"fn": "encodeSimple", "args": ["\u0000\t \u000b\f\u00a0\u2003\u2028\u2029"]}
+{"fn": "encodeSimple", "args": ["a\rb\nc\r\nd"]}
+{"fn": "encodeSimple", "args": ["\r\n"]}
+{"fn": "encodeSimple", "args": ["\r\n\r\n"]}
+{"fn": "encodeSimple", "args": ["\r\n\n\r\r\n<"]}
+{"fn": "encodeSimple", "args": ["\r\n\uffff&"]}
+{"fn": "encodeSimple", "args": ["head\uffff<tail>"]}
+{"fn": "encodeSimple", "args": ["\uffff"]}
+{"fn": "encodeSimple", "args": ["\ud83d\ude00\r\n\ud83e\udd80&e\u0301"]}
+{"fn": "encodeSimple", "args": ["\ufffe\udbff\udfff\u200d\u4e2d"]}
+{"fn": "encodeSimple", "args": ["\r\n\u0000\n"]}
+{"fn": "encodeSimple", "args": ["\r\n\r\n>"]}
+{"fn": "main", "args": [null]}
+{"fn": "main", "args": [[]]}
+{"fn": "main", "args": [[null, "<ignored>", "\ud83d\ude00"]]}

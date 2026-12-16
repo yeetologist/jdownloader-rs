@@ -1,39 +1,28 @@
 use jd_form::gzip::{Error, decode};
 
-fn bytes(hex: &str) -> Vec<u8> {
+fn bytes(hex: &str) -> Result<Vec<u8>, std::num::ParseIntError> {
     (0..hex.len())
         .step_by(2)
-        .filter_map(|index| u8::from_str_radix(&hex[index..index + 2], 16).ok())
+        .map(|index| u8::from_str_radix(&hex[index..index + 2], 16))
         .collect()
 }
 
-fn java_error(error: Error) -> &'static str {
-    match error {
-        Error::Eof => "EOFException:null",
-        Error::UnexpectedEnd => "EOFException:Unexpected end of ZLIB input stream",
-        Error::NotGzip => "ZipException:Not in GZIP format",
-        Error::UnsupportedMethod => "ZipException:Unsupported compression method",
-        Error::CorruptHeader => "ZipException:Corrupt GZIP header",
-        Error::CorruptTrailer => "ZipException:Corrupt GZIP trailer",
-        Error::Corrupt => "ZipException:invalid",
-        Error::Limit => "limit",
-    }
-}
-
-fn check(line: &str) -> Result<(), serde_json::Error> {
+fn check(line: &str) -> Result<(), Box<dyn std::error::Error>> {
     let (input, kind, expected): (String, String, String) = serde_json::from_str(line)?;
-    assert_eq!(bytes(&input).len() * 2, input.len(), "{line}");
-    match decode(&bytes(&input), usize::MAX) {
+    assert_eq!(bytes(&input)?.len() * 2, input.len(), "{line}");
+    match decode(&bytes(&input)?, usize::MAX) {
         Ok(output) => {
             assert_eq!(kind, "ok", "{line}");
-            assert_eq!(output, bytes(&expected), "{line}");
+            assert_eq!(output, bytes(&expected)?, "{line}");
         }
         Err(error) => {
             assert_eq!(kind, "error", "{line}");
-            assert!(expected.starts_with(java_error(error)), "{error:?} {line}");
-            if error != Error::Corrupt {
-                assert_eq!(expected, java_error(error), "{line}");
-            }
+            let actual = match error {
+                Error::Eof => String::from("EOFException:null"),
+                Error::UnexpectedEnd => format!("EOFException:{error}"),
+                _ => format!("ZipException:{error}"),
+            };
+            assert_eq!(expected, actual, "{line}");
         }
     }
     Ok(())
@@ -66,9 +55,15 @@ fn output_limit() {
         .unwrap();
     let (input, _, expected): (String, String, String) = serde_json::from_str(line).unwrap();
     let length = expected.len() / 2;
-    assert_eq!(decode(&bytes(&input), length).unwrap().len(), length);
-    assert_eq!(decode(&bytes(&input), length - 1), Err(Error::Limit));
-    assert_eq!(decode(&bytes(&input), 0), Err(Error::Limit));
+    assert_eq!(
+        decode(&bytes(&input).unwrap(), length).unwrap().len(),
+        length
+    );
+    assert_eq!(
+        decode(&bytes(&input).unwrap(), length - 1),
+        Err(Error::Limit)
+    );
+    assert_eq!(decode(&bytes(&input).unwrap(), 0), Err(Error::Limit));
 }
 
 #[test]
@@ -77,6 +72,9 @@ fn malformed_input() {
     assert_eq!(decode(b"plain", 16), Err(Error::NotGzip));
     let mut corrupt = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0xff, 0xff];
     corrupt.extend_from_slice(&[0; 8]);
-    assert_eq!(decode(&corrupt, 16), Err(Error::Corrupt));
+    assert_eq!(
+        decode(&corrupt, 16),
+        Err(Error::Deflate("invalid block type".to_owned()))
+    );
     assert!(std::error::Error::source(&Error::Limit).is_none());
 }

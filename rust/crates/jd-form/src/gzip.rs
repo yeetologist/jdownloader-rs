@@ -3,7 +3,7 @@ use std::fmt;
 
 const BUFFER: usize = 512;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
     Eof,
     UnexpectedEnd,
@@ -12,6 +12,7 @@ pub enum Error {
     CorruptHeader,
     CorruptTrailer,
     Corrupt,
+    Deflate(String),
     Limit,
 }
 
@@ -24,6 +25,7 @@ impl fmt::Display for Error {
             Self::UnsupportedMethod => "Unsupported compression method",
             Self::CorruptHeader => "Corrupt GZIP header",
             Self::CorruptTrailer => "Corrupt GZIP trailer",
+            Self::Deflate(message) => message,
             Self::Corrupt => "invalid deflate data",
             Self::Limit => "decoded output exceeds limit",
         })
@@ -116,7 +118,10 @@ fn inflate(
                 &mut scratch,
                 FlushDecompress::None,
             )
-            .map_err(|_| Error::Corrupt)?;
+            .map_err(|e| {
+                e.message()
+                    .map_or(Error::Corrupt, |s| Error::Deflate(s.to_owned()))
+            })?;
         let consumed = delta(inflater.total_in(), before_in)?;
         let produced = delta(inflater.total_out(), before_out)?;
         pos += consumed;

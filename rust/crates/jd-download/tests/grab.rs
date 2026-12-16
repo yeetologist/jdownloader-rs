@@ -176,3 +176,27 @@ fn handles_balanced_parentheses_and_incomplete_markup() -> Result {
     );
     Ok(())
 }
+
+#[test]
+fn album_keeps_only_distinct_same_origin_file_anchors() -> Result {
+    use jd_download::grab::album;
+    let base = Url::parse("https://bunkr.cr/a/Synthetic")?;
+    let html = r"<a href='/f/First'><img src='/f/thumbnail'></a><a href='/f/First#dup'></a>
+        <a href='https://other.test/f/outside'></a><a href='/f/nested/file'></a>
+        <a href='/f/query?secret=1'></a><script><a href='/f/script'></a></script>
+        /f/plain <A HREF='/f/Second'></A>";
+    let links = album(html, &base)?;
+    assert_eq!(
+        links.iter().map(Url::path).collect::<Vec<_>>(),
+        ["/f/First", "/f/Second"]
+    );
+    assert_eq!(
+        album("<img src='/f/thumbnail'>", &base),
+        Err(Error::NoFiles)
+    );
+    assert_eq!(
+        album(html, &Url::parse("https://other.test/a/Synthetic")?),
+        Err(Error::InvalidBase)
+    );
+    Ok(())
+}

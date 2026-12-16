@@ -59,3 +59,7 @@ Linux formatting, strict Clippy, 587 workspace tests and eight progress tests. [
 [Unix split filename exports](evidence/unixsplit.md): 473/473 recorded, 138/138 additional fuzz cases, four native tests. JNI-inclusive geometric mean 9.1× slower. Only one of three package files covered. Totals: 3/636 complete, six partial, 12 passing audits and 6,564 matches. Earlier gates were not rerun locally. Separate HexFormatter experiment blocked on a null-array bridge mismatch; no waiver. Retained Java overload comparisons still outstanding.
 
 Next: check hosted CI, reconcile package bindings across catalog/database interruptions, support interrupted parallel assembly and explicit state cleanup, and add a second native plugin. Sequential resume relies on validators; a computed local digest is not an authenticated expected hash. Preserve origin restrictions and private state directories.
+
+## Album discovery follow-up
+
+Explicit HTTPS Bunkr album import and saved HTML filtering are supported. One live album page yielded 52 file pages and zero duplicates on offline reimport. No media fetched or real fixture committed. File-page resolution remains unsupported. Linux formatting, strict Clippy and 589 workspace tests passed.

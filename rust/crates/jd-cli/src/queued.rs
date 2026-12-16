@@ -94,6 +94,31 @@ async fn locked(root: &Path, command: Command) -> Result {
         }
     }
     match command {
+        Command::Album(url) => {
+            let response =
+                jd_download::session::Session::new()?.get(url.as_str(), &http::HeaderMap::new())?;
+            if response.status() != http::StatusCode::OK {
+                return Err(Error::Status(response.status()));
+            }
+            if !response
+                .headers()
+                .get(http::header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|v| {
+                    v.split(';')
+                        .next()
+                        .is_some_and(|mime| mime.trim().eq_ignore_ascii_case("text/html"))
+                })
+            {
+                return Err(io::Error::other("expected an HTML album page").into());
+            }
+            let mut text = String::new();
+            response
+                .into_body()
+                .take((1 << 20) + 1)
+                .read_to_string(&mut text)?;
+            return collect(root, grab::album(&text, &url)?).await;
+        }
         Command::Grab { input, base } => return grab_file(root, &input, base.as_ref()).await,
         Command::Links => {
             for (index, url) in Inbox::open(&root.join("links.db"))
@@ -322,7 +347,14 @@ async fn grab_file(root: &Path, input: &Path, base: Option<&Url>) -> Result {
     };
     let mut text = String::new();
     source.take((1 << 20) + 1).read_to_string(&mut text)?;
-    let urls = grab::extract(&text, base)?;
+    let urls = match base {
+        Some(url) if grab::is_album(url) => grab::album(&text, url)?,
+        _ => grab::extract(&text, base)?,
+    };
+    collect(root, urls).await
+}
+
+async fn collect(root: &Path, urls: Vec<Url>) -> Result {
     let registry = commands::registry()?;
     let inbox = Inbox::open(&root.join("links.db")).await?;
     let mut count = 0;
@@ -359,6 +391,15 @@ async fn enqueue(
             )
         }
     };
+    if grab::is_album(&url) {
+        return Err(io::Error::other("album page: use grab ALBUM_URL").into());
+    }
+    if grab::is_file_page(&url) {
+        return Err(io::Error::other(
+            "file page collected, but direct media resolution is not supported",
+        )
+        .into());
+    }
     let binding = if let Some(name) = package {
         if output.file_name() != Some(output.as_os_str()) {
             return Err(Error::Path);

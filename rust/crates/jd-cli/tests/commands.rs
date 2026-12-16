@@ -124,3 +124,13 @@ fn parses_collection_and_runtime_flags() -> Result<(), Error> {
     assert!(parsed(&["add-link", "0"]).is_err());
     Ok(())
 }
+
+#[test]
+fn only_explicit_album_urls_enable_remote_collection() -> Result<(), Error> {
+    assert!(
+        matches!(parsed(&["grab","https://bunkr.cr/a/Example"])?.command,Command::Album(url) if url.path()=="/a/Example")
+    );
+    assert!(parsed(&["grab", "https://other.test/a/Example"]).is_err());
+    assert!(parsed(&["grab", "https://bunkr.cr/a/Example?token=x"]).is_err());
+    Ok(())
+}

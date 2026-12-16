@@ -8,6 +8,7 @@ use url::Url;
 pub const USAGE: &str =
     "Usage: jd-cli [--state DIR] add URL [--output PATH] [--sha256 HEX] [--package NAME]
        jd-cli [--state DIR] grab FILE|- [--base URL]
+       jd-cli [--state DIR] grab ALBUM_URL
        jd-cli [--state DIR] links
        jd-cli [--state DIR] add-link ID [--output PATH] [--sha256 HEX] [--package NAME]
        jd-cli [--state DIR] add-package NAME [--folder DIR] [--priority INTEGER]
@@ -37,6 +38,7 @@ pub enum Command {
         digest: Option<Digest>,
         package: Option<String>,
     },
+    Album(Url),
     Grab {
         input: PathBuf,
         base: Option<Url>,
@@ -115,17 +117,25 @@ pub fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Args, Error> {
         }
         Some("grab") => {
             let input = args.next().ok_or(Error::Usage)?;
-            let input = if input == "-" {
-                input.into()
+            if let Some(raw) = input.to_str().filter(|s| s.contains("://")) {
+                let url = queued_url(raw)?;
+                if !jd_download::grab::is_album(&url) {
+                    return Err(Error::Usage);
+                }
+                Command::Album(url)
             } else {
-                path_arg(input)?
-            };
-            let base = match args.next() {
-                None => None,
-                Some(flag) if flag == "--base" => Some(queued_url(&text(&mut args)?)?),
-                _ => return Err(Error::Usage),
-            };
-            Command::Grab { input, base }
+                let input = if input == "-" {
+                    input.into()
+                } else {
+                    path_arg(input)?
+                };
+                let base = match args.next() {
+                    None => None,
+                    Some(flag) if flag == "--base" => Some(queued_url(&text(&mut args)?)?),
+                    _ => return Err(Error::Usage),
+                };
+                Command::Grab { input, base }
+            }
         }
         Some("list") => Command::List,
         Some("start") => start(&mut args)?,

@@ -53,7 +53,7 @@ jd-cli list
 jd-cli start --jobs 5 --per-host 2 --connections 4
 ```
 
-`grab` reads up to 1 MiB of UTF-8 text or HTML locally. It does not fetch pages, run scripts or access the clipboard. Use `-` for standard input. Supply `--base` to resolve relative links. The built-in HTTP(S) plugin plans downloads offline. The Turso inbox retains unique normalized URLs in discovery order. `links` prints them in full. Link IDs are one-based and independent of job IDs. Adding a link does not remove it. Both `add` and `add-link` accept `--package NAME`, `--output` and `--sha256`. Set an output explicitly if no safe filename can be derived.
+`grab FILE` reads up to 1 MiB of UTF-8 text or HTML locally. It does not run scripts or access the clipboard. Use `-` for standard input. Supply `--base` to resolve relative links. The built-in HTTP(S) plugin plans downloads offline. The Turso inbox retains unique normalized URLs in discovery order. `links` prints them in full. Link IDs are one-based and independent of job IDs. Adding a link does not remove it. Both `add` and `add-link` accept `--package NAME`, `--output` and `--sha256`. Set an output explicitly if no safe filename can be derived.
 
 Package folders default to the current directory and are created if necessary. When assigning a package, `--output` must be a single filename. Higher signed priorities run first among eligible jobs; unpackaged jobs default to zero. Job limits still apply. Package bindings and the catalog use separate databases, not a shared transaction.
 
@@ -76,3 +76,7 @@ jd-cli limit 0
 ```
 
 Use the same state directory in a second terminal. `status` reads the last published snapshot without locking the queue; it can be stale after a crash until reconciliation. `events` prints the last 128 updates, not a continuous stream. Neither includes URLs. Limits persist and apply to queued response bodies, including parallel segments. Rates are bytes per second (`MB` decimal, `MiB` binary); zero removes that limit. Both global and per-job limits apply. One-shot `download` is independent.
+
+## Bunkr album discovery
+
+`jd-cli grab https://bunkr.cr/a/ALBUM_ID` fetches one public HTML page (1 MiB maximum) and collects distinct same-origin `/f/` file-page anchors. `grab saved.html --base https://bunkr.cr/a/ALBUM_ID` applies the same filter offline. `links` lists the results. This is discovery only: no pagination, scripts, thumbnails or media requests. The queue rejects these page URLs rather than treating HTML as a downloaded file. Direct media resolution is not implemented.

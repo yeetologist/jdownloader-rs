@@ -12,6 +12,7 @@ pub enum Error {
     InputTooLarge,
     InvalidBase,
     LimitExceeded,
+    NoFiles,
 }
 
 impl fmt::Display for Error {
@@ -19,6 +20,7 @@ impl fmt::Display for Error {
         f.write_str(match self {
             Self::InputTooLarge => "link input exceeds size limit",
             Self::InvalidBase => "invalid link base URL",
+            Self::NoFiles => "no file pages found in album",
             Self::LimitExceeded => "link extraction limit exceeded",
         })
     }
@@ -130,7 +132,12 @@ impl Links {
         Ok(())
     }
 
-    fn attributes(&mut self, mut attrs: &str, base: Option<&Url>) -> Result<(), Error> {
+    fn attributes(
+        &mut self,
+        mut attrs: &str,
+        base: Option<&Url>,
+        anchors: bool,
+    ) -> Result<(), Error> {
         while !attrs.is_empty() {
             attrs = attrs.trim_start_matches(|c: char| c.is_ascii_whitespace() || c == '/');
             let end = attrs
@@ -154,7 +161,7 @@ impl Links {
                 value = &attrs[..end];
                 attrs = &attrs[end..];
             }
-            if name.eq_ignore_ascii_case("href") || name.eq_ignore_ascii_case("src") {
+            if name.eq_ignore_ascii_case("href") || (!anchors && name.eq_ignore_ascii_case("src")) {
                 self.add(value.trim(), base, true)?;
             }
         }
@@ -176,6 +183,48 @@ fn tag_end(rest: &str) -> Option<usize> {
 }
 
 pub fn extract(input: &str, base: Option<&Url>) -> Result<Vec<Url>, Error> {
+    scan(input, base, false)
+}
+
+fn bunkr_path(url: &Url, prefix: &str) -> bool {
+    url.scheme() == "https"
+        && url.host_str() == Some("bunkr.cr")
+        && url.port().is_none()
+        && url.query().is_none()
+        && url.fragment().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.path().strip_prefix(prefix).is_some_and(|id| {
+            !id.is_empty()
+                && id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        })
+}
+
+#[must_use]
+pub fn is_album(url: &Url) -> bool {
+    bunkr_path(url, "/a/")
+}
+
+#[must_use]
+pub fn is_file_page(url: &Url) -> bool {
+    bunkr_path(url, "/f/")
+}
+
+pub fn album(input: &str, base: &Url) -> Result<Vec<Url>, Error> {
+    if !is_album(base) {
+        return Err(Error::InvalidBase);
+    }
+    let mut urls = scan(input, Some(base), true)?;
+    urls.retain(is_file_page);
+    if urls.is_empty() {
+        return Err(Error::NoFiles);
+    }
+    Ok(urls)
+}
+
+fn scan(input: &str, base: Option<&Url>, anchors: bool) -> Result<Vec<Url>, Error> {
     if input.len() > MAX_INPUT {
         return Err(Error::InputTooLarge);
     }
@@ -188,7 +237,9 @@ pub fn extract(input: &str, base: Option<&Url>) -> Result<Vec<Url>, Error> {
     let mut remaining = input.trim_start_matches('\u{feff}');
     let mut html = false;
     while let Some((text, rest)) = remaining.split_once('<') {
-        links.text(text, base, html)?;
+        if !anchors {
+            links.text(text, base, html)?;
+        }
         remaining = rest;
         if let Some(comment) = rest.strip_prefix("!--") {
             remaining = comment.split_once("-->").map_or("", |(_, tail)| tail);
@@ -222,10 +273,13 @@ pub fn extract(input: &str, base: Option<&Url>) -> Result<Vec<Url>, Error> {
                         .then_some(tail)
                 })
                 .unwrap_or("");
-        } else if !name.eq_ignore_ascii_case("base") {
-            links.attributes(&rest[name_end..end], base)?;
+        } else if !name.eq_ignore_ascii_case("base") && (!anchors || name.eq_ignore_ascii_case("a"))
+        {
+            links.attributes(&rest[name_end..end], base, anchors)?;
         }
     }
-    links.text(remaining, base, html)?;
+    if !anchors {
+        links.text(remaining, base, html)?;
+    }
     Ok(links.ordered)
 }

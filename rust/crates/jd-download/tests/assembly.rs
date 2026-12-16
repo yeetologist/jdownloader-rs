@@ -192,3 +192,130 @@ fn bounded_plans_reject_impossible_lengths_before_creation() -> Result {
     assert_eq!(fs::read_dir(dir.path())?.count(), 0);
     Ok(())
 }
+
+#[test]
+fn generated_response_orders_match_an_independent_gap_model() -> Result {
+    use http::{HeaderMap, StatusCode, header::CONTENT_RANGE};
+    use jd_download::contentrange::{Decision, Request};
+
+    let dir = tempfile::tempdir()?;
+    let token = CancelToken::default();
+    for case in 0..120_usize {
+        let width = 1 + case % 17;
+        let length = 4 * width + 1 + case % width;
+        let data: Vec<_> = (0..length).map(|n| (n ^ case).to_le_bytes()[0]).collect();
+        let total = u64::try_from(length)?;
+        let mut job = Assembly::new(dir.path(), total, u64::try_from(width)?, digest(&data))?;
+        let mut remaining = Vec::new();
+        for (index, body) in data.chunks(width).enumerate() {
+            let start = u64::try_from(index * width)?;
+            let end = start + u64::try_from(body.len())? - 1;
+            remaining.push((ByteRange::closed(start, end)?, body));
+        }
+        let mut order = case;
+        while !remaining.is_empty() {
+            assert!(job.missing().eq(remaining.iter().map(|r| r.0)));
+            let index = order % remaining.len();
+            order /= remaining.len();
+            let (ByteRange::Closed(range), mut body) = remaining.remove(index) else {
+                return Err("expected a closed range".into());
+            };
+            let request = Request {
+                start: range.first(),
+                end_inclusive: Some(range.last()),
+                expected_total: Some(total),
+            };
+            let mut headers = HeaderMap::new();
+            let value = format!("bytes {}-{}/{total}", range.first(), range.last());
+            headers.insert(CONTENT_RANGE, value.parse()?);
+            let Decision::Append(response) =
+                request.decide(StatusCode::PARTIAL_CONTENT, &headers)?
+            else {
+                return Err("expected a partial response".into());
+            };
+            job.write(response, &mut body, &token)?;
+            let pending: usize = remaining.iter().map(|r| r.1.len()).sum();
+            assert_eq!(job.written(), u64::try_from(length - pending)?);
+        }
+        let sealed = job.seal(&token)?;
+        assert_eq!(fs::read(sealed.path())?, data);
+    }
+    assert_eq!(fs::read_dir(dir.path())?.count(), 0);
+    Ok(())
+}
+
+struct CancelOnRead<'a>(&'a CancelToken);
+
+impl Read for CancelOnRead<'_> {
+    fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+        self.0.cancel();
+        Ok(0)
+    }
+}
+
+#[test]
+fn cancellation_after_a_partial_or_exact_body_preserves_the_retry_slot() -> Result {
+    let dir = tempfile::tempdir()?;
+    let mut job = Assembly::new(dir.path(), 4, 2, digest(b"abcd"))?;
+    let token = CancelToken::default();
+    job.write(segment("bytes 2-3/4")?, &mut &b"cd"[..], &token)?;
+    let head = segment("bytes 0-1/4")?;
+    for prefix in [&b"x"[..], &b"xx"[..]] {
+        let cancelled = CancelToken::default();
+        let mut input = prefix.chain(CancelOnRead(&cancelled));
+        assert!(matches!(
+            job.write(head, &mut input, &cancelled),
+            Err(Error::Cancelled)
+        ));
+        assert_eq!(job.written(), 2);
+        assert_eq!(job.missing().next(), Some(ByteRange::closed(0, 1)?));
+        let mut untouched = &b"ab"[..];
+        assert!(matches!(
+            job.write(head, &mut untouched, &cancelled),
+            Err(Error::Cancelled)
+        ));
+        assert_eq!(untouched, b"ab");
+    }
+    job.write(head, &mut &b"ab"[..], &token)?;
+    job.seal(&token)?;
+    Ok(())
+}
+
+struct Stream {
+    remaining: usize,
+    interrupted: bool,
+}
+
+impl Read for Stream {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        assert!(buf.len() <= writecancel::MAX_WRITE);
+        self.interrupted = !self.interrupted;
+        if self.interrupted {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        let n = self.remaining.min(buf.len()).min(997);
+        buf[..n].fill(37);
+        self.remaining -= n;
+        Ok(n)
+    }
+}
+
+#[test]
+fn large_body_uses_bounded_reads_and_retries_interrupts() -> Result {
+    let dir = tempfile::tempdir()?;
+    let token = CancelToken::default();
+    let mut hash = Sha256::new();
+    for _ in 0..1024 {
+        hash.update([37; 1024]);
+    }
+    let expected = Digest::from(<[u8; 32]>::from(hash.finalize()));
+    let mut job = Assembly::new(dir.path(), 1 << 20, u64::MAX, expected)?;
+    let mut body = Stream {
+        remaining: 1 << 20,
+        interrupted: false,
+    };
+    job.write(segment("bytes 0-1048575/1048576")?, &mut body, &token)?;
+    assert_eq!(body.remaining, 0);
+    job.seal(&token)?;
+    Ok(())
+}

@@ -1,9 +1,10 @@
 use crate::publish::validate_name;
+use flate2::bufread::GzDecoder;
 use std::{
     collections::HashSet,
     fmt,
     fs::{self, File},
-    io::{self, BufReader, Read},
+    io::{self, BufRead, BufReader, Read},
     path::{Path, PathBuf},
 };
 use tempfile::{Builder, TempPath};
@@ -19,6 +20,8 @@ const MAX_RATIO: u64 = 200;
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
     InvalidZip,
+    InvalidTar,
+    UnsupportedFormat,
     UnsafeEntry,
     Limit,
     Exists,
@@ -29,10 +32,12 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::InvalidZip => "invalid or unsupported ZIP archive",
-            Self::UnsafeEntry => "unsafe ZIP entry or path",
-            Self::Limit => "ZIP extraction limit exceeded",
+            Self::InvalidTar => "invalid or unsupported TAR archive",
+            Self::UnsupportedFormat => "unsupported archive extension",
+            Self::UnsafeEntry => "unsafe archive entry or path",
+            Self::Limit => "archive extraction limit exceeded",
             Self::Exists => "extraction destination already exists",
-            Self::Io(_) => "ZIP extraction I/O error",
+            Self::Io(_) => "archive extraction I/O error",
         })
     }
 }
@@ -65,21 +70,45 @@ fn parent_dir(path: &Path) -> Result<&Path, Error> {
     })
 }
 
-fn entry_path(entry: &ZipFileEntry<'_>) -> Result<String, Error> {
+#[derive(Clone, Copy)]
+enum Format {
+    Zip,
+    Tar,
+    TarGz,
+}
+
+fn archive_name(source: &Path) -> Option<(&str, Format)> {
+    let name = source.file_name()?.to_str()?;
+    let lower = name.to_ascii_lowercase();
+    for (suffix, format) in [
+        (".tar.gz", Format::TarGz),
+        (".tar", Format::Tar),
+        (".zip", Format::Zip),
+    ] {
+        if let Some(stem) = lower.strip_suffix(suffix) {
+            return Some((&name[..stem.len()], format));
+        }
+    }
+    None
+}
+
+fn validate_zip_type(entry: &ZipFileEntry<'_>) -> Result<(), Error> {
     let mode = entry.unix_mode().unwrap_or_default() & 0o170_000;
     let expected = if entry.is_dir() { 0o040_000 } else { 0o100_000 };
     if entry.is_symlink() || (mode != 0 && mode != expected) {
         return Err(Error::UnsafeEntry);
     }
-    let name = entry.name()?;
-    let path = name.strip_suffix('/').unwrap_or(&name);
+    Ok(())
+}
+
+fn validate_path(path: &str) -> Result<(), Error> {
     if path.len() > 1024 || path.split('/').count() > 32 {
         return Err(Error::Limit);
     }
     for component in path.split('/') {
         validate_name(component).map_err(|_| Error::UnsafeEntry)?;
     }
-    Ok(path.to_owned())
+    Ok(())
 }
 
 fn create_dirs(root: &Path, path: &Path, dirs: &mut HashSet<PathBuf>) -> Result<(), Error> {
@@ -97,61 +126,169 @@ fn create_dirs(root: &Path, path: &Path, dirs: &mut HashSet<PathBuf>) -> Result<
     Ok(())
 }
 
-fn unpack(file: File, root: &Path) -> Result<(), Error> {
-    let mut compressed = file.metadata()?.len();
-    if compressed > MAX_TOTAL {
-        return Err(Error::Limit);
+struct Extraction<'a> {
+    root: &'a Path,
+    remaining: u64,
+    names: HashSet<String>,
+    dirs: HashSet<PathBuf>,
+}
+
+impl Extraction<'_> {
+    fn write_entry(
+        &mut self,
+        name: &str,
+        directory: bool,
+        size: u64,
+        mut input: impl Read,
+        invalid: Error,
+    ) -> Result<(), Error> {
+        let name = if directory {
+            name.strip_suffix('/').unwrap_or(name)
+        } else {
+            name
+        };
+        validate_path(name)?;
+        if self.names.len() >= MAX_ENTRIES || size > MAX_FILE || size > self.remaining {
+            return Err(Error::Limit);
+        }
+        if !self.names.insert(name.to_lowercase()) {
+            return Err(Error::UnsafeEntry);
+        }
+        let path = Path::new(name);
+        if directory {
+            if size != 0 {
+                return Err(invalid);
+            }
+            create_dirs(self.root, path, &mut self.dirs)?;
+        } else {
+            create_dirs(
+                self.root,
+                path.parent().ok_or(Error::UnsafeEntry)?,
+                &mut self.dirs,
+            )?;
+            let mut output = File::create_new(self.root.join(path))?;
+            let written = io::copy(&mut input.by_ref().take(size), &mut output)?;
+            if written != size {
+                return Err(invalid);
+            }
+            self.remaining -= written;
+        }
+        if input.read(&mut [0])? != 0 {
+            return Err(invalid);
+        }
+        Ok(())
     }
+}
+
+fn unpack_zip(file: File, mut compressed: u64, stage: &mut Extraction<'_>) -> Result<(), Error> {
     let mut archive = ZipIterable::try_new(BufReader::new(file), zip::read::Config::default())?
         .enforce_header_consistency(true);
     if archive.len() > MAX_ENTRIES {
         return Err(Error::Limit);
     }
-    let mut remaining = MAX_TOTAL.min(MIB + MAX_RATIO * compressed);
-    let mut names = HashSet::new();
-    let mut dirs = HashSet::new();
     let files = archive.files()?;
     while let Some(entry) = files.next() {
         let entry = entry?;
-        let name = entry_path(&entry)?;
-        let path = Path::new(&name);
-        if !names.insert(name.to_lowercase()) {
-            return Err(Error::UnsafeEntry);
-        }
+        validate_zip_type(&entry)?;
+        let name = entry.name()?.into_owned();
         let size = entry.size();
         if entry.encrypted()
             || !matches!(
                 entry.compression(),
                 CompressionMethod::Stored | CompressionMethod::Deflated
             )
-            || (entry.is_dir() && size != 0)
         {
             return Err(Error::InvalidZip);
         }
         compressed = compressed
             .checked_sub(entry.compressed_size())
             .ok_or(Error::Limit)?;
-        if size > MAX_FILE || size > remaining || size > MIB + MAX_RATIO * entry.compressed_size() {
+        if size > MIB + MAX_RATIO * entry.compressed_size() {
             return Err(Error::Limit);
         }
         let directory = entry.is_dir();
-        let mut input = entry.with_reader(files.reader_mut(), ZipReadOptions::default())?;
-        if directory {
-            create_dirs(root, path, &mut dirs)?;
-        } else {
-            create_dirs(root, path.parent().ok_or(Error::UnsafeEntry)?, &mut dirs)?;
-            let mut output = File::create_new(root.join(path))?;
-            let written = io::copy(&mut input.by_ref().take(size), &mut output)?;
-            if written != size {
-                return Err(Error::InvalidZip);
-            }
-            remaining -= written;
-        }
-        if input.read(&mut [0])? != 0 {
-            return Err(Error::InvalidZip);
-        }
+        let input = entry.with_reader(files.reader_mut(), ZipReadOptions::default())?;
+        stage.write_entry(&name, directory, size, input, Error::InvalidZip)?;
     }
     Ok(())
+}
+
+fn read_tar(input: &mut impl Read, stage: &mut Extraction<'_>) -> Result<(), Error> {
+    let mut archive = tar::Archive::new(&mut *input);
+    for entry in archive.entries()?.raw(true) {
+        let mut entry = entry.map_err(|_| Error::InvalidTar)?;
+        let kind = entry.header().entry_type();
+        if !kind.is_dir() && !kind.is_file() {
+            return Err(Error::UnsafeEntry);
+        }
+        let bytes = entry.path_bytes().into_owned();
+        let name = str::from_utf8(&bytes).map_err(|_| Error::UnsafeEntry)?;
+        stage.write_entry(
+            name,
+            kind.is_dir(),
+            entry.size(),
+            &mut entry,
+            Error::InvalidTar,
+        )?;
+    }
+    let mut padding = 0;
+    let mut buffer = [0; 8192];
+    loop {
+        let n = input.read(&mut buffer)?;
+        if n == 0 {
+            break;
+        }
+        if buffer[..n].iter().any(|&byte| byte != 0) {
+            return Err(Error::InvalidTar);
+        }
+        padding += n;
+    }
+    if padding < 512 || !padding.is_multiple_of(512) {
+        return Err(Error::InvalidTar);
+    }
+    Ok(())
+}
+
+fn unpack_tar(input: impl Read, stage: &mut Extraction<'_>) -> Result<(), Error> {
+    let mut bounded = input.take(stage.remaining + 1);
+    let result = read_tar(&mut bounded, stage);
+    if bounded.limit() == 0 {
+        return Err(Error::Limit);
+    }
+    result
+}
+
+fn unpack(file: File, root: &Path, format: Format) -> Result<(), Error> {
+    let compressed = file.metadata()?.len();
+    if compressed > MAX_TOTAL {
+        return Err(Error::Limit);
+    }
+    let mut stage = Extraction {
+        root,
+        remaining: MAX_TOTAL.min(MIB + MAX_RATIO * compressed),
+        names: HashSet::new(),
+        dirs: HashSet::new(),
+    };
+    match format {
+        Format::Zip => unpack_zip(file, compressed, &mut stage),
+        Format::Tar => unpack_tar(BufReader::new(file), &mut stage),
+        Format::TarGz => {
+            let mut input = BufReader::new(file);
+            unpack_tar(GzDecoder::new(&mut input), &mut stage)?;
+            if !input.fill_buf()?.is_empty() {
+                return Err(Error::InvalidTar);
+            }
+            Ok(())
+        }
+    }
+}
+
+pub fn extract_auto(source: &Path) -> Result<PathBuf, Error> {
+    let (stem, _) = archive_name(source).ok_or(Error::UnsupportedFormat)?;
+    validate_name(stem).map_err(|_| Error::UnsafeEntry)?;
+    let dest = source.with_file_name(stem);
+    extract(source, &dest)?;
+    Ok(dest)
 }
 
 pub fn extract(source: &Path, dest: &Path) -> Result<(), Error> {
@@ -175,7 +312,8 @@ pub fn extract(source: &Path, dest: &Path) -> Result<(), Error> {
     let stage = builder.tempdir_in(parent)?;
     let root = stage.path().join("contents");
     fs::create_dir(&root)?;
-    unpack(File::open(source)?, &root)?;
+    let format = archive_name(source).map_or(Format::Zip, |(_, format)| format);
+    unpack(File::open(source)?, &root, format)?;
     TempPath::try_from_path(root)?
         .persist_noclobber(dest)
         .map_err(|e| {

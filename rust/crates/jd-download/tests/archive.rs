@@ -1,8 +1,10 @@
-use jd_download::archive::{Error, extract};
+use flate2::{Compression, write::GzEncoder};
+use jd_download::archive::{Error, extract, extract_auto};
 use std::{
     fs,
     io::{Cursor, Write},
 };
+use tar::{EntryType, Header};
 use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
 type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -21,8 +23,12 @@ fn archive(entries: &[(&str, &[u8])]) -> Result<Vec<u8>> {
 }
 
 fn rejected(bytes: &[u8]) -> Result<Error> {
+    rejected_as("private.zip", bytes)
+}
+
+fn rejected_as(filename: &str, bytes: &[u8]) -> Result<Error> {
     let dir = tempfile::tempdir()?;
-    let source = dir.path().join("private.zip");
+    let source = dir.path().join(filename);
     let dest = dir.path().join("out");
     fs::write(&source, bytes)?;
     let error = extract(&source, &dest)
@@ -231,5 +237,175 @@ fn concurrent_publishers_cannot_both_claim_an_empty_destination() -> Result {
     })?;
     assert!(dest.is_dir());
     assert_eq!(fs::read_dir(dir.path())?.count(), 2);
+    Ok(())
+}
+
+fn tar_bytes(entries: &[(&str, EntryType, &[u8])]) -> Result<Vec<u8>> {
+    let mut builder = tar::Builder::new(Vec::new());
+    for &(name, kind, bytes) in entries {
+        let mut header = Header::new_gnu();
+        header.as_mut_bytes()[..name.len()].copy_from_slice(name.as_bytes());
+        header.set_size(bytes.len().try_into()?);
+        header.set_entry_type(kind);
+        if kind.is_hard_link() || kind.is_symlink() {
+            header.set_link_name("first")?;
+        }
+        header.set_cksum();
+        builder.append(&header, bytes)?;
+    }
+    Ok(builder.into_inner()?)
+}
+
+fn gzip(bytes: &[u8]) -> Result<Vec<u8>> {
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+    encoder.write_all(bytes)?;
+    Ok(encoder.finish()?)
+}
+
+#[test]
+fn extracts_tar_and_gzip_to_explicit_destinations() -> Result {
+    let tar = tar_bytes(&[
+        ("nested/λ", EntryType::Regular, b"data"),
+        ("nested/", EntryType::Directory, b""),
+        ("empty", EntryType::Directory, b""),
+        ("zero", EntryType::Regular, b""),
+    ])?;
+    for (name, bytes) in [("input.tar.gz", gzip(&tar)?), ("input.tar", tar)] {
+        let dir = tempfile::tempdir()?;
+        let source = dir.path().join(name);
+        let dest = dir.path().join("manual");
+        fs::write(&source, &bytes)?;
+        extract(&source, &dest)?;
+        assert_eq!(fs::read(dest.join("nested/λ"))?, b"data");
+        assert!(dest.join("empty").is_dir());
+        assert_eq!(fs::read(dest.join("zero"))?, b"");
+        assert_eq!(fs::read(source)?, bytes);
+        assert_eq!(fs::read_dir(dir.path())?.count(), 2);
+    }
+    Ok(())
+}
+
+#[test]
+fn auto_strips_only_the_archive_suffix_and_never_replaces_or_deletes() -> Result {
+    let tar = tar_bytes(&[("file", EntryType::Regular, b"data")])?;
+    for (name, bytes) in [
+        ("Part.1.TaR.Gz", gzip(&tar)?),
+        ("Part.1.TAR", tar),
+        ("Part.1.Zip", archive(&[("file", b"data")])?),
+    ] {
+        let dir = tempfile::tempdir()?;
+        let source = dir.path().join(name);
+        let dest = dir.path().join("Part.1");
+        fs::write(&source, &bytes)?;
+        assert_eq!(extract_auto(&source)?, dest);
+        assert_eq!(fs::read(dest.join("file"))?, b"data");
+        fs::write(dest.join("file"), b"old")?;
+        assert_eq!(extract_auto(&source), Err(Error::Exists));
+        assert_eq!(fs::read(dest.join("file"))?, b"old");
+        assert_eq!(fs::read(source)?, bytes);
+        assert_eq!(fs::read_dir(dir.path())?.count(), 2);
+    }
+    Ok(())
+}
+
+#[test]
+fn auto_refuses_unknown_extensions_and_unsafe_stems() -> Result {
+    let dir = tempfile::tempdir()?;
+    for name in ["item", "item.gz", "item.zip.part", "item.rar"] {
+        let source = dir.path().join(name);
+        fs::write(&source, archive(&[])?)?;
+        assert_eq!(extract_auto(&source), Err(Error::UnsupportedFormat));
+        assert!(source.is_file());
+    }
+    for name in [".zip", "..tar", "...tar.gz", "NUL.tar", "item .zip"] {
+        assert_eq!(
+            extract_auto(&dir.path().join(name)),
+            Err(Error::UnsafeEntry)
+        );
+    }
+    assert_eq!(fs::read_dir(dir.path())?.count(), 4);
+    Ok(())
+}
+
+#[test]
+fn rejects_tar_paths_aliases_and_special_entries_after_valid_files() -> Result {
+    let first = ("first", EntryType::Regular, b"ok".as_slice());
+    for name in [
+        "../private",
+        "a/../b",
+        "/abs",
+        "a//b",
+        "C:/b",
+        "a\\b",
+        "NUL",
+        "FIRST",
+        "first",
+    ] {
+        let tar = tar_bytes(&[first, (name, EntryType::Regular, b"bad")])?;
+        assert_eq!(rejected_as("private.tar", &tar)?, Error::UnsafeEntry);
+    }
+    for kind in [
+        EntryType::Symlink,
+        EntryType::Link,
+        EntryType::Block,
+        EntryType::Char,
+        EntryType::Fifo,
+        EntryType::GNUSparse,
+        EntryType::XHeader,
+        EntryType::GNULongName,
+    ] {
+        let tar = tar_bytes(&[first, ("other", kind, b"")])?;
+        assert_eq!(
+            rejected_as("private.tar.gz", &gzip(&tar)?)?,
+            Error::UnsafeEntry
+        );
+    }
+    rejected_as(
+        "private.tar",
+        &tar_bytes(&[("dir/", EntryType::Directory, b"bad")])?,
+    )?;
+    Ok(())
+}
+
+#[test]
+fn rejects_truncated_corrupt_and_trailing_tar_or_gzip_data() -> Result {
+    let mut tar = tar_bytes(&[("file", EntryType::Regular, b"data")])?;
+    for len in [0, 512, 514, 1024, tar.len() - 512, tar.len() - 1] {
+        rejected_as("private.tar", &tar[..len])?;
+    }
+    let mut compressed = gzip(&tar)?;
+    let len = compressed.len();
+    rejected_as("private.tar.gz", &compressed[..len - 1])?;
+    compressed[len - 8] ^= 1;
+    rejected_as("private.tar.gz", &compressed)?;
+    compressed[len - 8] ^= 1;
+    compressed.extend_from_slice(&gzip(&tar)?);
+    rejected_as("private.tar.gz", &compressed)?;
+    tar.push(1);
+    rejected_as("private.tar", &tar)?;
+    tar.pop();
+    tar[0] ^= 1;
+    rejected_as("private.tar", &tar)?;
+    Ok(())
+}
+
+#[test]
+fn bounds_tar_declared_sizes_depth_and_entire_gzip_stream() -> Result {
+    let deep = format!("{}f", "a/".repeat(32));
+    let tar = tar_bytes(&[(&deep, EntryType::Regular, b"")])?;
+    assert_eq!(rejected_as("private.tar", &tar)?, Error::Limit);
+    let mut header = Header::new_gnu();
+    header.set_path("large")?;
+    header.set_size(257 * 1024 * 1024);
+    header.set_cksum();
+    assert_eq!(rejected_as("private.tar", header.as_bytes())?, Error::Limit);
+    let data = vec![0; 2 * 1024 * 1024];
+    let tar = tar_bytes(&[("file", EntryType::Regular, &data)])?;
+    for stream in [tar, data] {
+        assert_eq!(
+            rejected_as("private.tar.gz", &gzip(&stream)?)?,
+            Error::Limit
+        );
+    }
     Ok(())
 }

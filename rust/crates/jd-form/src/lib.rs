@@ -2,6 +2,7 @@ pub mod action;
 pub mod binary;
 pub mod boundary;
 mod document;
+pub mod getquery;
 pub mod headers;
 pub mod postedit;
 pub mod postmode;

@@ -92,18 +92,25 @@ impl Url {
             None => Some(authority),
         };
         if let Some(host) = host {
-            if host.starts_with('[') {
-                return None;
+            let (name, port) = if host.starts_with('[') {
+                let end = host.find(']')?;
+                host[1..end].parse::<std::net::Ipv6Addr>().ok()?;
+                let suffix = &host[end + 1..];
+                (
+                    &host[..=end],
+                    if suffix.is_empty() {
+                        ""
+                    } else {
+                        suffix.strip_prefix(':')?
+                    },
+                )
+            } else {
+                host.split_once(':').unwrap_or((host, ""))
+            };
+            if !port.is_empty() {
+                self.port = port.parse().ok()?;
             }
-            match host.split_once(':') {
-                Some((name, port)) => {
-                    if !port.is_empty() {
-                        self.port = port.parse().ok()?;
-                    }
-                    name.clone_into(&mut self.host);
-                }
-                None => host.clone_into(&mut self.host),
-            }
+            name.clone_into(&mut self.host);
         }
         (self.port >= -1).then_some(())
     }
@@ -112,7 +119,7 @@ impl Url {
         let host_bad =
             |c: char| excluded(c) || matches!(c, ':' | '@' | '[' | ']') || OTHERS.contains(&c);
         let user_bad = |c: char| excluded(c) || matches!(c, '@' | '[' | ']');
-        let ok = !self.host.contains(host_bad)
+        let ok = (self.host.starts_with('[') || !self.host.contains(host_bad))
             && !self
                 .user_info
                 .as_deref()
@@ -419,4 +426,9 @@ pub fn resolve(base: Option<&str>, action: Option<&str>) -> Result<Option<String
     }
     let fixed = Url::parse(&result).and_then(fix_traversal);
     Ok(Some(fixed.map_or(result, |url| url.render())))
+}
+
+pub(crate) fn locate(action: &str, location: &str) -> Result<String, Error> {
+    let url = create(action).ok_or(Error::MalformedBase)?;
+    parse_location(&url, location).ok_or(Error::InvalidLocation)
 }

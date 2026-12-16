@@ -1,6 +1,7 @@
 pub mod extract;
 pub mod image;
 mod metadata;
+pub mod method;
 mod parser;
 mod parts;
 pub use parts::{FormPart, form_data};

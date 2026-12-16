@@ -24,7 +24,8 @@ cmp rust/fixtures/document-errors.jsonl "$scratch/document-errors.jsonl"
 for kind in metadata submit selection payload image upload parts extract header method entities action document \
     context getquery postvars routing headers postmode boundary variable binary postedit plan \
     mixed relative redirect fallback inherit scope filebytes delimiter setcookie \
-    responseheaders status mediatype length disposition expiry jar response exchange; do
+    responseheaders status mediatype length disposition expiry jar response exchange \
+    chunked fixedbody bodymode gzip deflate brotlidecode streaming; do
     args=()
     if [[ $kind == selection ]]; then args=(65001); fi
     bash rust/tools/form-reference.sh "$kind" "${args[@]}" > "$scratch/$kind.jsonl"

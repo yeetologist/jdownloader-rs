@@ -49,6 +49,7 @@ pub mod scope;
 pub mod setcookie;
 pub mod status;
 pub mod streamhead;
+pub mod streaming;
 pub mod submit;
 pub mod upload;
 pub mod variable;

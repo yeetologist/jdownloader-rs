@@ -27,6 +27,16 @@ public final class SelectionCases {
     }
 
     public static void main(String[] args) {
+        if (args[0].equals("bench")) {
+            String html = "<input name=q><button disabled><input type=submit><button name=go value=Go>";
+            for (int run = 0; run < 6; run++) {
+                long checksum = 0;
+                long start = System.nanoTime();
+                for (int i = 0; i < 2000; i++) checksum += selected(html);
+                System.out.println(checksum + " " + (System.nanoTime() - start) / 2000);
+            }
+            return;
+        }
         var rng = new Random(Long.parseLong(args[0]));
         for (int i = 0; i < 256; i++) {
             var html = new StringBuilder();

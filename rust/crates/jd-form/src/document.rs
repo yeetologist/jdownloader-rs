@@ -21,6 +21,15 @@ pub struct ParsedForm {
     pub fields: Vec<ParsedField>,
 }
 
+impl ParsedForm {
+    pub fn resolved_action(
+        &self,
+        base: Option<&str>,
+    ) -> Result<Option<String>, crate::action::Error> {
+        crate::action::resolve(base, self.action.as_deref())
+    }
+}
+
 impl DocumentParser {
     pub fn new() -> Result<Self, regex::Error> {
         Ok(Self {

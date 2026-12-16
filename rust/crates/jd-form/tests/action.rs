@@ -1,4 +1,4 @@
-use jd_form::action::resolve;
+use jd_form::action::{Error, resolve};
 
 type Case = (
     Option<String>,
@@ -22,10 +22,15 @@ fn replay_java_actions() {
         .lines()
         .chain(fresh.as_deref().unwrap_or_default().lines())
     {
-        let (base, action, expected, _error): Case = serde_json::from_str(line).unwrap();
+        let (base, action, expected, error): Case = serde_json::from_str(line).unwrap();
         assert_eq!(
             resolve(base.as_deref(), action.as_deref()),
-            expected,
+            match error.as_deref() {
+                Some("MalformedURLException") => Err(Error::MalformedBase),
+                Some("WTFException") => Err(Error::InvalidLocation),
+                None => Ok(expected),
+                Some(other) => panic!("unexpected Java failure: {other}"),
+            },
             "{line}"
         );
     }

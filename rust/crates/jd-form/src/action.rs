@@ -370,14 +370,30 @@ fn parse_location(url: &Url, location: &str) -> Option<String> {
     Some(fix_traversal(resolved)?.render())
 }
 
-#[must_use]
-pub fn resolve(base: Option<&str>, action: Option<&str>) -> Option<String> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Error {
+    MalformedBase,
+    InvalidLocation,
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::MalformedBase => "malformed base URL",
+            Self::InvalidLocation => "invalid action location",
+        })
+    }
+}
+
+impl std::error::Error for Error {}
+
+pub fn resolve(base: Option<&str>, action: Option<&str>) -> Result<Option<String>, Error> {
     let base = match base {
-        Some(text) => Some(Url::parse(text)?),
+        Some(text) => Some(Url::parse(text).ok_or(Error::MalformedBase)?),
         None => None,
     };
     if let (Some(""), Some(base)) = (action, &base) {
-        return Some(base.render());
+        return Ok(Some(base.render()));
     }
     let secure = base.as_ref().is_some_and(|url| url.protocol == "https");
     let action_https = action.is_some_and(|a| a.starts_with("https://"));
@@ -389,16 +405,18 @@ pub fn resolve(base: Option<&str>, action: Option<&str>) -> Option<String> {
         rest.is_some_and(|rest| !rest.is_empty() && no_terminators(rest))
     };
     let result = match (&base, action) {
-        (Some(url), Some(action)) if !is_empty(Some(action)) => parse_location(url, action)?,
+        (Some(url), Some(action)) if !is_empty(Some(action)) => {
+            parse_location(url, action).ok_or(Error::InvalidLocation)?
+        }
         (_, Some(action)) if !is_empty(Some(action)) && absolute(action) => {
             action.replace(' ', "%20")
         }
         (Some(url), _) => url.render(),
-        _ => return None,
+        _ => return Ok(None),
     };
     if secure && (action_https || !action_http) {
-        return Some(result.replacen("http://", "https://", 1));
+        return Ok(Some(result.replacen("http://", "https://", 1)));
     }
     let fixed = Url::parse(&result).and_then(fix_traversal);
-    Some(fixed.map_or(result, |url| url.render()))
+    Ok(Some(fixed.map_or(result, |url| url.render())))
 }

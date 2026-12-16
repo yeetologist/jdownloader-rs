@@ -25,7 +25,42 @@ public final class DocumentCases {
         System.out.println(RustAnythingJson.write(List.of(html, base.toString(), forms)));
     }
 
+    private static void errors() {
+        for (String action : List.of("&#x;", "&#X41;", "&#1114112;", "&#-;", "&#xg;")) {
+            String html = "<form action='" + action + "' action='ok'></form>";
+            try {
+                Form.getForms(html);
+                throw new AssertionError(html);
+            } catch (IllegalArgumentException error) {
+                System.out.println(RustAnythingJson.write(List.of(html, error.getClass().getSimpleName())));
+            }
+        }
+    }
+
+    private static void benchmark() throws Exception {
+        String html = "<!--<form></form>--><form action='../send?a=1&amp;b=2' method='post'><input name=q><button name=go></form><form action='?p=1'><input name=x></form>";
+        URL base = new URL("https://example.invalid/dir/page");
+        for (int round = 0; round < 6; round++) {
+            long start = System.nanoTime();
+            long sum = 0;
+            for (int i = 0; i < 2000; i++) {
+                for (var form : Form.getForms(html)) {
+                    sum += form.getAction(base).length() + form.getInputFields().size() + form.getEncoding().length();
+                }
+            }
+            System.out.println(sum + " " + (System.nanoTime() - start) / 2000);
+        }
+    }
+
     public static void main(String[] args) throws Exception {
+        if (args.length > 0 && args[0].equals("errors")) {
+            errors();
+            return;
+        }
+        if (args.length > 0 && args[0].equals("bench")) {
+            benchmark();
+            return;
+        }
         var rng = new Random(args.length == 0 ? 180375 : Long.parseLong(args[0]));
         for (int i = 0; i < 256; i++) {
             String html = "<!--<form id=ignored></form>-->";

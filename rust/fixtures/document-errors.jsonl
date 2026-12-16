@@ -1,0 +1,5 @@
+["<form action='&#x;' action='ok'></form>","NumberFormatException"]
+["<form action='&#X41;' action='ok'></form>","NumberFormatException"]
+["<form action='&#1114112;' action='ok'></form>","IllegalArgumentException"]
+["<form action='&#-;' action='ok'></form>","NumberFormatException"]
+["<form action='&#xg;' action='ok'></form>","NumberFormatException"]

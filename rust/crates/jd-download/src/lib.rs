@@ -9,6 +9,7 @@ pub mod contentrange;
 pub mod destination;
 pub mod direct;
 pub mod engine;
+pub mod ephemeral;
 pub mod events;
 pub mod grab;
 pub mod integrity;

@@ -1,3 +1,4 @@
+pub mod image;
 mod metadata;
 mod parser;
 pub mod payload;

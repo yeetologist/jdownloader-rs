@@ -6,7 +6,7 @@ trap 'rm -rf "$scratch"' EXIT
 export TMPDIR="$scratch"
 runner=FormCases
 case ${1:-} in
-    exchange) runner=ExchangeCases; shift ;;
+    responseheaders|status|mediatype|length|disposition|expiry|jar|response|exchange) runner=${1^}Cases; shift ;;
     context|getquery|postvars|routing|headers|postmode|boundary|variable|binary|postedit|plan|mixed|relative|redirect|fallback|inherit|scope|filebytes|delimiter|setcookie) runner=${1^}Cases; shift ;;
     parser) runner=ParserCases; shift ;;
     metadata) runner=MetadataCases; shift ;;

@@ -1,3 +1,4 @@
+pub mod assembly;
 pub mod atomic;
 pub mod checkpoint;
 pub mod contentrange;

@@ -311,8 +311,9 @@ fn restart_uses_only_durable_bytes_after_interrupted_write()
     assert_eq!(initial.next(), Some(ByteRange::closed(5, 9)?));
     output.write_all(b"xx")?;
     drop(output);
-    let mut resumed = std::fs::OpenOptions::new().append(true).open(&path)?;
+    let mut resumed = std::fs::OpenOptions::new().write(true).open(&path)?;
     resumed.set_len(checkpoint)?;
+    std::io::Seek::seek(&mut resumed, std::io::SeekFrom::Start(checkpoint))?;
     let mut requests = Vec::new();
     for range in Segments::new(checkpoint, Some(12), 4)? {
         let mut headers = HeaderMap::new();

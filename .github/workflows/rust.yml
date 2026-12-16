@@ -32,7 +32,7 @@ jobs:
       - run: cargo test --locked --workspace
   reference:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v6
         with:
@@ -43,6 +43,8 @@ jobs:
             svn_utils/src
             svn_utils/libs
             svn_utils/dev_libs
+            svn_trunk/src/org/jdownloader/api/toolbar/specialurls
+            svn_trunk/src/jd/nutils
           persist-credentials: false
       - uses: actions/setup-java@v5
         with:
@@ -61,7 +63,8 @@ jobs:
       - run: bash rust/tools/verify.sh
       - name: Compare gated originals to upstream main
         run: |
-          for file in svn_browser/src/jd/{utils/EditDistance,parser/html/Form,parser/html/InputField,http/Browser,http/Request,http/RequestHeader,http/requests/{FormData,GetRequest,PostRequest,PostFormDataRequest},nutils/encoding/HTMLEntities}.java svn_utils/src/org/appwork/utils/net/URLHelper.java; do
+          ports=$(bash rust/tools/port-sources.sh)
+          for file in $ports svn_browser/src/jd/{parser/html/Form,parser/html/InputField,http/Browser,http/Request,http/RequestHeader,http/requests/{FormData,GetRequest,PostRequest,PostFormDataRequest},nutils/encoding/HTMLEntities}.java svn_utils/src/org/appwork/utils/net/URLHelper.java; do
             curl -fsSL --retry 3 "https://raw.githubusercontent.com/mycodedoesnotcompile2/jdownloader_mirror/main/$file" | cmp - "$file"
           done
   audit:
@@ -74,4 +77,6 @@ jobs:
       - run: |
           cargo install cargo-audit --locked
           cargo audit --file rust/Cargo.lock
-          cargo audit --file rust/ports/edit-distance/Cargo.lock
+          git ls-files rust/ports | grep /Cargo.lock$ | while read -r lock; do
+            cargo audit --file "$lock" || exit 1
+          done

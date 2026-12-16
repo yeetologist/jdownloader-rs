@@ -38,15 +38,4 @@ for kind in metadata submit selection payload image upload parts extract header 
     env "JD_${kind^^}_CASES=$scratch/fresh-$kind.jsonl" \
         cargo test --locked --manifest-path rust/Cargo.toml -p jd-form --test "$kind"
 done
-mkdir -p "$scratch/rust" "$scratch/svn_browser/src/jd"
-cp -R svn_browser/src/jd/utils "$scratch/svn_browser/src/jd/"
-git ls-files -z rust/ports rust/crates rust/Cargo.toml rust/Cargo.lock rust/clippy.toml | tar --null -T - -cf - | tar -xf - -C "$scratch"
-cd "$scratch"
-for manifest in rust/ports/*/rust-anything.json; do
-    port=${manifest%/*}
-    rust-anything map "$port" --crates rust/ports --check
-    rust-anything build "$port"
-    rust-anything diff "$port"
-    rust-anything fuzz "$port"
-    rust-anything gate "$port"
-done
+bash rust/tools/verify-ports.sh

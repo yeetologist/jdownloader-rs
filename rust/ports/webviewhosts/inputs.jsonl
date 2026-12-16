@@ -1,0 +1,47 @@
+{"fn": "hostOf", "args": [null]}
+{"fn": "hostOf", "args": [""]}
+{"fn": "hostOf", "args": ["//host.invalid"]}
+{"fn": "hostOf", "args": ["https:host.invalid"]}
+{"fn": "hostOf", "args": ["://"]}
+{"fn": "hostOf", "args": ["foo:///path"]}
+{"fn": "hostOf", "args": ["http://?x"]}
+{"fn": "hostOf", "args": ["x://#@host"]}
+{"fn": "hostOf", "args": ["://Host.INVALID"]}
+{"fn": "hostOf", "args": ["9://example.invalid:bad:port"]}
+{"fn": "hostOf", "args": ["a://:123"]}
+{"fn": "hostOf", "args": ["a://@"]}
+{"fn": "hostOf", "args": ["x://...:12"]}
+{"fn": "hostOf", "args": ["s://....@example.invalid"]}
+{"fn": "hostOf", "args": ["x://...example.invalid....:"]}
+{"fn": "hostOf", "args": ["foo://a@b@Final.Invalid:44/path@other"]}
+{"fn": "hostOf", "args": ["ws://a?user@b"]}
+{"fn": "hostOf", "args": ["wss://a#f@b"]}
+{"fn": "hostOf", "args": ["//a://b://c"]}
+{"fn": "hostOf", "args": ["x://a:/b"]}
+{"fn": "hostOf", "args": ["https:\\\\Mixed.Invalid\\next"]}
+{"fn": "hostOf", "args": ["x://foo\\@else.invalid"]}
+{"fn": "hostOf", "args": ["https://[::1]:443"]}
+{"fn": "hostOf", "args": ["https://[2001:db8::A]"]}
+{"fn": "hostOf", "args": ["x://[abc]junk"]}
+{"fn": "hostOf", "args": ["x://[abc"]}
+{"fn": "hostOf", "args": ["x://abc]"]}
+{"fn": "hostOf", "args": ["x://[]"]}
+{"fn": "hostOf", "args": ["x://[[Nested.]]:90"]}
+{"fn": "hostOf", "args": ["x://[foo]:weird:port"]}
+{"fn": "hostOf", "args": ["x://[ab@cd]:90"]}
+{"fn": "hostOf", "args": ["x://2001:db8::C"]}
+{"fn": "hostOf", "args": ["x://[foo.]..:2"]}
+{"fn": "hostOf", "args": ["x://[a[b]c]"]}
+{"fn": "hostOf", "args": ["x://\u0000 EXAMPLE.invalid..\t:3"]}
+{"fn": "hostOf", "args": ["x://[ a. ]"]}
+{"fn": "hostOf", "args": ["x://a b"]}
+{"fn": "hostOf", "args": ["x://%41.Example"]}
+{"fn": "hostOf", "args": ["x:// A. "]}
+{"fn": "hostOf", "args": ["x://İ.Ö.TEST"]}
+{"fn": "hostOf", "args": ["x://ΣΟΣ"]}
+{"fn": "hostOf", "args": ["x://例え.テスト"]}
+{"fn": "hostOf", "args": ["x://🍒.INVALID"]}
+{"fn": "hostOf", "args": ["x://\n\t"]}
+{"fn": "hostOf", "args": ["s://a\u0000b..."]}
+{"fn": "hostOf", "args": ["s://x... ."]}
+{"fn": "hostOf", "args": ["s://Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.Ab.invalid:80"]}

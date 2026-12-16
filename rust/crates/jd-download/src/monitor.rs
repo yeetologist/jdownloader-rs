@@ -49,6 +49,15 @@ impl Monitor {
         }))))
     }
 
+    pub fn remove(&self, id: JobId) -> io::Result<()> {
+        let mut writer = self.0.lock().map_err(|_| io::ErrorKind::Other)?;
+        if writer.latest.contains_key(&id.0) {
+            writer.publish(id, None)?;
+            writer.running.remove(&id);
+        }
+        Ok(())
+    }
+
     pub fn update(
         &self,
         id: JobId,
@@ -78,7 +87,7 @@ impl Monitor {
         if writer.latest.get(&id.0) == Some(&line) {
             return Ok(());
         }
-        if let Err(error) = writer.publish(id, line) {
+        if let Err(error) = writer.publish(id, Some(line)) {
             writer.running.remove(&id);
             return Err(error);
         }
@@ -125,25 +134,33 @@ impl Writer {
         Ok(Some(snapshot))
     }
 
-    fn publish(&mut self, id: JobId, line: String) -> io::Result<()> {
+    fn publish(&mut self, id: JobId, line: Option<String>) -> io::Result<()> {
         let mut file = NamedTempFile::new_in(&self.root)?;
         let mut output = BufWriter::new(&mut file);
         for (_, row) in self.latest.range(..id.0) {
             writeln!(output, "{row}")?;
         }
-        writeln!(output, "{line}")?;
+        if let Some(row) = &line {
+            writeln!(output, "{row}")?;
+        }
         for (_, row) in self.latest.range((Excluded(id.0), Unbounded)) {
             writeln!(output, "{row}")?;
         }
         writeln!(output)?;
-        let full = self.history.len() == HISTORY;
+        let full = line.is_some() && self.history.len() == HISTORY;
         for row in self.history.iter().skip(usize::from(full)) {
             writeln!(output, "{row}")?;
         }
-        writeln!(output, "{line}")?;
+        if let Some(row) = &line {
+            writeln!(output, "{row}")?;
+        }
         output.flush()?;
         drop(output);
         file.persist(self.root.join(FILE)).map_err(|e| e.error)?;
+        let Some(line) = line else {
+            self.latest.remove(&id.0);
+            return Ok(());
+        };
         self.latest.insert(id.0, line.clone());
         if full {
             self.history.pop_front();
@@ -161,6 +178,13 @@ fn read(root: &Path) -> io::Result<(String, String)> {
     };
     if !text.ends_with('\n') || text.contains([':', '\r', '\0']) {
         return Err(io::ErrorKind::InvalidData.into());
+    }
+    if text.starts_with('\n') {
+        text.remove(0);
+        if text.lines().count() > HISTORY {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        return Ok((String::new(), text));
     }
     let split = text.find("\n\n").ok_or(io::ErrorKind::InvalidData)?;
     let events = text.split_off(split + 2);

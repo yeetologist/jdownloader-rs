@@ -157,3 +157,23 @@ fn reset_and_unknown_length() -> io::Result<()> {
     assert!(status(root)?.contains("100/100 bytes"));
     Ok(())
 }
+
+#[test]
+fn removing_last_job_retains_events_across_reopen() -> io::Result<()> {
+    let dir = tempdir()?;
+    let root = dir.path();
+    let monitor = Monitor::open(root)?;
+    monitor.update(JobId(1), State::Completed, 3, Some(3))?;
+    monitor.update(JobId(2), State::Cancelled, 0, None)?;
+    let before = events(root)?;
+    monitor.remove(JobId(1))?;
+    assert!(status(root)?.starts_with("2 Cancelled"));
+    monitor.remove(JobId(2))?;
+    let reopened = Monitor::open(root)?;
+    assert_eq!(status(root)?, "");
+    assert_eq!(events(root)?, before);
+    reopened.update(JobId(3), State::Queued, 0, None)?;
+    assert!(status(root)?.starts_with("3 Queued"));
+    assert!(events(root)?.starts_with(&before));
+    Ok(())
+}

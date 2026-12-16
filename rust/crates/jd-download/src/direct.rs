@@ -109,7 +109,7 @@ impl Inbox {
         Ok(inbox)
     }
 
-    fn connect(&self) -> Result<Connection, InboxError> {
+    pub(crate) fn connect(&self) -> Result<Connection, InboxError> {
         let conn = self.0.connect()?;
         conn.busy_timeout(Duration::from_secs(2))?;
         Ok(conn)

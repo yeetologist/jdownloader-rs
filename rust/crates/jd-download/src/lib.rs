@@ -2,6 +2,7 @@ pub mod assembly;
 pub mod atomic;
 pub mod backoff;
 pub mod bandwidth;
+pub mod bulk;
 pub mod catalog;
 pub mod checkpoint;
 pub mod contentrange;

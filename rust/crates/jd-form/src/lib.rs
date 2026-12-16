@@ -1,3 +1,4 @@
+pub mod entities;
 pub mod extract;
 pub mod header;
 pub mod image;

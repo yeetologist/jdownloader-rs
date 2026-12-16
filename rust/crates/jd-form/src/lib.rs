@@ -14,6 +14,7 @@ pub mod expiry;
 pub mod extract;
 pub mod fallback;
 pub mod filebytes;
+pub mod fixedbody;
 pub mod forward;
 pub mod getquery;
 pub mod header;

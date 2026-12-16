@@ -11,6 +11,7 @@ pub mod events;
 pub mod integrity;
 pub mod lifecycle;
 pub mod parallel;
+pub mod plugin;
 pub mod progress;
 pub mod publish;
 pub mod queue;

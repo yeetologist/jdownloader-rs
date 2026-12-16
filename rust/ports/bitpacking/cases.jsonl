@@ -1,0 +1,1186 @@
+{"fn":"getHighInt","args":[9223372036854775807],"ok":2147483647,"post":true}
+{"fn":"getHighInt","args":[255],"ok":0,"post":true}
+{"fn":"getHighInt","args":[2147483647],"ok":0,"post":true}
+{"fn":"getHighInt","args":[100],"ok":0,"post":true}
+{"fn":"getHighInt","args":[0],"ok":0,"post":true}
+{"fn":"getHighInt","args":[42],"ok":0,"post":true}
+{"fn":"getHighInt","args":[7],"ok":0,"post":true}
+{"fn":"getHighInt","args":[2],"ok":0,"post":true}
+{"fn":"getHighInt","args":[-2147483648],"ok":-1,"post":true}
+{"fn":"getHighInt","args":[1],"ok":0,"post":true}
+{"fn":"getHighInt","args":[-1],"ok":-1,"post":true}
+{"fn":"getHighInt","args":[-100],"ok":-1,"post":true}
+{"fn":"getHighInt","args":[-7],"ok":-1,"post":true}
+{"fn":"getHighInt","args":[2147483648],"ok":0,"post":true}
+{"fn":"getHighInt","args":[-2147483649],"ok":-1,"post":true}
+{"fn":"getHighInt","args":[9007199254740993],"ok":2097152,"post":true}
+{"fn":"getHighInt","args":[-9223372036854775808],"ok":-2147483648,"post":true}
+{"fn":"getLowInt","args":[1],"ok":1,"post":true}
+{"fn":"getLowInt","args":[255],"ok":255,"post":true}
+{"fn":"getLowInt","args":[0],"ok":0,"post":true}
+{"fn":"getLowInt","args":[-1],"ok":-1,"post":true}
+{"fn":"getLowInt","args":[2147483647],"ok":2147483647,"post":true}
+{"fn":"getLowInt","args":[-100],"ok":-100,"post":true}
+{"fn":"getLowInt","args":[9223372036854775807],"ok":-1,"post":true}
+{"fn":"getLowInt","args":[2],"ok":2,"post":true}
+{"fn":"getLowInt","args":[-2147483648],"ok":-2147483648,"post":true}
+{"fn":"getLowInt","args":[7],"ok":7,"post":true}
+{"fn":"getLowInt","args":[42],"ok":42,"post":true}
+{"fn":"getLowInt","args":[100],"ok":100,"post":true}
+{"fn":"getLowInt","args":[-7],"ok":-7,"post":true}
+{"fn":"getLowInt","args":[2147483648],"ok":-2147483648,"post":true}
+{"fn":"getLowInt","args":[-2147483649],"ok":2147483647,"post":true}
+{"fn":"getLowInt","args":[9007199254740993],"ok":1,"post":true}
+{"fn":"getLowInt","args":[-9223372036854775808],"ok":0,"post":true}
+{"fn":"getHighFloat","args":[7],"ok":0.0,"post":true}
+{"fn":"getHighFloat","args":[9223372036854775807],"ok":{"$num":"NaN"},"post":true}
+{"fn":"getHighFloat","args":[100],"ok":0.0,"post":true}
+{"fn":"getHighFloat","args":[1],"ok":0.0,"post":true}
+{"fn":"getHighFloat","args":[-100],"ok":{"$num":"NaN"},"post":true}
+{"fn":"getHighFloat","args":[42],"ok":0.0,"post":true}
+{"fn":"getHighFloat","args":[-1],"ok":{"$num":"NaN"},"post":true}
+{"fn":"getHighFloat","args":[2],"ok":0.0,"post":true}
+{"fn":"getHighFloat","args":[255],"ok":0.0,"post":true}
+{"fn":"getHighFloat","args":[2147483647],"ok":0.0,"post":true}
+{"fn":"getHighFloat","args":[0],"ok":0.0,"post":true}
+{"fn":"getHighFloat","args":[-2147483648],"ok":{"$num":"NaN"},"post":true}
+{"fn":"getHighFloat","args":[-7],"ok":{"$num":"NaN"},"post":true}
+{"fn":"getHighFloat","args":[2147483648],"ok":0.0,"post":true}
+{"fn":"getHighFloat","args":[-2147483649],"ok":{"$num":"NaN"},"post":true}
+{"fn":"getHighFloat","args":[9007199254740993],"ok":2.938735877055719e-39,"post":true}
+{"fn":"getHighFloat","args":[-9223372036854775808],"ok":{"$num":"-0"},"post":true}
+{"fn":"getLowFloat","args":[2147483647],"ok":{"$num":"NaN"},"post":true}
+{"fn":"getLowFloat","args":[-2147483648],"ok":{"$num":"-0"},"post":true}
+{"fn":"getLowFloat","args":[7],"ok":9.80908925027372e-45,"post":true}
+{"fn":"getLowFloat","args":[9223372036854775807],"ok":{"$num":"NaN"},"post":true}
+{"fn":"getLowFloat","args":[42],"ok":5.885453550164232e-44,"post":true}
+{"fn":"getLowFloat","args":[-1],"ok":{"$num":"NaN"},"post":true}
+{"fn":"getLowFloat","args":[1],"ok":1.401298464324817e-45,"post":true}
+{"fn":"getLowFloat","args":[-100],"ok":{"$num":"NaN"},"post":true}
+{"fn":"getLowFloat","args":[2],"ok":2.802596928649634e-45,"post":true}
+{"fn":"getLowFloat","args":[0],"ok":0.0,"post":true}
+{"fn":"getLowFloat","args":[100],"ok":1.401298464324817e-43,"post":true}
+{"fn":"getLowFloat","args":[255],"ok":3.5733110840282835e-43,"post":true}
+{"fn":"getLowFloat","args":[-7],"ok":{"$num":"NaN"},"post":true}
+{"fn":"getLowFloat","args":[2147483648],"ok":{"$num":"-0"},"post":true}
+{"fn":"getLowFloat","args":[-2147483649],"ok":{"$num":"NaN"},"post":true}
+{"fn":"getLowFloat","args":[9007199254740993],"ok":1.401298464324817e-45,"post":true}
+{"fn":"getLowFloat","args":[-9223372036854775808],"ok":0.0,"post":true}
+{"fn":"packBytes","args":[[-1]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[0]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[7,1]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[-100]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[100,-100]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[-1,42]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[7]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[1,-100,-100]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[-100,2,0]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[100,-100,0]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[100]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[100,1,-1]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[2,7]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[2]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[42,100]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[0,-1]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[2,1]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[42]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[100,2]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[100,7]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[1]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[0,100]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[2,7,2]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[-1,0]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[42,2,1]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[42,7]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[7,-1,-1]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[1,-100]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[2,-100,-1]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[-1,100]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[7,1,-1]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[2,100,-1]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[42,2]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[1,100]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[42,42]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[2,-100]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[0,2]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[2,-1]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[-1,1,100]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[7,100]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[0,7,-1]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[42,-1,7]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[0,7]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[42,-100,2]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[1,2]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[-100,-1,0]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[100,0]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[100,1,0]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[-100,0]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[7,-1,42]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[-100,100]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[7,-100]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[2,7,100]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[42,-1]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[100,-1]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[42,42,7]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[42,-1,-100]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[0,-100,1]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[100,100]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[0,2,100]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[-1,-1]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[-1,-100,100]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[2,100]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[100,1]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[2,42]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[0,-100,100]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[100,42]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[1,1,1]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[-100,1]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[2,1,100]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[-100,2]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[-100,7]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[100,1,42]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[-1,2]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[1,1]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[7,42]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[100,2,7]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[42,42,1]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"packBytes","args":[[42,0]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true}
+{"fn":"unpackBytes","args":[2],"ok":[0,0,0,0,0,0,0,2],"post":true}
+{"fn":"unpackBytes","args":[7],"ok":[0,0,0,0,0,0,0,7],"post":true}
+{"fn":"unpackBytes","args":[100],"ok":[0,0,0,0,0,0,0,100],"post":true}
+{"fn":"unpackBytes","args":[9223372036854775807],"ok":[127,-1,-1,-1,-1,-1,-1,-1],"post":true}
+{"fn":"unpackBytes","args":[42],"ok":[0,0,0,0,0,0,0,42],"post":true}
+{"fn":"unpackBytes","args":[2147483647],"ok":[0,0,0,0,127,-1,-1,-1],"post":true}
+{"fn":"unpackBytes","args":[0],"ok":[0,0,0,0,0,0,0,0],"post":true}
+{"fn":"unpackBytes","args":[255],"ok":[0,0,0,0,0,0,0,-1],"post":true}
+{"fn":"unpackBytes","args":[1],"ok":[0,0,0,0,0,0,0,1],"post":true}
+{"fn":"unpackBytes","args":[-1],"ok":[-1,-1,-1,-1,-1,-1,-1,-1],"post":true}
+{"fn":"unpackBytes","args":[-2147483648],"ok":[-1,-1,-1,-1,-128,0,0,0],"post":true}
+{"fn":"unpackBytes","args":[-100],"ok":[-1,-1,-1,-1,-1,-1,-1,-100],"post":true}
+{"fn":"unpackBytes","args":[-7],"ok":[-1,-1,-1,-1,-1,-1,-1,-7],"post":true}
+{"fn":"unpackBytes","args":[2147483648],"ok":[0,0,0,0,-128,0,0,0],"post":true}
+{"fn":"unpackBytes","args":[-2147483649],"ok":[-1,-1,-1,-1,127,-1,-1,-1],"post":true}
+{"fn":"unpackBytes","args":[9007199254740993],"ok":[0,32,0,0,0,0,0,1],"post":true}
+{"fn":"unpackBytes","args":[-9223372036854775808],"ok":[-128,0,0,0,0,0,0,0],"post":true}
+{"fn":"getByte","args":[-1,-2147483648],"error":"Index muss zwischen 0 und 7 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[255,-2147483648],"error":"Index muss zwischen 0 und 7 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[255,0],"ok":0,"post":true}
+{"fn":"getByte","args":[-1,1],"ok":-1,"post":true}
+{"fn":"getByte","args":[0,7],"ok":0,"post":true}
+{"fn":"getByte","args":[42,2147483647],"error":"Index muss zwischen 0 und 7 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[255,7],"ok":-1,"post":true}
+{"fn":"getByte","args":[0,2],"ok":0,"post":true}
+{"fn":"getByte","args":[-100,7],"ok":-100,"post":true}
+{"fn":"getByte","args":[2,2147483647],"error":"Index muss zwischen 0 und 7 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[1,2],"ok":0,"post":true}
+{"fn":"getByte","args":[-100,0],"ok":-1,"post":true}
+{"fn":"getByte","args":[7,2147483647],"error":"Index muss zwischen 0 und 7 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[9223372036854775807,42],"error":"Index muss zwischen 0 und 7 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[255,-1],"error":"Index muss zwischen 0 und 7 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[255,-100],"error":"Index muss zwischen 0 und 7 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[7,255],"error":"Index muss zwischen 0 und 7 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[100,7],"ok":100,"post":true}
+{"fn":"getByte","args":[-2147483648,2147483647],"error":"Index muss zwischen 0 und 7 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[100,-1],"error":"Index muss zwischen 0 und 7 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[1,100],"error":"Index muss zwischen 0 und 7 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[9223372036854775807,2147483647],"error":"Index muss zwischen 0 und 7 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[2,42],"error":"Index muss zwischen 0 und 7 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[0,100],"error":"Index muss zwischen 0 und 7 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[1,7],"ok":1,"post":true}
+{"fn":"getByte","args":[2147483647,1],"ok":0,"post":true}
+{"fn":"getByte","args":[0,-100],"error":"Index muss zwischen 0 und 7 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[9223372036854775807,0],"ok":127,"post":true}
+{"fn":"getByte","args":[7,7],"ok":7,"post":true}
+{"fn":"getByte","args":[-2147483648,255],"error":"Index muss zwischen 0 und 7 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[-100,-2147483648],"error":"Index muss zwischen 0 und 7 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[2,2],"ok":0,"post":true}
+{"fn":"getByte","args":[0,0],"ok":0,"post":true}
+{"fn":"getByte","args":[0,2147483647],"error":"Index muss zwischen 0 und 7 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[-2147483648,0],"ok":-1,"post":true}
+{"fn":"getByte","args":[100,42],"error":"Index muss zwischen 0 und 7 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[42,0],"ok":0,"post":true}
+{"fn":"getByte","args":[2147483647,100],"error":"Index muss zwischen 0 und 7 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[7,-1],"error":"Index muss zwischen 0 und 7 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[100,0],"ok":0,"post":true}
+{"fn":"getByte","args":[2,-100],"error":"Index muss zwischen 0 und 7 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[-1,42],"error":"Index muss zwischen 0 und 7 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[42,-2147483648],"error":"Index muss zwischen 0 und 7 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[100,255],"error":"Index muss zwischen 0 und 7 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[-100,1],"ok":-1,"post":true}
+{"fn":"getByte","args":[2147483647,-2147483648],"error":"Index muss zwischen 0 und 7 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[0,1],"ok":0,"post":true}
+{"fn":"getByte","args":[42,2],"ok":0,"post":true}
+{"fn":"getByte","args":[0,-1],"error":"Index muss zwischen 0 und 7 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[2147483647,-100],"error":"Index muss zwischen 0 und 7 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[-1,2],"ok":-1,"post":true}
+{"fn":"getByte","args":[255,2],"ok":0,"post":true}
+{"fn":"getByte","args":[-1,7],"ok":-1,"post":true}
+{"fn":"getByte","args":[255,2147483647],"error":"Index muss zwischen 0 und 7 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[42,7],"ok":42,"post":true}
+{"fn":"getByte","args":[255,1],"ok":0,"post":true}
+{"fn":"getByte","args":[2,-2147483648],"error":"Index muss zwischen 0 und 7 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[-1,0],"ok":-1,"post":true}
+{"fn":"getByte","args":[0,-2147483648],"error":"Index muss zwischen 0 und 7 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[100,1],"ok":0,"post":true}
+{"fn":"getByte","args":[-2147483648,-1],"error":"Index muss zwischen 0 und 7 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[42,-100],"error":"Index muss zwischen 0 und 7 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[42,-1],"error":"Index muss zwischen 0 und 7 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[9223372036854775807,-100],"error":"Index muss zwischen 0 und 7 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[9223372036854775807,1],"ok":-1,"post":true}
+{"fn":"getByte","args":[-100,2],"ok":-1,"post":true}
+{"fn":"getByte","args":[-2147483648,42],"error":"Index muss zwischen 0 und 7 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[100,100],"error":"Index muss zwischen 0 und 7 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[7,-2147483648],"error":"Index muss zwischen 0 und 7 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[2,7],"ok":2,"post":true}
+{"fn":"getByte","args":[42,1],"ok":0,"post":true}
+{"fn":"getByte","args":[7,2],"ok":0,"post":true}
+{"fn":"getByte","args":[9223372036854775807,-2147483648],"error":"Index muss zwischen 0 und 7 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[100,-2147483648],"error":"Index muss zwischen 0 und 7 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[1,-1],"error":"Index muss zwischen 0 und 7 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[9223372036854775807,7],"ok":-1,"post":true}
+{"fn":"getByte","args":[-2147483648,2],"ok":-1,"post":true}
+{"fn":"getByte","args":[2,255],"error":"Index muss zwischen 0 und 7 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[2147483647,42],"error":"Index muss zwischen 0 und 7 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[-2147483648,1],"ok":-1,"post":true}
+{"fn":"getByte","args":[255,100],"error":"Index muss zwischen 0 und 7 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[42,42],"error":"Index muss zwischen 0 und 7 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[100,-100],"error":"Index muss zwischen 0 und 7 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[0,255],"error":"Index muss zwischen 0 und 7 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[-2147483648,-100],"error":"Index muss zwischen 0 und 7 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[1,0],"ok":0,"post":true}
+{"fn":"getByte","args":[2147483647,255],"error":"Index muss zwischen 0 und 7 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[1,255],"error":"Index muss zwischen 0 und 7 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[7,-100],"error":"Index muss zwischen 0 und 7 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[2,0],"ok":0,"post":true}
+{"fn":"getByte","args":[-100,100],"error":"Index muss zwischen 0 und 7 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[42,100],"error":"Index muss zwischen 0 und 7 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[-100,2147483647],"error":"Index muss zwischen 0 und 7 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[-1,100],"error":"Index muss zwischen 0 und 7 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[2147483647,-1],"error":"Index muss zwischen 0 und 7 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[9223372036854775807,2],"ok":-1,"post":true}
+{"fn":"getByte","args":[2147483647,7],"ok":-1,"post":true}
+{"fn":"getByte","args":[100,2],"ok":0,"post":true}
+{"fn":"getByte","args":[1,1],"ok":0,"post":true}
+{"fn":"getByte","args":[255,42],"error":"Index muss zwischen 0 und 7 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[9223372036854775807,-1],"error":"Index muss zwischen 0 und 7 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[0,42],"error":"Index muss zwischen 0 und 7 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[-2147483648,100],"error":"Index muss zwischen 0 und 7 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[9223372036854775807,255],"error":"Index muss zwischen 0 und 7 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[255,255],"error":"Index muss zwischen 0 und 7 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[2147483647,2],"ok":0,"post":true}
+{"fn":"getByte","args":[-100,-1],"error":"Index muss zwischen 0 und 7 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[-1,255],"error":"Index muss zwischen 0 und 7 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[1,42],"error":"Index muss zwischen 0 und 7 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[-1,-1],"error":"Index muss zwischen 0 und 7 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[-100,-100],"error":"Index muss zwischen 0 und 7 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[-1,-100],"error":"Index muss zwischen 0 und 7 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[2147483647,2147483647],"error":"Index muss zwischen 0 und 7 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[-2147483648,7],"ok":0,"post":true}
+{"fn":"getByte","args":[1,2147483647],"error":"Index muss zwischen 0 und 7 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[100,2147483647],"error":"Index muss zwischen 0 und 7 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[2147483647,0],"ok":0,"post":true}
+{"fn":"getByte","args":[1,-2147483648],"error":"Index muss zwischen 0 und 7 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[-100,255],"error":"Index muss zwischen 0 und 7 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[2,1],"ok":0,"post":true}
+{"fn":"getByte","args":[1,-100],"error":"Index muss zwischen 0 und 7 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[2,-1],"error":"Index muss zwischen 0 und 7 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[9223372036854775807,100],"error":"Index muss zwischen 0 und 7 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[42,255],"error":"Index muss zwischen 0 und 7 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[7,1],"ok":0,"post":true}
+{"fn":"getByte","args":[7,42],"error":"Index muss zwischen 0 und 7 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[-1,2147483647],"error":"Index muss zwischen 0 und 7 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[-100,42],"error":"Index muss zwischen 0 und 7 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[7,100],"error":"Index muss zwischen 0 und 7 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[-2147483648,-2147483648],"error":"Index muss zwischen 0 und 7 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[2,100],"error":"Index muss zwischen 0 und 7 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[7,0],"ok":0,"post":true}
+{"fn":"getByte","args":[-7,-2147483648],"error":"Index muss zwischen 0 und 7 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[2147483648,-2147483648],"error":"Index muss zwischen 0 und 7 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[-2147483649,-2147483648],"error":"Index muss zwischen 0 und 7 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[9007199254740993,-2147483648],"error":"Index muss zwischen 0 und 7 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[-9223372036854775808,-2147483648],"error":"Index muss zwischen 0 und 7 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getByte","args":[-1,-7],"error":"Index muss zwischen 0 und 7 liegen: -7","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[255,1,100],"ok":28147497671065855,"post":true}
+{"fn":"setByte","args":[2,2147483647,-1],"error":"Index muss zwischen 0 und 7 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[-2147483648,-100,2],"error":"Index muss zwischen 0 und 7 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[100,7,7],"ok":7,"post":true}
+{"fn":"setByte","args":[42,1,-1],"ok":71776119061217322,"post":true}
+{"fn":"setByte","args":[2147483647,0,7],"ok":504403160412979199,"post":true}
+{"fn":"setByte","args":[-100,0,0],"ok":72057594037927836,"post":true}
+{"fn":"setByte","args":[2147483647,-100,2],"error":"Index muss zwischen 0 und 7 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[-2147483648,0,7],"ok":576460750155939840,"post":true}
+{"fn":"setByte","args":[2,42,1],"error":"Index muss zwischen 0 und 7 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[255,255,0],"error":"Index muss zwischen 0 und 7 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[7,255,-100],"error":"Index muss zwischen 0 und 7 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[9223372036854775807,255,1],"error":"Index muss zwischen 0 und 7 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[-2147483648,-1,7],"error":"Index muss zwischen 0 und 7 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[-100,-2147483648,7],"error":"Index muss zwischen 0 und 7 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[1,1,100],"ok":28147497671065601,"post":true}
+{"fn":"setByte","args":[255,100,0],"error":"Index muss zwischen 0 und 7 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[42,-2147483648,42],"error":"Index muss zwischen 0 und 7 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[-1,255,2],"error":"Index muss zwischen 0 und 7 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[2147483647,0,2],"ok":144115190223339519,"post":true}
+{"fn":"setByte","args":[2,100,0],"error":"Index muss zwischen 0 und 7 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[2,7,42],"ok":42,"post":true}
+{"fn":"setByte","args":[-100,1,100],"ok":-43628621390151780,"post":true}
+{"fn":"setByte","args":[7,255,2],"error":"Index muss zwischen 0 und 7 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[2,2147483647,2],"error":"Index muss zwischen 0 und 7 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[2147483647,-1,42],"error":"Index muss zwischen 0 und 7 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[42,42,-100],"error":"Index muss zwischen 0 und 7 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[2,2147483647,1],"error":"Index muss zwischen 0 und 7 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[255,7,0],"ok":0,"post":true}
+{"fn":"setByte","args":[-2147483648,-2147483648,-1],"error":"Index muss zwischen 0 und 7 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[42,-1,2],"error":"Index muss zwischen 0 und 7 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[-100,7,1],"ok":-255,"post":true}
+{"fn":"setByte","args":[-100,2,2],"ok":-278176441827428,"post":true}
+{"fn":"setByte","args":[100,2,-1],"ok":280375465082980,"post":true}
+{"fn":"setByte","args":[9223372036854775807,0,2],"ok":216172782113783807,"post":true}
+{"fn":"setByte","args":[255,-1,42],"error":"Index muss zwischen 0 und 7 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[255,0,0],"ok":255,"post":true}
+{"fn":"setByte","args":[2147483647,255,-100],"error":"Index muss zwischen 0 und 7 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[42,7,0],"ok":0,"post":true}
+{"fn":"setByte","args":[2,7,-100],"ok":156,"post":true}
+{"fn":"setByte","args":[-2147483648,-1,-1],"error":"Index muss zwischen 0 und 7 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[-2147483648,-100,-100],"error":"Index muss zwischen 0 und 7 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[42,-100,2],"error":"Index muss zwischen 0 und 7 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[42,-2147483648,7],"error":"Index muss zwischen 0 und 7 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[7,2147483647,-1],"error":"Index muss zwischen 0 und 7 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[0,2147483647,1],"error":"Index muss zwischen 0 und 7 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[2147483647,-2147483648,7],"error":"Index muss zwischen 0 und 7 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[2147483647,7,42],"ok":2147483434,"post":true}
+{"fn":"setByte","args":[2147483647,-2147483648,-100],"error":"Index muss zwischen 0 und 7 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[1,2147483647,2],"error":"Index muss zwischen 0 und 7 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[-100,-2147483648,2],"error":"Index muss zwischen 0 und 7 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[-100,42,1],"error":"Index muss zwischen 0 und 7 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[2147483647,2,1],"ok":1101659111423,"post":true}
+{"fn":"setByte","args":[42,2147483647,7],"error":"Index muss zwischen 0 und 7 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[0,7,42],"ok":42,"post":true}
+{"fn":"setByte","args":[0,7,100],"ok":100,"post":true}
+{"fn":"setByte","args":[7,42,100],"error":"Index muss zwischen 0 und 7 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[-1,-100,0],"error":"Index muss zwischen 0 und 7 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[7,42,0],"error":"Index muss zwischen 0 und 7 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[7,-2147483648,100],"error":"Index muss zwischen 0 und 7 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[-100,2,-1],"ok":-100,"post":true}
+{"fn":"setByte","args":[2,100,1],"error":"Index muss zwischen 0 und 7 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[0,2,100],"ok":109951162777600,"post":true}
+{"fn":"setByte","args":[-100,2147483647,100],"error":"Index muss zwischen 0 und 7 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[7,1,7],"ok":1970324836974599,"post":true}
+{"fn":"setByte","args":[9223372036854775807,42,100],"error":"Index muss zwischen 0 und 7 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[42,2,7],"ok":7696581394474,"post":true}
+{"fn":"setByte","args":[1,-2147483648,-1],"error":"Index muss zwischen 0 und 7 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[-100,-100,100],"error":"Index muss zwischen 0 und 7 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[2,-1,100],"error":"Index muss zwischen 0 und 7 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[255,0,2],"ok":144115188075856127,"post":true}
+{"fn":"setByte","args":[-1,2,1],"ok":-279275953455105,"post":true}
+{"fn":"setByte","args":[42,100,100],"error":"Index muss zwischen 0 und 7 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[-2147483648,42,-100],"error":"Index muss zwischen 0 und 7 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[255,255,1],"error":"Index muss zwischen 0 und 7 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[100,2,-100],"ok":171523813933156,"post":true}
+{"fn":"setByte","args":[-2147483648,7,-1],"ok":-2147483393,"post":true}
+{"fn":"setByte","args":[100,-100,1],"error":"Index muss zwischen 0 und 7 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[1,7,42],"ok":42,"post":true}
+{"fn":"setByte","args":[7,42,7],"error":"Index muss zwischen 0 und 7 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[255,-2147483648,7],"error":"Index muss zwischen 0 und 7 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[-2147483648,100,7],"error":"Index muss zwischen 0 und 7 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[2147483647,-100,-1],"error":"Index muss zwischen 0 und 7 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[255,42,0],"error":"Index muss zwischen 0 und 7 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[0,0,1],"ok":72057594037927936,"post":true}
+{"fn":"setByte","args":[7,7,100],"ok":100,"post":true}
+{"fn":"setByte","args":[9223372036854775807,2147483647,42],"error":"Index muss zwischen 0 und 7 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[-100,2147483647,2],"error":"Index muss zwischen 0 und 7 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[255,100,1],"error":"Index muss zwischen 0 und 7 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[-100,255,1],"error":"Index muss zwischen 0 und 7 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[1,100,2],"error":"Index muss zwischen 0 und 7 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[0,7,7],"ok":7,"post":true}
+{"fn":"setByte","args":[100,42,1],"error":"Index muss zwischen 0 und 7 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[2,-1,2],"error":"Index muss zwischen 0 und 7 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[-1,0,1],"ok":144115188075855871,"post":true}
+{"fn":"setByte","args":[-2147483648,0,42],"ok":3098476541483417600,"post":true}
+{"fn":"setByte","args":[0,100,-100],"error":"Index muss zwischen 0 und 7 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[255,255,-1],"error":"Index muss zwischen 0 und 7 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[0,-2147483648,1],"error":"Index muss zwischen 0 und 7 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[255,7,100],"ok":100,"post":true}
+{"fn":"setByte","args":[9223372036854775807,100,-100],"error":"Index muss zwischen 0 und 7 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[-100,7,0],"ok":-256,"post":true}
+{"fn":"setByte","args":[100,-1,42],"error":"Index muss zwischen 0 und 7 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[-100,1,0],"ok":-71776119061217380,"post":true}
+{"fn":"setByte","args":[1,2,100],"ok":109951162777601,"post":true}
+{"fn":"setByte","args":[255,42,-100],"error":"Index muss zwischen 0 und 7 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[-100,2,42],"ok":-234195976716388,"post":true}
+{"fn":"setByte","args":[42,-100,1],"error":"Index muss zwischen 0 und 7 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[100,42,42],"error":"Index muss zwischen 0 und 7 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[255,-1,-100],"error":"Index muss zwischen 0 und 7 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[255,-100,2],"error":"Index muss zwischen 0 und 7 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[9223372036854775807,1,0],"ok":9151595917793558527,"post":true}
+{"fn":"setByte","args":[9223372036854775807,2,-1],"ok":9223372036854775807,"post":true}
+{"fn":"setByte","args":[42,-1,0],"error":"Index muss zwischen 0 und 7 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[42,7,100],"ok":100,"post":true}
+{"fn":"setByte","args":[-1,1,7],"ok":-69805794224242689,"post":true}
+{"fn":"setByte","args":[1,2,-1],"ok":280375465082881,"post":true}
+{"fn":"setByte","args":[1,2147483647,42],"error":"Index muss zwischen 0 und 7 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[-2147483648,2,-1],"ok":-2147483648,"post":true}
+{"fn":"setByte","args":[2,100,2],"error":"Index muss zwischen 0 und 7 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[0,100,2],"error":"Index muss zwischen 0 und 7 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[-7,1,100],"ok":-43628621390151687,"post":true}
+{"fn":"setByte","args":[-1,1,100],"ok":-43628621390151681,"post":true}
+{"fn":"setByte","args":[0,1,100],"ok":28147497671065600,"post":true}
+{"fn":"setByte","args":[2147483648,1,100],"ok":28147499818549248,"post":true}
+{"fn":"setByte","args":[-2147483649,1,100],"ok":-43628623537635329,"post":true}
+{"fn":"setByte","args":[9007199254740993,1,100],"ok":28147497671065601,"post":true}
+{"fn":"setByte","args":[9223372036854775807,1,100],"ok":9179743415464624127,"post":true}
+{"fn":"setByte","args":[-9223372036854775808,1,100],"ok":-9195224539183710208,"post":true}
+{"fn":"setByte","args":[255,-7,100],"error":"Index muss zwischen 0 und 7 liegen: -7","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[255,-1,100],"error":"Index muss zwischen 0 und 7 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setByte","args":[255,0,100],"ok":7205759403792793855,"post":true}
+{"fn":"setByte","args":[255,1,-7],"ok":70087269200953599,"post":true}
+{"fn":"setByte","args":[255,1,-1],"ok":71776119061217535,"post":true}
+{"fn":"setByte","args":[255,1,0],"ok":255,"post":true}
+{"fn":"unpackShorts","args":[-100],"ok":[-1,-1,-1,-100],"post":true}
+{"fn":"unpackShorts","args":[-1],"ok":[-1,-1,-1,-1],"post":true}
+{"fn":"unpackShorts","args":[255],"ok":[0,0,0,255],"post":true}
+{"fn":"unpackShorts","args":[-2147483648],"ok":[-1,-1,-32768,0],"post":true}
+{"fn":"unpackShorts","args":[9223372036854775807],"ok":[32767,-1,-1,-1],"post":true}
+{"fn":"unpackShorts","args":[2147483647],"ok":[0,0,32767,-1],"post":true}
+{"fn":"unpackShorts","args":[100],"ok":[0,0,0,100],"post":true}
+{"fn":"unpackShorts","args":[42],"ok":[0,0,0,42],"post":true}
+{"fn":"unpackShorts","args":[0],"ok":[0,0,0,0],"post":true}
+{"fn":"unpackShorts","args":[7],"ok":[0,0,0,7],"post":true}
+{"fn":"unpackShorts","args":[2],"ok":[0,0,0,2],"post":true}
+{"fn":"unpackShorts","args":[1],"ok":[0,0,0,1],"post":true}
+{"fn":"unpackShorts","args":[-7],"ok":[-1,-1,-1,-7],"post":true}
+{"fn":"unpackShorts","args":[2147483648],"ok":[0,0,-32768,0],"post":true}
+{"fn":"unpackShorts","args":[-2147483649],"ok":[-1,-1,32767,-1],"post":true}
+{"fn":"unpackShorts","args":[9007199254740993],"ok":[32,0,0,1],"post":true}
+{"fn":"unpackShorts","args":[-9223372036854775808],"ok":[-32768,0,0,0],"post":true}
+{"fn":"getShort","args":[2147483647,2],"ok":32767,"post":true}
+{"fn":"getShort","args":[9223372036854775807,2],"ok":-1,"post":true}
+{"fn":"getShort","args":[2147483647,0],"ok":0,"post":true}
+{"fn":"getShort","args":[1,2147483647],"error":"Index muss zwischen 0 und 3 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[0,2147483647],"error":"Index muss zwischen 0 und 3 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[-2147483648,0],"ok":-1,"post":true}
+{"fn":"getShort","args":[9223372036854775807,-100],"error":"Index muss zwischen 0 und 3 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[-100,2147483647],"error":"Index muss zwischen 0 und 3 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[2,42],"error":"Index muss zwischen 0 und 3 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[-100,-2147483648],"error":"Index muss zwischen 0 und 3 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[42,255],"error":"Index muss zwischen 0 und 3 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[9223372036854775807,-2147483648],"error":"Index muss zwischen 0 und 3 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[7,1],"ok":0,"post":true}
+{"fn":"getShort","args":[7,2147483647],"error":"Index muss zwischen 0 und 3 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[-1,2147483647],"error":"Index muss zwischen 0 und 3 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[1,-100],"error":"Index muss zwischen 0 und 3 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[-2147483648,-2147483648],"error":"Index muss zwischen 0 und 3 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[-100,42],"error":"Index muss zwischen 0 und 3 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[255,2147483647],"error":"Index muss zwischen 0 und 3 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[255,2],"ok":0,"post":true}
+{"fn":"getShort","args":[2147483647,100],"error":"Index muss zwischen 0 und 3 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[2147483647,7],"error":"Index muss zwischen 0 und 3 liegen: 7","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[1,2],"ok":0,"post":true}
+{"fn":"getShort","args":[9223372036854775807,255],"error":"Index muss zwischen 0 und 3 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[1,1],"ok":0,"post":true}
+{"fn":"getShort","args":[-2147483648,2],"ok":-32768,"post":true}
+{"fn":"getShort","args":[42,-2147483648],"error":"Index muss zwischen 0 und 3 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[2,-1],"error":"Index muss zwischen 0 und 3 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[2,2147483647],"error":"Index muss zwischen 0 und 3 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[2,-2147483648],"error":"Index muss zwischen 0 und 3 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[9223372036854775807,7],"error":"Index muss zwischen 0 und 3 liegen: 7","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[-100,1],"ok":-1,"post":true}
+{"fn":"getShort","args":[7,2],"ok":0,"post":true}
+{"fn":"getShort","args":[-100,7],"error":"Index muss zwischen 0 und 3 liegen: 7","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[-100,-1],"error":"Index muss zwischen 0 und 3 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[0,7],"error":"Index muss zwischen 0 und 3 liegen: 7","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[255,0],"ok":0,"post":true}
+{"fn":"getShort","args":[7,100],"error":"Index muss zwischen 0 und 3 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[2,255],"error":"Index muss zwischen 0 und 3 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[100,255],"error":"Index muss zwischen 0 und 3 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[9223372036854775807,-1],"error":"Index muss zwischen 0 und 3 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[42,-100],"error":"Index muss zwischen 0 und 3 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[0,255],"error":"Index muss zwischen 0 und 3 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[100,100],"error":"Index muss zwischen 0 und 3 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[1,-2147483648],"error":"Index muss zwischen 0 und 3 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[42,7],"error":"Index muss zwischen 0 und 3 liegen: 7","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[255,100],"error":"Index muss zwischen 0 und 3 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[2147483647,1],"ok":0,"post":true}
+{"fn":"getShort","args":[1,-1],"error":"Index muss zwischen 0 und 3 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[-2147483648,100],"error":"Index muss zwischen 0 und 3 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[9223372036854775807,1],"ok":-1,"post":true}
+{"fn":"getShort","args":[0,-1],"error":"Index muss zwischen 0 und 3 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[-2147483648,-100],"error":"Index muss zwischen 0 und 3 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[42,0],"ok":0,"post":true}
+{"fn":"getShort","args":[100,2147483647],"error":"Index muss zwischen 0 und 3 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[-1,42],"error":"Index muss zwischen 0 und 3 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[7,42],"error":"Index muss zwischen 0 und 3 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[-1,1],"ok":-1,"post":true}
+{"fn":"getShort","args":[2147483647,2147483647],"error":"Index muss zwischen 0 und 3 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[1,42],"error":"Index muss zwischen 0 und 3 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[100,0],"ok":0,"post":true}
+{"fn":"getShort","args":[42,1],"ok":0,"post":true}
+{"fn":"getShort","args":[7,-2147483648],"error":"Index muss zwischen 0 und 3 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[255,42],"error":"Index muss zwischen 0 und 3 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[-2147483648,7],"error":"Index muss zwischen 0 und 3 liegen: 7","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[255,-100],"error":"Index muss zwischen 0 und 3 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[2,100],"error":"Index muss zwischen 0 und 3 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[100,2],"ok":0,"post":true}
+{"fn":"getShort","args":[2,0],"ok":0,"post":true}
+{"fn":"getShort","args":[-100,0],"ok":-1,"post":true}
+{"fn":"getShort","args":[42,-1],"error":"Index muss zwischen 0 und 3 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[-2147483648,-1],"error":"Index muss zwischen 0 und 3 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[0,100],"error":"Index muss zwischen 0 und 3 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[255,-2147483648],"error":"Index muss zwischen 0 und 3 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[2147483647,-100],"error":"Index muss zwischen 0 und 3 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[7,7],"error":"Index muss zwischen 0 und 3 liegen: 7","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[-2147483648,1],"ok":-1,"post":true}
+{"fn":"getShort","args":[2147483647,-1],"error":"Index muss zwischen 0 und 3 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[255,1],"ok":0,"post":true}
+{"fn":"getShort","args":[42,2147483647],"error":"Index muss zwischen 0 und 3 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[9223372036854775807,2147483647],"error":"Index muss zwischen 0 und 3 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[9223372036854775807,42],"error":"Index muss zwischen 0 und 3 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[2,7],"error":"Index muss zwischen 0 und 3 liegen: 7","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[100,1],"ok":0,"post":true}
+{"fn":"getShort","args":[-2147483648,255],"error":"Index muss zwischen 0 und 3 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[7,0],"ok":0,"post":true}
+{"fn":"getShort","args":[1,7],"error":"Index muss zwischen 0 und 3 liegen: 7","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[-1,0],"ok":-1,"post":true}
+{"fn":"getShort","args":[2,-100],"error":"Index muss zwischen 0 und 3 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[9223372036854775807,0],"ok":32767,"post":true}
+{"fn":"getShort","args":[100,-100],"error":"Index muss zwischen 0 und 3 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[1,255],"error":"Index muss zwischen 0 und 3 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[100,7],"error":"Index muss zwischen 0 und 3 liegen: 7","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[7,-1],"error":"Index muss zwischen 0 und 3 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[42,100],"error":"Index muss zwischen 0 und 3 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[1,0],"ok":0,"post":true}
+{"fn":"getShort","args":[-2147483648,2147483647],"error":"Index muss zwischen 0 und 3 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[0,42],"error":"Index muss zwischen 0 und 3 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[-2147483648,42],"error":"Index muss zwischen 0 und 3 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[42,42],"error":"Index muss zwischen 0 und 3 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[255,7],"error":"Index muss zwischen 0 und 3 liegen: 7","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[-1,-2147483648],"error":"Index muss zwischen 0 und 3 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[7,255],"error":"Index muss zwischen 0 und 3 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[-100,100],"error":"Index muss zwischen 0 und 3 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[-1,100],"error":"Index muss zwischen 0 und 3 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[-100,2],"ok":-1,"post":true}
+{"fn":"getShort","args":[-1,2],"ok":-1,"post":true}
+{"fn":"getShort","args":[0,2],"ok":0,"post":true}
+{"fn":"getShort","args":[9223372036854775807,100],"error":"Index muss zwischen 0 und 3 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[-1,255],"error":"Index muss zwischen 0 und 3 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[-1,-100],"error":"Index muss zwischen 0 und 3 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[-1,-1],"error":"Index muss zwischen 0 und 3 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[-100,-100],"error":"Index muss zwischen 0 und 3 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[100,-1],"error":"Index muss zwischen 0 und 3 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[0,-2147483648],"error":"Index muss zwischen 0 und 3 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[-1,7],"error":"Index muss zwischen 0 und 3 liegen: 7","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[255,255],"error":"Index muss zwischen 0 und 3 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[0,-100],"error":"Index muss zwischen 0 und 3 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[100,42],"error":"Index muss zwischen 0 und 3 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[7,-100],"error":"Index muss zwischen 0 und 3 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[1,100],"error":"Index muss zwischen 0 und 3 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[42,2],"ok":0,"post":true}
+{"fn":"getShort","args":[-100,255],"error":"Index muss zwischen 0 und 3 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[0,1],"ok":0,"post":true}
+{"fn":"getShort","args":[2,2],"ok":0,"post":true}
+{"fn":"getShort","args":[255,-1],"error":"Index muss zwischen 0 und 3 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[0,0],"ok":0,"post":true}
+{"fn":"getShort","args":[2147483647,-2147483648],"error":"Index muss zwischen 0 und 3 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[100,-2147483648],"error":"Index muss zwischen 0 und 3 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[2,1],"ok":0,"post":true}
+{"fn":"getShort","args":[2147483647,255],"error":"Index muss zwischen 0 und 3 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[2147483647,42],"error":"Index muss zwischen 0 und 3 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getShort","args":[-7,2],"ok":-1,"post":true}
+{"fn":"getShort","args":[2147483648,2],"ok":-32768,"post":true}
+{"fn":"getShort","args":[-2147483649,2],"ok":32767,"post":true}
+{"fn":"getShort","args":[9007199254740993,2],"ok":0,"post":true}
+{"fn":"getShort","args":[-9223372036854775808,2],"ok":0,"post":true}
+{"fn":"getShort","args":[2147483647,-7],"error":"Index muss zwischen 0 und 3 liegen: -7","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[-1,255,7],"error":"Index muss zwischen 0 und 3 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[-100,100,1],"error":"Index muss zwischen 0 und 3 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[-100,1,100],"ok":-281041185013860,"post":true}
+{"fn":"setShort","args":[2147483647,255,2],"error":"Index muss zwischen 0 und 3 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[255,2147483647,1],"error":"Index muss zwischen 0 und 3 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[42,-1,-100],"error":"Index muss zwischen 0 und 3 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[-1,100,1],"error":"Index muss zwischen 0 und 3 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[7,100,2],"error":"Index muss zwischen 0 und 3 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[-2147483648,1,-1],"ok":-2147483648,"post":true}
+{"fn":"setShort","args":[2,2147483647,2],"error":"Index muss zwischen 0 und 3 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[2147483647,7,1],"error":"Index muss zwischen 0 und 3 liegen: 7","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[2147483647,1,7],"ok":32212254719,"post":true}
+{"fn":"setShort","args":[-2147483648,1,100],"ok":-281043332497408,"post":true}
+{"fn":"setShort","args":[-2147483648,1,-100],"ok":-427349245952,"post":true}
+{"fn":"setShort","args":[255,1,0],"ok":255,"post":true}
+{"fn":"setShort","args":[-100,-100,-1],"error":"Index muss zwischen 0 und 3 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[-2147483648,0,-100],"ok":-27866024841838592,"post":true}
+{"fn":"setShort","args":[2,0,0],"ok":2,"post":true}
+{"fn":"setShort","args":[42,-2147483648,-1],"error":"Index muss zwischen 0 und 3 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[-2147483648,42,1],"error":"Index muss zwischen 0 und 3 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[100,-1,-1],"error":"Index muss zwischen 0 und 3 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[0,-1,1],"error":"Index muss zwischen 0 und 3 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[-100,100,0],"error":"Index muss zwischen 0 und 3 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[7,-2147483648,-100],"error":"Index muss zwischen 0 und 3 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[-1,0,-100],"ok":-27866022694354945,"post":true}
+{"fn":"setShort","args":[100,-100,-1],"error":"Index muss zwischen 0 und 3 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[0,1,-100],"ok":281045479981056,"post":true}
+{"fn":"setShort","args":[42,-1,100],"error":"Index muss zwischen 0 und 3 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[255,100,-1],"error":"Index muss zwischen 0 und 3 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[-100,7,-100],"error":"Index muss zwischen 0 und 3 liegen: 7","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[255,255,1],"error":"Index muss zwischen 0 und 3 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[42,-1,-1],"error":"Index muss zwischen 0 und 3 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[-1,-1,42],"error":"Index muss zwischen 0 und 3 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[2,255,1],"error":"Index muss zwischen 0 und 3 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[-100,0,0],"ok":281474976710556,"post":true}
+{"fn":"setShort","args":[-1,2147483647,255],"error":"Index muss zwischen 0 und 3 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[-2147483648,100,100],"error":"Index muss zwischen 0 und 3 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[2147483647,42,-100],"error":"Index muss zwischen 0 und 3 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[1,-2147483648,1],"error":"Index muss zwischen 0 und 3 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[42,255,-1],"error":"Index muss zwischen 0 und 3 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[7,0,42],"ok":11821949021847559,"post":true}
+{"fn":"setShort","args":[9223372036854775807,42,7],"error":"Index muss zwischen 0 und 3 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[0,2147483647,2],"error":"Index muss zwischen 0 und 3 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[42,2,100],"ok":6553642,"post":true}
+{"fn":"setShort","args":[0,42,7],"error":"Index muss zwischen 0 und 3 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[255,-2147483648,-100],"error":"Index muss zwischen 0 und 3 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[2147483647,-100,2],"error":"Index muss zwischen 0 und 3 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[-100,0,1],"ok":562949953421212,"post":true}
+{"fn":"setShort","args":[-2147483648,42,255],"error":"Index muss zwischen 0 und 3 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[2147483647,-2147483648,-100],"error":"Index muss zwischen 0 und 3 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[2147483647,2147483647,42],"error":"Index muss zwischen 0 und 3 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[100,0,255],"ok":71776119061217380,"post":true}
+{"fn":"setShort","args":[2147483647,7,7],"error":"Index muss zwischen 0 und 3 liegen: 7","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[255,-100,1],"error":"Index muss zwischen 0 und 3 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[1,-100,1],"error":"Index muss zwischen 0 und 3 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[7,2,0],"ok":7,"post":true}
+{"fn":"setShort","args":[0,0,1],"ok":281474976710656,"post":true}
+{"fn":"setShort","args":[1,-100,42],"error":"Index muss zwischen 0 und 3 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[1,-100,100],"error":"Index muss zwischen 0 und 3 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[9223372036854775807,1,-1],"ok":9223372036854775807,"post":true}
+{"fn":"setShort","args":[7,2147483647,-100],"error":"Index muss zwischen 0 und 3 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[-2147483648,2,-1],"ok":-65536,"post":true}
+{"fn":"setShort","args":[100,-1,100],"error":"Index muss zwischen 0 und 3 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[100,-100,0],"error":"Index muss zwischen 0 und 3 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[100,255,1],"error":"Index muss zwischen 0 und 3 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[42,7,7],"error":"Index muss zwischen 0 und 3 liegen: 7","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[2,100,42],"error":"Index muss zwischen 0 und 3 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[100,7,100],"error":"Index muss zwischen 0 und 3 liegen: 7","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[9223372036854775807,-2147483648,0],"error":"Index muss zwischen 0 und 3 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[-2147483648,0,1],"ok":562947805937664,"post":true}
+{"fn":"setShort","args":[1,100,-1],"error":"Index muss zwischen 0 und 3 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[0,1,1],"ok":4294967296,"post":true}
+{"fn":"setShort","args":[0,1,2],"ok":8589934592,"post":true}
+{"fn":"setShort","args":[0,7,-1],"error":"Index muss zwischen 0 und 3 liegen: 7","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[-1,100,2],"error":"Index muss zwischen 0 und 3 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[42,7,2],"error":"Index muss zwischen 0 und 3 liegen: 7","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[9223372036854775807,-1,42],"error":"Index muss zwischen 0 und 3 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[-100,100,-100],"error":"Index muss zwischen 0 und 3 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[-1,-100,42],"error":"Index muss zwischen 0 und 3 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[255,2,-100],"ok":4288413951,"post":true}
+{"fn":"setShort","args":[-2147483648,255,255],"error":"Index muss zwischen 0 und 3 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[-1,-1,7],"error":"Index muss zwischen 0 und 3 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[2147483647,0,-1],"ok":-281472829227009,"post":true}
+{"fn":"setShort","args":[1,7,255],"error":"Index muss zwischen 0 und 3 liegen: 7","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[7,2147483647,7],"error":"Index muss zwischen 0 und 3 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[-100,1,7],"ok":-281440616972388,"post":true}
+{"fn":"setShort","args":[-100,7,-1],"error":"Index muss zwischen 0 und 3 liegen: 7","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[0,255,-1],"error":"Index muss zwischen 0 und 3 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[-1,2,2],"ok":-4294770689,"post":true}
+{"fn":"setShort","args":[2147483647,-100,-1],"error":"Index muss zwischen 0 und 3 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[42,42,0],"error":"Index muss zwischen 0 und 3 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[42,100,255],"error":"Index muss zwischen 0 und 3 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[2147483647,2,255],"ok":16777215,"post":true}
+{"fn":"setShort","args":[100,-100,42],"error":"Index muss zwischen 0 und 3 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[1,1,7],"ok":30064771073,"post":true}
+{"fn":"setShort","args":[1,1,-1],"ok":281470681743361,"post":true}
+{"fn":"setShort","args":[2147483647,0,7],"ok":1970326984458239,"post":true}
+{"fn":"setShort","args":[-2147483648,1,42],"ok":-281292440600576,"post":true}
+{"fn":"setShort","args":[0,-2147483648,-100],"error":"Index muss zwischen 0 und 3 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[-1,1,1],"ok":-281466386776065,"post":true}
+{"fn":"setShort","args":[0,255,1],"error":"Index muss zwischen 0 und 3 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[9223372036854775807,100,100],"error":"Index muss zwischen 0 und 3 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[2,2147483647,-1],"error":"Index muss zwischen 0 und 3 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[7,1,7],"ok":30064771079,"post":true}
+{"fn":"setShort","args":[2,0,2],"ok":562949953421314,"post":true}
+{"fn":"setShort","args":[2147483647,100,2],"error":"Index muss zwischen 0 und 3 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[1,2147483647,-100],"error":"Index muss zwischen 0 und 3 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[100,255,255],"error":"Index muss zwischen 0 und 3 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[9223372036854775807,100,1],"error":"Index muss zwischen 0 und 3 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[42,42,1],"error":"Index muss zwischen 0 und 3 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[0,-1,0],"error":"Index muss zwischen 0 und 3 liegen: -1","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[0,-2147483648,100],"error":"Index muss zwischen 0 und 3 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[-2147483648,0,-1],"ok":-2147483648,"post":true}
+{"fn":"setShort","args":[1,100,-100],"error":"Index muss zwischen 0 und 3 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[7,-100,1],"error":"Index muss zwischen 0 und 3 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[7,42,42],"error":"Index muss zwischen 0 und 3 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[-1,100,42],"error":"Index muss zwischen 0 und 3 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[255,7,1],"error":"Index muss zwischen 0 und 3 liegen: 7","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[2147483647,2,2],"ok":196607,"post":true}
+{"fn":"setShort","args":[1,0,255],"ok":71776119061217281,"post":true}
+{"fn":"setShort","args":[7,1,1],"ok":4294967303,"post":true}
+{"fn":"setShort","args":[100,100,255],"error":"Index muss zwischen 0 und 3 liegen: 100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[1,42,100],"error":"Index muss zwischen 0 und 3 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[255,7,255],"error":"Index muss zwischen 0 und 3 liegen: 7","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[42,-100,42],"error":"Index muss zwischen 0 und 3 liegen: -100","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[42,255,7],"error":"Index muss zwischen 0 und 3 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[-1,42,100],"error":"Index muss zwischen 0 und 3 liegen: 42","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[100,1,2],"ok":8589934692,"post":true}
+{"fn":"setShort","args":[2147483647,255,-100],"error":"Index muss zwischen 0 und 3 liegen: 255","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[2147483647,1,-1],"ok":281472829227007,"post":true}
+{"fn":"setShort","args":[255,2147483647,-7],"error":"Index muss zwischen 0 und 3 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[255,2147483647,-1],"error":"Index muss zwischen 0 und 3 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"setShort","args":[255,2147483647,0],"error":"Index muss zwischen 0 und 3 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true}
+{"fn":"getHighInt","args":[4575657224631746560],"ok":1065353216,"post":true,"from":{"source":"inputs","line":1,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getHighFloat","args":[4575657224631746560],"ok":1.0,"post":true,"from":{"source":"inputs","line":2,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getLowInt","args":[4575657224631746560],"ok":-1071644672,"post":true,"from":{"source":"inputs","line":3,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getLowFloat","args":[4575657224631746560],"ok":-2.5,"post":true,"from":{"source":"inputs","line":4,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getHighInt","args":[-9223372036854775808],"ok":-2147483648,"post":true,"from":{"source":"inputs","line":5,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getHighFloat","args":[-9223372036854775808],"ok":{"$num":"-0"},"post":true,"from":{"source":"inputs","line":6,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getLowInt","args":[-9223372036854775808],"ok":0,"post":true,"from":{"source":"inputs","line":7,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getLowFloat","args":[-9223372036854775808],"ok":0.0,"post":true,"from":{"source":"inputs","line":8,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getHighInt","args":[9187343244122390528],"ok":2139095040,"post":true,"from":{"source":"inputs","line":9,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getHighFloat","args":[9187343244122390528],"ok":{"$num":"Infinity"},"post":true,"from":{"source":"inputs","line":10,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getLowInt","args":[9187343244122390528],"ok":-8388608,"post":true,"from":{"source":"inputs","line":11,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getLowFloat","args":[9187343244122390528],"ok":{"$num":"-Infinity"},"post":true,"from":{"source":"inputs","line":12,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getHighInt","args":[9205377652892893185],"ok":2143294004,"post":true,"from":{"source":"inputs","line":13,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getHighFloat","args":[9205377652892893185],"ok":{"$num":"NaN"},"post":true,"from":{"source":"inputs","line":14,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getLowInt","args":[9205377652892893185],"ok":1,"post":true,"from":{"source":"inputs","line":15,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getLowFloat","args":[9205377652892893185],"ok":1.401298464324817e-45,"post":true,"from":{"source":"inputs","line":16,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getHighInt","args":[36028799158059007],"ok":8388608,"post":true,"from":{"source":"inputs","line":17,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getHighFloat","args":[36028799158059007],"ok":1.1754943508222875e-38,"post":true,"from":{"source":"inputs","line":18,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getLowInt","args":[36028799158059007],"ok":2139095039,"post":true,"from":{"source":"inputs","line":19,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getLowFloat","args":[36028799158059007],"ok":3.4028234663852886e38,"post":true,"from":{"source":"inputs","line":20,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getHighInt","args":[2147483648],"ok":0,"post":true,"from":{"source":"inputs","line":21,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getHighFloat","args":[2147483648],"ok":0.0,"post":true,"from":{"source":"inputs","line":22,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getLowInt","args":[2147483648],"ok":-2147483648,"post":true,"from":{"source":"inputs","line":23,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getLowFloat","args":[2147483648],"ok":{"$num":"-0"},"post":true,"from":{"source":"inputs","line":24,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getHighInt","args":[-1],"ok":-1,"post":true,"from":{"source":"inputs","line":25,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getHighFloat","args":[-1],"ok":{"$num":"NaN"},"post":true,"from":{"source":"inputs","line":26,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getLowInt","args":[-1],"ok":-1,"post":true,"from":{"source":"inputs","line":27,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getLowFloat","args":[-1],"ok":{"$num":"NaN"},"post":true,"from":{"source":"inputs","line":28,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"packBytes","args":[[]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true,"from":{"source":"inputs","line":30,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"packBytes","args":[[1,1,1,1,1,1,1]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true,"from":{"source":"inputs","line":31,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"packBytes","args":[[1,1,1,1,1,1,1,1,1]],"error":"Array muss genau 8 Bytes lang sein.","error_type":"IllegalArgumentException","post":true,"from":{"source":"inputs","line":32,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"packBytes","args":[[-128,-1,0,1,2,3,4,127]],"ok":-9151595913464839041,"post":true,"from":{"source":"inputs","line":33,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"packBytes","args":[[127,-1,-1,-1,-1,-1,-1,-1]],"ok":9223372036854775807,"post":true,"from":{"source":"inputs","line":34,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"packBytes","args":[[-1,-1,-1,-1,-1,-1,-1,-1]],"ok":-1,"post":true,"from":{"source":"inputs","line":35,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"unpackBytes","args":[-9223090012139028481],"ok":[-128,1,0,127,-2,-1,-1,-1],"post":true,"from":{"source":"inputs","line":36,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"unpackBytes","args":[-1],"ok":[-1,-1,-1,-1,-1,-1,-1,-1],"post":true,"from":{"source":"inputs","line":37,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"unpackBytes","args":[-9223372036854775808],"ok":[-128,0,0,0,0,0,0,0],"post":true,"from":{"source":"inputs","line":38,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"unpackBytes","args":[9223372036854775807],"ok":[127,-1,-1,-1,-1,-1,-1,-1],"post":true,"from":{"source":"inputs","line":39,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[-9223090012139028481,-2147483648],"error":"Index muss zwischen 0 und 7 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true,"from":{"source":"inputs","line":40,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[-9223090012139028481,-2147483648,-128],"error":"Index muss zwischen 0 und 7 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true,"from":{"source":"inputs","line":41,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[-9223090012139028481,-1],"error":"Index muss zwischen 0 und 7 liegen: -1","error_type":"IndexOutOfBoundsException","post":true,"from":{"source":"inputs","line":42,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[-9223090012139028481,-1,127],"error":"Index muss zwischen 0 und 7 liegen: -1","error_type":"IndexOutOfBoundsException","post":true,"from":{"source":"inputs","line":43,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[-9223090012139028481,0],"ok":-128,"post":true,"from":{"source":"inputs","line":44,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[-9223090012139028481,0,-128],"ok":-9223090012139028481,"post":true,"from":{"source":"inputs","line":45,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[-9223090012139028481,1],"ok":1,"post":true,"from":{"source":"inputs","line":46,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[-9223090012139028481,1,127],"ok":-9187624165073485825,"post":true,"from":{"source":"inputs","line":47,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[-9223090012139028481,2],"ok":0,"post":true,"from":{"source":"inputs","line":48,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[-9223090012139028481,2,-128],"ok":-9222949274650673153,"post":true,"from":{"source":"inputs","line":49,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[-9223090012139028481,3],"ok":127,"post":true,"from":{"source":"inputs","line":50,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[-9223090012139028481,3,127],"ok":-9223090012139028481,"post":true,"from":{"source":"inputs","line":51,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[-9223090012139028481,4],"ok":-2,"post":true,"from":{"source":"inputs","line":52,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[-9223090012139028481,4,-128],"ok":-9223090014252957697,"post":true,"from":{"source":"inputs","line":53,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[-9223090012139028481,5],"ok":-1,"post":true,"from":{"source":"inputs","line":54,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[-9223090012139028481,5,127],"ok":-9223090012147417089,"post":true,"from":{"source":"inputs","line":55,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[-9223090012139028481,6],"ok":-1,"post":true,"from":{"source":"inputs","line":56,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[-9223090012139028481,6,-128],"ok":-9223090012139060993,"post":true,"from":{"source":"inputs","line":57,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[-9223090012139028481,7],"ok":-1,"post":true,"from":{"source":"inputs","line":58,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[-9223090012139028481,7,127],"ok":-9223090012139028609,"post":true,"from":{"source":"inputs","line":59,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[-9223090012139028481,8],"error":"Index muss zwischen 0 und 7 liegen: 8","error_type":"IndexOutOfBoundsException","post":true,"from":{"source":"inputs","line":60,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[-9223090012139028481,8,-128],"error":"Index muss zwischen 0 und 7 liegen: 8","error_type":"IndexOutOfBoundsException","post":true,"from":{"source":"inputs","line":61,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[-9223090012139028481,2147483647],"error":"Index muss zwischen 0 und 7 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true,"from":{"source":"inputs","line":62,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[-9223090012139028481,2147483647,127],"error":"Index muss zwischen 0 und 7 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true,"from":{"source":"inputs","line":63,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"unpackShorts","args":[-9223090012139028481],"ok":[-32767,127,-257,-1],"post":true,"from":{"source":"inputs","line":64,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"unpackShorts","args":[-1],"ok":[-1,-1,-1,-1],"post":true,"from":{"source":"inputs","line":65,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"unpackShorts","args":[-9223372036854775808],"ok":[-32768,0,0,0],"post":true,"from":{"source":"inputs","line":66,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"unpackShorts","args":[9223372036854775807],"ok":[32767,-1,-1,-1],"post":true,"from":{"source":"inputs","line":67,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[-9223090012139028481,-2147483648],"error":"Index muss zwischen 0 und 3 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true,"from":{"source":"inputs","line":68,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[-9223090012139028481,-2147483648,-32768],"error":"Index muss zwischen 0 und 3 liegen: -2147483648","error_type":"IndexOutOfBoundsException","post":true,"from":{"source":"inputs","line":69,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[-9223090012139028481,-1],"error":"Index muss zwischen 0 und 3 liegen: -1","error_type":"IndexOutOfBoundsException","post":true,"from":{"source":"inputs","line":70,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[-9223090012139028481,-1,32767],"error":"Index muss zwischen 0 und 3 liegen: -1","error_type":"IndexOutOfBoundsException","post":true,"from":{"source":"inputs","line":71,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[-9223090012139028481,0],"ok":-32767,"post":true,"from":{"source":"inputs","line":72,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[-9223090012139028481,0,-32768],"ok":-9223371487115739137,"post":true,"from":{"source":"inputs","line":73,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[-9223090012139028481,1],"ok":127,"post":true,"from":{"source":"inputs","line":74,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[-9223090012139028481,1,32767],"ok":-9222949824406487041,"post":true,"from":{"source":"inputs","line":75,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[-9223090012139028481,2],"ok":-257,"post":true,"from":{"source":"inputs","line":76,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[-9223090012139028481,2,-32768],"ok":-9223090014269669377,"post":true,"from":{"source":"inputs","line":77,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[-9223090012139028481,3],"ok":-1,"post":true,"from":{"source":"inputs","line":78,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[-9223090012139028481,3,32767],"ok":-9223090012139061249,"post":true,"from":{"source":"inputs","line":79,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[-9223090012139028481,4],"error":"Index muss zwischen 0 und 3 liegen: 4","error_type":"IndexOutOfBoundsException","post":true,"from":{"source":"inputs","line":80,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[-9223090012139028481,4,-32768],"error":"Index muss zwischen 0 und 3 liegen: 4","error_type":"IndexOutOfBoundsException","post":true,"from":{"source":"inputs","line":81,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[-9223090012139028481,2147483647],"error":"Index muss zwischen 0 und 3 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true,"from":{"source":"inputs","line":82,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[-9223090012139028481,2147483647,32767],"error":"Index muss zwischen 0 und 3 liegen: 2147483647","error_type":"IndexOutOfBoundsException","post":true,"from":{"source":"inputs","line":83,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"packBytes","args":[[0,0,0,0,0,0,0,0]],"ok":0,"post":true,"from":{"source":"inputs","line":84,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"unpackBytes","args":[0],"ok":[0,0,0,0,0,0,0,0],"post":true,"from":{"source":"inputs","line":85,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[0,0],"ok":0,"post":true,"from":{"source":"inputs","line":86,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[0,0,-1],"ok":-72057594037927936,"post":true,"from":{"source":"inputs","line":87,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[0,1],"ok":0,"post":true,"from":{"source":"inputs","line":88,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[0,1,-1],"ok":71776119061217280,"post":true,"from":{"source":"inputs","line":89,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[0,2],"ok":0,"post":true,"from":{"source":"inputs","line":90,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[0,2,-1],"ok":280375465082880,"post":true,"from":{"source":"inputs","line":91,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[0,3],"ok":0,"post":true,"from":{"source":"inputs","line":92,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[0,3,-1],"ok":1095216660480,"post":true,"from":{"source":"inputs","line":93,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[0,4],"ok":0,"post":true,"from":{"source":"inputs","line":94,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[0,4,-1],"ok":4278190080,"post":true,"from":{"source":"inputs","line":95,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[0,5],"ok":0,"post":true,"from":{"source":"inputs","line":96,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[0,5,-1],"ok":16711680,"post":true,"from":{"source":"inputs","line":97,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[0,6],"ok":0,"post":true,"from":{"source":"inputs","line":98,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[0,6,-1],"ok":65280,"post":true,"from":{"source":"inputs","line":99,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[0,7],"ok":0,"post":true,"from":{"source":"inputs","line":100,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[0,7,-1],"ok":255,"post":true,"from":{"source":"inputs","line":101,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"unpackShorts","args":[0],"ok":[0,0,0,0],"post":true,"from":{"source":"inputs","line":102,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[0,0],"ok":0,"post":true,"from":{"source":"inputs","line":103,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[0,0,-1],"ok":-281474976710656,"post":true,"from":{"source":"inputs","line":104,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[0,1],"ok":0,"post":true,"from":{"source":"inputs","line":105,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[0,1,-1],"ok":281470681743360,"post":true,"from":{"source":"inputs","line":106,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[0,2],"ok":0,"post":true,"from":{"source":"inputs","line":107,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[0,2,-1],"ok":4294901760,"post":true,"from":{"source":"inputs","line":108,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[0,3],"ok":0,"post":true,"from":{"source":"inputs","line":109,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[0,3,-1],"ok":65535,"post":true,"from":{"source":"inputs","line":110,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"packBytes","args":[[-1,-1,-1,-1,-1,-1,-1,-1]],"ok":-1,"post":true,"from":{"source":"inputs","line":111,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"unpackBytes","args":[-1],"ok":[-1,-1,-1,-1,-1,-1,-1,-1],"post":true,"from":{"source":"inputs","line":112,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[-1,0],"ok":-1,"post":true,"from":{"source":"inputs","line":113,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[-1,0,0],"ok":72057594037927935,"post":true,"from":{"source":"inputs","line":114,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[-1,1],"ok":-1,"post":true,"from":{"source":"inputs","line":115,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[-1,1,0],"ok":-71776119061217281,"post":true,"from":{"source":"inputs","line":116,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[-1,2],"ok":-1,"post":true,"from":{"source":"inputs","line":117,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[-1,2,0],"ok":-280375465082881,"post":true,"from":{"source":"inputs","line":118,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[-1,3],"ok":-1,"post":true,"from":{"source":"inputs","line":119,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[-1,3,0],"ok":-1095216660481,"post":true,"from":{"source":"inputs","line":120,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[-1,4],"ok":-1,"post":true,"from":{"source":"inputs","line":121,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[-1,4,0],"ok":-4278190081,"post":true,"from":{"source":"inputs","line":122,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[-1,5],"ok":-1,"post":true,"from":{"source":"inputs","line":123,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[-1,5,0],"ok":-16711681,"post":true,"from":{"source":"inputs","line":124,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[-1,6],"ok":-1,"post":true,"from":{"source":"inputs","line":125,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[-1,6,0],"ok":-65281,"post":true,"from":{"source":"inputs","line":126,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[-1,7],"ok":-1,"post":true,"from":{"source":"inputs","line":127,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[-1,7,0],"ok":-256,"post":true,"from":{"source":"inputs","line":128,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"unpackShorts","args":[-1],"ok":[-1,-1,-1,-1],"post":true,"from":{"source":"inputs","line":129,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[-1,0],"ok":-1,"post":true,"from":{"source":"inputs","line":130,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[-1,0,0],"ok":281474976710655,"post":true,"from":{"source":"inputs","line":131,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[-1,1],"ok":-1,"post":true,"from":{"source":"inputs","line":132,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[-1,1,0],"ok":-281470681743361,"post":true,"from":{"source":"inputs","line":133,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[-1,2],"ok":-1,"post":true,"from":{"source":"inputs","line":134,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[-1,2,0],"ok":-4294901761,"post":true,"from":{"source":"inputs","line":135,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[-1,3],"ok":-1,"post":true,"from":{"source":"inputs","line":136,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[-1,3,0],"ok":-65536,"post":true,"from":{"source":"inputs","line":137,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"packBytes","args":[[127,-1,-1,-1,-1,-1,-1,-1]],"ok":9223372036854775807,"post":true,"from":{"source":"inputs","line":138,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"unpackBytes","args":[9223372036854775807],"ok":[127,-1,-1,-1,-1,-1,-1,-1],"post":true,"from":{"source":"inputs","line":139,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[9223372036854775807,0],"ok":127,"post":true,"from":{"source":"inputs","line":140,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[9223372036854775807,0,0],"ok":72057594037927935,"post":true,"from":{"source":"inputs","line":141,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[9223372036854775807,1],"ok":-1,"post":true,"from":{"source":"inputs","line":142,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[9223372036854775807,1,0],"ok":9151595917793558527,"post":true,"from":{"source":"inputs","line":143,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[9223372036854775807,2],"ok":-1,"post":true,"from":{"source":"inputs","line":144,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[9223372036854775807,2,0],"ok":9223091661389692927,"post":true,"from":{"source":"inputs","line":145,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[9223372036854775807,3],"ok":-1,"post":true,"from":{"source":"inputs","line":146,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[9223372036854775807,3,0],"ok":9223370941638115327,"post":true,"from":{"source":"inputs","line":147,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[9223372036854775807,4],"ok":-1,"post":true,"from":{"source":"inputs","line":148,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[9223372036854775807,4,0],"ok":9223372032576585727,"post":true,"from":{"source":"inputs","line":149,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[9223372036854775807,5],"ok":-1,"post":true,"from":{"source":"inputs","line":150,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[9223372036854775807,5,0],"ok":9223372036838064127,"post":true,"from":{"source":"inputs","line":151,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[9223372036854775807,6],"ok":-1,"post":true,"from":{"source":"inputs","line":152,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[9223372036854775807,6,0],"ok":9223372036854710527,"post":true,"from":{"source":"inputs","line":153,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[9223372036854775807,7],"ok":-1,"post":true,"from":{"source":"inputs","line":154,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[9223372036854775807,7,-128],"ok":9223372036854775680,"post":true,"from":{"source":"inputs","line":155,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"unpackShorts","args":[9223372036854775807],"ok":[32767,-1,-1,-1],"post":true,"from":{"source":"inputs","line":156,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[9223372036854775807,0],"ok":32767,"post":true,"from":{"source":"inputs","line":157,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[9223372036854775807,0,0],"ok":281474976710655,"post":true,"from":{"source":"inputs","line":158,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[9223372036854775807,1],"ok":-1,"post":true,"from":{"source":"inputs","line":159,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[9223372036854775807,1,0],"ok":9223090566173032447,"post":true,"from":{"source":"inputs","line":160,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[9223372036854775807,2],"ok":-1,"post":true,"from":{"source":"inputs","line":161,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[9223372036854775807,2,0],"ok":9223372032559874047,"post":true,"from":{"source":"inputs","line":162,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[9223372036854775807,3],"ok":-1,"post":true,"from":{"source":"inputs","line":163,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[9223372036854775807,3,-32768],"ok":9223372036854743040,"post":true,"from":{"source":"inputs","line":164,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"packBytes","args":[[-128,0,0,0,0,0,0,0]],"ok":-9223372036854775808,"post":true,"from":{"source":"inputs","line":165,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"unpackBytes","args":[-9223372036854775808],"ok":[-128,0,0,0,0,0,0,0],"post":true,"from":{"source":"inputs","line":166,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[-9223372036854775808,0],"ok":-128,"post":true,"from":{"source":"inputs","line":167,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[-9223372036854775808,0,-1],"ok":-72057594037927936,"post":true,"from":{"source":"inputs","line":168,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[-9223372036854775808,1],"ok":0,"post":true,"from":{"source":"inputs","line":169,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[-9223372036854775808,1,-1],"ok":-9151595917793558528,"post":true,"from":{"source":"inputs","line":170,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[-9223372036854775808,2],"ok":0,"post":true,"from":{"source":"inputs","line":171,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[-9223372036854775808,2,-1],"ok":-9223091661389692928,"post":true,"from":{"source":"inputs","line":172,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[-9223372036854775808,3],"ok":0,"post":true,"from":{"source":"inputs","line":173,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[-9223372036854775808,3,-1],"ok":-9223370941638115328,"post":true,"from":{"source":"inputs","line":174,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[-9223372036854775808,4],"ok":0,"post":true,"from":{"source":"inputs","line":175,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[-9223372036854775808,4,-1],"ok":-9223372032576585728,"post":true,"from":{"source":"inputs","line":176,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[-9223372036854775808,5],"ok":0,"post":true,"from":{"source":"inputs","line":177,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[-9223372036854775808,5,-1],"ok":-9223372036838064128,"post":true,"from":{"source":"inputs","line":178,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[-9223372036854775808,6],"ok":0,"post":true,"from":{"source":"inputs","line":179,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[-9223372036854775808,6,-1],"ok":-9223372036854710528,"post":true,"from":{"source":"inputs","line":180,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[-9223372036854775808,7],"ok":0,"post":true,"from":{"source":"inputs","line":181,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[-9223372036854775808,7,127],"ok":-9223372036854775681,"post":true,"from":{"source":"inputs","line":182,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"unpackShorts","args":[-9223372036854775808],"ok":[-32768,0,0,0],"post":true,"from":{"source":"inputs","line":183,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[-9223372036854775808,0],"ok":-32768,"post":true,"from":{"source":"inputs","line":184,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[-9223372036854775808,0,-1],"ok":-281474976710656,"post":true,"from":{"source":"inputs","line":185,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[-9223372036854775808,1],"ok":0,"post":true,"from":{"source":"inputs","line":186,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[-9223372036854775808,1,-1],"ok":-9223090566173032448,"post":true,"from":{"source":"inputs","line":187,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[-9223372036854775808,2],"ok":0,"post":true,"from":{"source":"inputs","line":188,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[-9223372036854775808,2,-1],"ok":-9223372032559874048,"post":true,"from":{"source":"inputs","line":189,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[-9223372036854775808,3],"ok":0,"post":true,"from":{"source":"inputs","line":190,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[-9223372036854775808,3,32767],"ok":-9223372036854743041,"post":true,"from":{"source":"inputs","line":191,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"packBytes","args":[[1,2,3,4,5,6,7,8]],"ok":72623859790382856,"post":true,"from":{"source":"inputs","line":192,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"unpackBytes","args":[72623859790382856],"ok":[1,2,3,4,5,6,7,8],"post":true,"from":{"source":"inputs","line":193,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[72623859790382856,0],"ok":1,"post":true,"from":{"source":"inputs","line":194,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[72623859790382856,0,-9],"ok":-647952080588896504,"post":true,"from":{"source":"inputs","line":195,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[72623859790382856,1],"ok":2,"post":true,"from":{"source":"inputs","line":196,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[72623859790382856,1,-8],"ok":141866704061204232,"post":true,"from":{"source":"inputs","line":197,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[72623859790382856,2],"ok":3,"post":true,"from":{"source":"inputs","line":198,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[72623859790382856,2,-7],"ok":72894339650815752,"post":true,"from":{"source":"inputs","line":199,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[72623859790382856,3],"ok":4,"post":true,"from":{"source":"inputs","line":200,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[72623859790382856,3,-6],"ok":72624916352337672,"post":true,"from":{"source":"inputs","line":201,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[72623859790382856,4],"ok":5,"post":true,"from":{"source":"inputs","line":202,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[72623859790382856,4,-5],"ok":72623863917577992,"post":true,"from":{"source":"inputs","line":203,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[72623859790382856,5],"ok":6,"post":true,"from":{"source":"inputs","line":204,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[72623859790382856,5,-4],"ok":72623859806504712,"post":true,"from":{"source":"inputs","line":205,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[72623859790382856,6],"ok":7,"post":true,"from":{"source":"inputs","line":206,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[72623859790382856,6,-3],"ok":72623859790445832,"post":true,"from":{"source":"inputs","line":207,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[72623859790382856,7],"ok":8,"post":true,"from":{"source":"inputs","line":208,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[72623859790382856,7,-2],"ok":72623859790383102,"post":true,"from":{"source":"inputs","line":209,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"unpackShorts","args":[72623859790382856],"ok":[258,772,1286,1800],"post":true,"from":{"source":"inputs","line":210,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[72623859790382856,0],"ok":258,"post":true,"from":{"source":"inputs","line":211,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[72623859790382856,0,-1801],"ok":-506933117256857848,"post":true,"from":{"source":"inputs","line":212,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[72623859790382856,1],"ok":772,"post":true,"from":{"source":"inputs","line":213,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[72623859790382856,1,-1287],"ok":72896491429431048,"post":true,"from":{"source":"inputs","line":214,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[72623859790382856,2],"ok":1286,"post":true,"from":{"source":"inputs","line":215,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[72623859790382856,2,-773],"ok":72623863950411528,"post":true,"from":{"source":"inputs","line":216,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[72623859790382856,3],"ok":1800,"post":true,"from":{"source":"inputs","line":217,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[72623859790382856,3,-259],"ok":72623859790446333,"post":true,"from":{"source":"inputs","line":218,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"packBytes","args":[[85,85,85,85,85,85,85,85]],"ok":6148914691236517205,"post":true,"from":{"source":"inputs","line":219,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"unpackBytes","args":[6148914691236517205],"ok":[85,85,85,85,85,85,85,85],"post":true,"from":{"source":"inputs","line":220,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[6148914691236517205,0],"ok":85,"post":true,"from":{"source":"inputs","line":221,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[6148914691236517205,0,-86],"ok":-6172933889249159851,"post":true,"from":{"source":"inputs","line":222,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[6148914691236517205,1],"ok":85,"post":true,"from":{"source":"inputs","line":223,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[6148914691236517205,1,-86],"ok":6172840064256922965,"post":true,"from":{"source":"inputs","line":224,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[6148914691236517205,2],"ok":85,"post":true,"from":{"source":"inputs","line":225,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[6148914691236517205,2,-86],"ok":6149008149724878165,"post":true,"from":{"source":"inputs","line":226,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[6148914691236517205,3],"ok":85,"post":true,"from":{"source":"inputs","line":227,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[6148914691236517205,3,-86],"ok":6148915056308737365,"post":true,"from":{"source":"inputs","line":228,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[6148914691236517205,4],"ok":85,"post":true,"from":{"source":"inputs","line":229,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[6148914691236517205,4,-86],"ok":6148914692662580565,"post":true,"from":{"source":"inputs","line":230,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[6148914691236517205,5],"ok":85,"post":true,"from":{"source":"inputs","line":231,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[6148914691236517205,5,-86],"ok":6148914691242087765,"post":true,"from":{"source":"inputs","line":232,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[6148914691236517205,6],"ok":85,"post":true,"from":{"source":"inputs","line":233,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[6148914691236517205,6,-86],"ok":6148914691236538965,"post":true,"from":{"source":"inputs","line":234,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[6148914691236517205,7],"ok":85,"post":true,"from":{"source":"inputs","line":235,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[6148914691236517205,7,-86],"ok":6148914691236517290,"post":true,"from":{"source":"inputs","line":236,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"unpackShorts","args":[6148914691236517205],"ok":[21845,21845,21845,21845],"post":true,"from":{"source":"inputs","line":237,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[6148914691236517205,0],"ok":21845,"post":true,"from":{"source":"inputs","line":238,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[6148914691236517205,0,-21846],"ok":-6149008516228754091,"post":true,"from":{"source":"inputs","line":239,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[6148914691236517205,1],"ok":21845,"post":true,"from":{"source":"inputs","line":240,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[6148914691236517205,1,-21846],"ok":6149008514797098325,"post":true,"from":{"source":"inputs","line":241,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[6148914691236517205,2],"ok":21845,"post":true,"from":{"source":"inputs","line":242,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[6148914691236517205,2,-21846],"ok":6148914692668151125,"post":true,"from":{"source":"inputs","line":243,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[6148914691236517205,3],"ok":21845,"post":true,"from":{"source":"inputs","line":244,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[6148914691236517205,3,-21846],"ok":6148914691236539050,"post":true,"from":{"source":"inputs","line":245,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"packBytes","args":[[-86,-86,-86,-86,-86,-86,-86,-86]],"ok":-6148914691236517206,"post":true,"from":{"source":"inputs","line":246,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"unpackBytes","args":[-6148914691236517206],"ok":[-86,-86,-86,-86,-86,-86,-86,-86],"post":true,"from":{"source":"inputs","line":247,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[-6148914691236517206,0],"ok":-86,"post":true,"from":{"source":"inputs","line":248,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[-6148914691236517206,0,85],"ok":6172933889249159850,"post":true,"from":{"source":"inputs","line":249,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[-6148914691236517206,1],"ok":-86,"post":true,"from":{"source":"inputs","line":250,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[-6148914691236517206,1,85],"ok":-6172840064256922966,"post":true,"from":{"source":"inputs","line":251,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[-6148914691236517206,2],"ok":-86,"post":true,"from":{"source":"inputs","line":252,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[-6148914691236517206,2,85],"ok":-6149008149724878166,"post":true,"from":{"source":"inputs","line":253,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[-6148914691236517206,3],"ok":-86,"post":true,"from":{"source":"inputs","line":254,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[-6148914691236517206,3,85],"ok":-6148915056308737366,"post":true,"from":{"source":"inputs","line":255,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[-6148914691236517206,4],"ok":-86,"post":true,"from":{"source":"inputs","line":256,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[-6148914691236517206,4,85],"ok":-6148914692662580566,"post":true,"from":{"source":"inputs","line":257,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[-6148914691236517206,5],"ok":-86,"post":true,"from":{"source":"inputs","line":258,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[-6148914691236517206,5,85],"ok":-6148914691242087766,"post":true,"from":{"source":"inputs","line":259,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[-6148914691236517206,6],"ok":-86,"post":true,"from":{"source":"inputs","line":260,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[-6148914691236517206,6,85],"ok":-6148914691236538966,"post":true,"from":{"source":"inputs","line":261,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[-6148914691236517206,7],"ok":-86,"post":true,"from":{"source":"inputs","line":262,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[-6148914691236517206,7,85],"ok":-6148914691236517291,"post":true,"from":{"source":"inputs","line":263,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"unpackShorts","args":[-6148914691236517206],"ok":[-21846,-21846,-21846,-21846],"post":true,"from":{"source":"inputs","line":264,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[-6148914691236517206,0],"ok":-21846,"post":true,"from":{"source":"inputs","line":265,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[-6148914691236517206,0,21845],"ok":6149008516228754090,"post":true,"from":{"source":"inputs","line":266,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[-6148914691236517206,1],"ok":-21846,"post":true,"from":{"source":"inputs","line":267,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[-6148914691236517206,1,21845],"ok":-6149008514797098326,"post":true,"from":{"source":"inputs","line":268,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[-6148914691236517206,2],"ok":-21846,"post":true,"from":{"source":"inputs","line":269,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[-6148914691236517206,2,21845],"ok":-6148914692668151126,"post":true,"from":{"source":"inputs","line":270,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[-6148914691236517206,3],"ok":-21846,"post":true,"from":{"source":"inputs","line":271,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[-6148914691236517206,3,21845],"ok":-6148914691236539051,"post":true,"from":{"source":"inputs","line":272,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"packBytes","args":[[17,34,51,68,85,102,119,-120]],"ok":1234605616436508552,"post":true,"from":{"source":"inputs","line":273,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"unpackBytes","args":[1234605616436508552],"ok":[17,34,51,68,85,102,119,-120],"post":true,"from":{"source":"inputs","line":274,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[1234605616436508552,0],"ok":17,"post":true,"from":{"source":"inputs","line":275,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[1234605616436508552,0,119],"ok":8584480208305158024,"post":true,"from":{"source":"inputs","line":276,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[1234605616436508552,1],"ok":34,"post":true,"from":{"source":"inputs","line":277,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[1234605616436508552,1,-120],"ok":1263316064060995464,"post":true,"from":{"source":"inputs","line":278,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[1234605616436508552,2],"ok":51,"post":true,"from":{"source":"inputs","line":279,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[1234605616436508552,2,-103],"ok":1234717766622541704,"post":true,"from":{"source":"inputs","line":280,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[1234605616436508552,3],"ok":68,"post":true,"from":{"source":"inputs","line":281,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[1234605616436508552,3,-86],"ok":1234606054523172744,"post":true,"from":{"source":"inputs","line":282,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[1234605616436508552,4],"ok":85,"post":true,"from":{"source":"inputs","line":283,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[1234605616436508552,4,-69],"ok":1234605618147784584,"post":true,"from":{"source":"inputs","line":284,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[1234605616436508552,5],"ok":102,"post":true,"from":{"source":"inputs","line":285,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[1234605616436508552,5,-52],"ok":1234605616443193224,"post":true,"from":{"source":"inputs","line":286,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[1234605616436508552,6],"ok":119,"post":true,"from":{"source":"inputs","line":287,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[1234605616436508552,6,-35],"ok":1234605616436534664,"post":true,"from":{"source":"inputs","line":288,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[1234605616436508552,7],"ok":-120,"post":true,"from":{"source":"inputs","line":289,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[1234605616436508552,7,-18],"ok":1234605616436508654,"post":true,"from":{"source":"inputs","line":290,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"unpackShorts","args":[1234605616436508552],"ok":[4386,13124,21862,30600],"post":true,"from":{"source":"inputs","line":291,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[1234605616436508552,0],"ok":4386,"post":true,"from":{"source":"inputs","line":292,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[1234605616436508552,0,-30601],"ok":-8613359393739212920,"post":true,"from":{"source":"inputs","line":293,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[1234605616436508552,1],"ok":13124,"post":true,"from":{"source":"inputs","line":294,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[1234605616436508552,1,-21863],"ok":1234736823392434056,"post":true,"from":{"source":"inputs","line":295,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[1234605616436508552,2],"ok":21862,"post":true,"from":{"source":"inputs","line":296,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[1234605616436508552,2,-13125],"ok":1234605618438567816,"post":true,"from":{"source":"inputs","line":297,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[1234605616436508552,3],"ok":30600,"post":true,"from":{"source":"inputs","line":298,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[1234605616436508552,3,-4387],"ok":1234605616436539101,"post":true,"from":{"source":"inputs","line":299,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"packBytes","args":[[127,-1,-128,0,-1,-1,0,0]],"ok":9223231303661322240,"post":true,"from":{"source":"inputs","line":300,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"unpackBytes","args":[9223231303661322240],"ok":[127,-1,-128,0,-1,-1,0,0],"post":true,"from":{"source":"inputs","line":301,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[9223231303661322240,0],"ok":127,"post":true,"from":{"source":"inputs","line":302,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[9223231303661322240,0,-1],"ok":-140733193453568,"post":true,"from":{"source":"inputs","line":303,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[9223231303661322240,1],"ok":-1,"post":true,"from":{"source":"inputs","line":304,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[9223231303661322240,1,-1],"ok":9223231303661322240,"post":true,"from":{"source":"inputs","line":305,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[9223231303661322240,2],"ok":-128,"post":true,"from":{"source":"inputs","line":306,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[9223231303661322240,2,0],"ok":9223090566172966912,"post":true,"from":{"source":"inputs","line":307,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[9223231303661322240,3],"ok":0,"post":true,"from":{"source":"inputs","line":308,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[9223231303661322240,3,0],"ok":9223231303661322240,"post":true,"from":{"source":"inputs","line":309,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[9223231303661322240,4],"ok":-1,"post":true,"from":{"source":"inputs","line":310,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[9223231303661322240,4,-1],"ok":9223231303661322240,"post":true,"from":{"source":"inputs","line":311,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[9223231303661322240,5],"ok":-1,"post":true,"from":{"source":"inputs","line":312,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[9223231303661322240,5,127],"ok":9223231303652933632,"post":true,"from":{"source":"inputs","line":313,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[9223231303661322240,6],"ok":0,"post":true,"from":{"source":"inputs","line":314,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[9223231303661322240,6,0],"ok":9223231303661322240,"post":true,"from":{"source":"inputs","line":315,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[9223231303661322240,7],"ok":0,"post":true,"from":{"source":"inputs","line":316,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[9223231303661322240,7,-128],"ok":9223231303661322368,"post":true,"from":{"source":"inputs","line":317,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"unpackShorts","args":[9223231303661322240],"ok":[32767,-32768,-1,0],"post":true,"from":{"source":"inputs","line":318,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[9223231303661322240,0],"ok":32767,"post":true,"from":{"source":"inputs","line":319,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[9223231303661322240,0,-1],"ok":-140733193453568,"post":true,"from":{"source":"inputs","line":320,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[9223231303661322240,1],"ok":-32768,"post":true,"from":{"source":"inputs","line":321,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[9223231303661322240,1,0],"ok":9223090566172966912,"post":true,"from":{"source":"inputs","line":322,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[9223231303661322240,2],"ok":-1,"post":true,"from":{"source":"inputs","line":323,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[9223231303661322240,2,32767],"ok":9223231301513838592,"post":true,"from":{"source":"inputs","line":324,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[9223231303661322240,3],"ok":0,"post":true,"from":{"source":"inputs","line":325,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[9223231303661322240,3,-32768],"ok":9223231303661355008,"post":true,"from":{"source":"inputs","line":326,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"packBytes","args":[[127,-128,0,0,-1,-128,0,0]],"ok":9187343244122390528,"post":true,"from":{"source":"inputs","line":327,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"unpackBytes","args":[9187343244122390528],"ok":[127,-128,0,0,-1,-128,0,0],"post":true,"from":{"source":"inputs","line":328,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[9187343244122390528,0],"ok":127,"post":true,"from":{"source":"inputs","line":329,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[9187343244122390528,0,-1],"ok":-36028792732385280,"post":true,"from":{"source":"inputs","line":330,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[9187343244122390528,1],"ok":-128,"post":true,"from":{"source":"inputs","line":331,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[9187343244122390528,1,-1],"ok":9223090566164643840,"post":true,"from":{"source":"inputs","line":332,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[9187343244122390528,2],"ok":0,"post":true,"from":{"source":"inputs","line":333,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[9187343244122390528,2,127],"ok":9187482882099118080,"post":true,"from":{"source":"inputs","line":334,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[9187343244122390528,3],"ok":0,"post":true,"from":{"source":"inputs","line":335,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[9187343244122390528,3,0],"ok":9187343244122390528,"post":true,"from":{"source":"inputs","line":336,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[9187343244122390528,4],"ok":-1,"post":true,"from":{"source":"inputs","line":337,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[9187343244122390528,4,-1],"ok":9187343244122390528,"post":true,"from":{"source":"inputs","line":338,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[9187343244122390528,5],"ok":-128,"post":true,"from":{"source":"inputs","line":339,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[9187343244122390528,5,-1],"ok":9187343244130713600,"post":true,"from":{"source":"inputs","line":340,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[9187343244122390528,6],"ok":0,"post":true,"from":{"source":"inputs","line":341,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[9187343244122390528,6,127],"ok":9187343244122423040,"post":true,"from":{"source":"inputs","line":342,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[9187343244122390528,7],"ok":0,"post":true,"from":{"source":"inputs","line":343,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[9187343244122390528,7,-128],"ok":9187343244122390656,"post":true,"from":{"source":"inputs","line":344,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"unpackShorts","args":[9187343244122390528],"ok":[32640,0,-128,0],"post":true,"from":{"source":"inputs","line":345,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[9187343244122390528,0],"ok":32640,"post":true,"from":{"source":"inputs","line":346,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[9187343244122390528,0,-1],"ok":-281470690131968,"post":true,"from":{"source":"inputs","line":347,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[9187343244122390528,1],"ok":0,"post":true,"from":{"source":"inputs","line":348,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[9187343244122390528,1,127],"ok":9187343789583237120,"post":true,"from":{"source":"inputs","line":349,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[9187343244122390528,2],"ok":-128,"post":true,"from":{"source":"inputs","line":350,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[9187343244122390528,2,-1],"ok":9187343244130713600,"post":true,"from":{"source":"inputs","line":351,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[9187343244122390528,3],"ok":0,"post":true,"from":{"source":"inputs","line":352,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[9187343244122390528,3,-32641],"ok":9187343244122423423,"post":true,"from":{"source":"inputs","line":353,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"packBytes","args":[[63,-128,0,0,64,0,0,0]],"ok":4575657222482165760,"post":true,"from":{"source":"inputs","line":354,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"unpackBytes","args":[4575657222482165760],"ok":[63,-128,0,0,64,0,0,0],"post":true,"from":{"source":"inputs","line":355,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[4575657222482165760,0],"ok":63,"post":true,"from":{"source":"inputs","line":356,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[4575657222482165760,0,-1],"ok":-36028795945222144,"post":true,"from":{"source":"inputs","line":357,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[4575657222482165760,1],"ok":-128,"post":true,"from":{"source":"inputs","line":358,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[4575657222482165760,1,-1],"ok":4611404544524419072,"post":true,"from":{"source":"inputs","line":359,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[4575657222482165760,2],"ok":0,"post":true,"from":{"source":"inputs","line":360,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[4575657222482165760,2,-1],"ok":4575937597947248640,"post":true,"from":{"source":"inputs","line":361,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[4575657222482165760,3],"ok":0,"post":true,"from":{"source":"inputs","line":362,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[4575657222482165760,3,-65],"ok":4575658042820919296,"post":true,"from":{"source":"inputs","line":363,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[4575657222482165760,4],"ok":64,"post":true,"from":{"source":"inputs","line":364,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[4575657222482165760,4,-1],"ok":4575657225686614016,"post":true,"from":{"source":"inputs","line":365,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[4575657222482165760,5],"ok":0,"post":true,"from":{"source":"inputs","line":366,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[4575657222482165760,5,-1],"ok":4575657222498877440,"post":true,"from":{"source":"inputs","line":367,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[4575657222482165760,6],"ok":0,"post":true,"from":{"source":"inputs","line":368,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[4575657222482165760,6,127],"ok":4575657222482198272,"post":true,"from":{"source":"inputs","line":369,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[4575657222482165760,7],"ok":0,"post":true,"from":{"source":"inputs","line":370,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[4575657222482165760,7,-64],"ok":4575657222482165952,"post":true,"from":{"source":"inputs","line":371,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"unpackShorts","args":[4575657222482165760],"ok":[16256,0,16384,0],"post":true,"from":{"source":"inputs","line":372,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[4575657222482165760,0],"ok":16256,"post":true,"from":{"source":"inputs","line":373,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[4575657222482165760,0,-1],"ok":-281473902968832,"post":true,"from":{"source":"inputs","line":374,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[4575657222482165760,1],"ok":0,"post":true,"from":{"source":"inputs","line":375,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[4575657222482165760,1,-16385],"ok":4575868324419731456,"post":true,"from":{"source":"inputs","line":376,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[4575657222482165760,2],"ok":16384,"post":true,"from":{"source":"inputs","line":377,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[4575657222482165760,2,-1],"ok":4575657225703325696,"post":true,"from":{"source":"inputs","line":378,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[4575657222482165760,3],"ok":0,"post":true,"from":{"source":"inputs","line":379,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[4575657222482165760,3,-16257],"ok":4575657222482215039,"post":true,"from":{"source":"inputs","line":380,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"packBytes","args":[[0,1,0,1,0,1,0,1]],"ok":281479271743489,"post":true,"from":{"source":"inputs","line":381,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"unpackBytes","args":[281479271743489],"ok":[0,1,0,1,0,1,0,1],"post":true,"from":{"source":"inputs","line":382,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[281479271743489,0],"ok":0,"post":true,"from":{"source":"inputs","line":383,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[281479271743489,0,-2],"ok":-143833708804112383,"post":true,"from":{"source":"inputs","line":384,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[281479271743489,1],"ok":1,"post":true,"from":{"source":"inputs","line":385,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[281479271743489,1,-1],"ok":71776123356250113,"post":true,"from":{"source":"inputs","line":386,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[281479271743489,2],"ok":0,"post":true,"from":{"source":"inputs","line":387,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[281479271743489,2,-2],"ok":560755225198593,"post":true,"from":{"source":"inputs","line":388,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[281479271743489,3],"ok":1,"post":true,"from":{"source":"inputs","line":389,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[281479271743489,3,-1],"ok":282570193436673,"post":true,"from":{"source":"inputs","line":390,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[281479271743489,4],"ok":0,"post":true,"from":{"source":"inputs","line":391,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[281479271743489,4,-2],"ok":281483533156353,"post":true,"from":{"source":"inputs","line":392,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[281479271743489,5],"ok":1,"post":true,"from":{"source":"inputs","line":393,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[281479271743489,5,-1],"ok":281479288389633,"post":true,"from":{"source":"inputs","line":394,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[281479271743489,6],"ok":0,"post":true,"from":{"source":"inputs","line":395,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[281479271743489,6,-2],"ok":281479271808513,"post":true,"from":{"source":"inputs","line":396,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[281479271743489,7],"ok":1,"post":true,"from":{"source":"inputs","line":397,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[281479271743489,7,-1],"ok":281479271743743,"post":true,"from":{"source":"inputs","line":398,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"unpackShorts","args":[281479271743489],"ok":[1,1,1,1],"post":true,"from":{"source":"inputs","line":399,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[281479271743489,0],"ok":1,"post":true,"from":{"source":"inputs","line":400,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[281479271743489,0,-2],"ok":-562945658388479,"post":true,"from":{"source":"inputs","line":401,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[281479271743489,1],"ok":1,"post":true,"from":{"source":"inputs","line":402,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[281479271743489,1,-2],"ok":562941363552257,"post":true,"from":{"source":"inputs","line":403,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[281479271743489,2],"ok":1,"post":true,"from":{"source":"inputs","line":404,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[281479271743489,2,-2],"ok":281483566514177,"post":true,"from":{"source":"inputs","line":405,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[281479271743489,3],"ok":1,"post":true,"from":{"source":"inputs","line":406,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[281479271743489,3,-2],"ok":281479271809022,"post":true,"from":{"source":"inputs","line":407,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"packBytes","args":[[0,-1,0,-1,0,-1,0,-1]],"ok":71777214294589695,"post":true,"from":{"source":"inputs","line":408,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"unpackBytes","args":[71777214294589695],"ok":[0,-1,0,-1,0,-1,0,-1],"post":true,"from":{"source":"inputs","line":409,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[71777214294589695,0],"ok":0,"post":true,"from":{"source":"inputs","line":410,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[71777214294589695,0,0],"ok":71777214294589695,"post":true,"from":{"source":"inputs","line":411,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[71777214294589695,1],"ok":-1,"post":true,"from":{"source":"inputs","line":412,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[71777214294589695,1,-1],"ok":71777214294589695,"post":true,"from":{"source":"inputs","line":413,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[71777214294589695,2],"ok":0,"post":true,"from":{"source":"inputs","line":414,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[71777214294589695,2,0],"ok":71777214294589695,"post":true,"from":{"source":"inputs","line":415,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[71777214294589695,3],"ok":-1,"post":true,"from":{"source":"inputs","line":416,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[71777214294589695,3,-1],"ok":71777214294589695,"post":true,"from":{"source":"inputs","line":417,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[71777214294589695,4],"ok":0,"post":true,"from":{"source":"inputs","line":418,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[71777214294589695,4,0],"ok":71777214294589695,"post":true,"from":{"source":"inputs","line":419,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[71777214294589695,5],"ok":-1,"post":true,"from":{"source":"inputs","line":420,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[71777214294589695,5,-1],"ok":71777214294589695,"post":true,"from":{"source":"inputs","line":421,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[71777214294589695,6],"ok":0,"post":true,"from":{"source":"inputs","line":422,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[71777214294589695,6,0],"ok":71777214294589695,"post":true,"from":{"source":"inputs","line":423,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[71777214294589695,7],"ok":-1,"post":true,"from":{"source":"inputs","line":424,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[71777214294589695,7,-1],"ok":71777214294589695,"post":true,"from":{"source":"inputs","line":425,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"unpackShorts","args":[71777214294589695],"ok":[255,255,255,255],"post":true,"from":{"source":"inputs","line":426,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[71777214294589695,0],"ok":255,"post":true,"from":{"source":"inputs","line":427,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[71777214294589695,0,-256],"ok":-72056498804555521,"post":true,"from":{"source":"inputs","line":428,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[71777214294589695,1],"ok":255,"post":true,"from":{"source":"inputs","line":429,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[71777214294589695,1,-256],"ok":72056494543012095,"post":true,"from":{"source":"inputs","line":430,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[71777214294589695,2],"ok":255,"post":true,"from":{"source":"inputs","line":431,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[71777214294589695,2,-256],"ok":71777218556068095,"post":true,"from":{"source":"inputs","line":432,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[71777214294589695,3],"ok":255,"post":true,"from":{"source":"inputs","line":433,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[71777214294589695,3,-256],"ok":71777214294654720,"post":true,"from":{"source":"inputs","line":434,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"packBytes","args":[[118,84,50,16,-2,-36,-70,-104]],"ok":8526495043095935640,"post":true,"from":{"source":"inputs","line":435,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"unpackBytes","args":[8526495043095935640],"ok":[118,84,50,16,-2,-36,-70,-104],"post":true,"from":{"source":"inputs","line":436,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[8526495043095935640,0],"ok":118,"post":true,"from":{"source":"inputs","line":437,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[8526495043095935640,0,103],"ok":7445631132527016600,"post":true,"from":{"source":"inputs","line":438,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[8526495043095935640,1],"ok":84,"post":true,"from":{"source":"inputs","line":439,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[8526495043095935640,1,69],"ok":8522272918445275800,"post":true,"from":{"source":"inputs","line":440,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[8526495043095935640,2],"ok":50,"post":true,"from":{"source":"inputs","line":441,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[8526495043095935640,2,35],"ok":8526478550421519000,"post":true,"from":{"source":"inputs","line":442,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[8526495043095935640,3],"ok":16,"post":true,"from":{"source":"inputs","line":443,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[8526495043095935640,3,1],"ok":8526494978671426200,"post":true,"from":{"source":"inputs","line":444,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[8526495043095935640,4],"ok":-2,"post":true,"from":{"source":"inputs","line":445,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[8526495043095935640,4,-17],"ok":8526495042844277400,"post":true,"from":{"source":"inputs","line":446,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[8526495043095935640,5],"ok":-36,"post":true,"from":{"source":"inputs","line":447,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[8526495043095935640,5,-51],"ok":8526495043094952600,"post":true,"from":{"source":"inputs","line":448,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[8526495043095935640,6],"ok":-70,"post":true,"from":{"source":"inputs","line":449,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[8526495043095935640,6,-85],"ok":8526495043095931800,"post":true,"from":{"source":"inputs","line":450,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getByte","args":[8526495043095935640,7],"ok":-104,"post":true,"from":{"source":"inputs","line":451,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setByte","args":[8526495043095935640,7,-119],"ok":8526495043095935625,"post":true,"from":{"source":"inputs","line":452,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"unpackShorts","args":[8526495043095935640],"ok":[30292,12816,-292,-17768],"post":true,"from":{"source":"inputs","line":453,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[8526495043095935640,0],"ok":30292,"post":true,"from":{"source":"inputs","line":454,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[8526495043095935640,0,17767],"ok":5001020959794969240,"post":true,"from":{"source":"inputs","line":455,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[8526495043095935640,1],"ok":12816,"post":true,"from":{"source":"inputs","line":456,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[8526495043095935640,1,291],"ok":8526441248630553240,"post":true,"from":{"source":"inputs","line":457,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[8526495043095935640,2],"ok":-292,"post":true,"from":{"source":"inputs","line":458,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[8526495043095935640,2,-12817],"ok":8526495042275097240,"post":true,"from":{"source":"inputs","line":459,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"getShort","args":[8526495043095935640,3],"ok":-17768,"post":true,"from":{"source":"inputs","line":460,"file":"rust/ports/bitpacking/inputs.jsonl"}}
+{"fn":"setShort","args":[8526495043095935640,3,-30293],"ok":8526495043095923115,"post":true,"from":{"source":"inputs","line":461,"file":"rust/ports/bitpacking/inputs.jsonl"}}

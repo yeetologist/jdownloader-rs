@@ -35,6 +35,8 @@ enum Error {
     Get(io::ErrorKind),
     #[error("expected HTTP 200, received {0}")]
     Status(StatusCode),
+    #[error("unexpected HTTP content encoding")]
+    Encoding,
     #[error("expected a full response with a single valid Content-Length")]
     Length,
     #[error("download failed: {0}")]
@@ -110,6 +112,13 @@ fn length(response: &Response<impl Read>) -> Result<u64, Error> {
         return Err(Error::Status(response.status()));
     }
     let headers = response.headers();
+    if headers
+        .get_all(header::CONTENT_ENCODING)
+        .iter()
+        .any(|value| !value.as_bytes().eq_ignore_ascii_case(b"identity"))
+    {
+        return Err(Error::Encoding);
+    }
     let mut lengths = headers.get_all(header::CONTENT_LENGTH).iter();
     let field = lengths.next().ok_or(Error::Length)?;
     if lengths.next().is_some()

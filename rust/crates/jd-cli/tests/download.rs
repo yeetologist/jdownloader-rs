@@ -129,6 +129,10 @@ fn rejects_bad_responses_without_publishing() -> io::Result<()> {
             "HTTP/1.1 206 Partial Content\r\nContent-Length: 3\r\n\r\nabc",
             None,
         ),
+        (
+            "HTTP/1.1 200 OK\r\nContent-Length: 3\r\nContent-Encoding: gzip\r\n\r\nabc",
+            None,
+        ),
         ("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nabc", None),
         ("HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nabc", None),
     ] {

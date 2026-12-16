@@ -1,5 +1,6 @@
 mod metadata;
 mod parser;
+pub mod payload;
 pub mod submit;
 pub use metadata::{CHECKED, DISABLED, Element, ElementType, ParsedField, TYPE_VALUE};
 pub use parser::FieldParser;

@@ -2,6 +2,7 @@ pub mod action;
 pub mod binary;
 pub mod bodymode;
 pub mod boundary;
+pub mod brotlidecode;
 mod case;
 pub mod chain;
 pub mod chunked;

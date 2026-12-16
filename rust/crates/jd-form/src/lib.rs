@@ -1,3 +1,4 @@
+pub mod extract;
 pub mod image;
 mod metadata;
 mod parser;

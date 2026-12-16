@@ -1,3 +1,5 @@
+use crate::{length, responseheaders::ResponseHeaders};
+
 pub const INVALID_STATUS: i32 = 999;
 pub const UNKNOWN_RESPONSE: &str = "unknown HTTP response";
 
@@ -138,41 +140,6 @@ fn split_lines(text: &str) -> Vec<&str> {
     lines
 }
 
-fn java_trim(text: &str) -> &str {
-    text.trim_matches(|c: char| c <= ' ')
-}
-
-fn field(line: &str) -> (Option<&str>, &str) {
-    let split = match line.find(": ") {
-        Some(i) if i > 0 => Some((i, i + 2)),
-        _ => line.find(':').filter(|&i| i > 0).map(|i| (i, i + 1)),
-    };
-    match split {
-        Some((key, value)) => (Some(java_trim(&line[..key])), java_trim(&line[value..])),
-        None => (None, java_trim(line)),
-    }
-}
-
-fn first_header<'a>(lines: &[&'a str], name: &str) -> Option<&'a str> {
-    lines.iter().find_map(|line| match field(line) {
-        (Some(key), value) if key.eq_ignore_ascii_case(name) => Some(value),
-        _ => None,
-    })
-}
-
-fn content_length(lines: &[&str]) -> Result<Option<usize>, Error> {
-    let Some(value) = first_header(lines, "Content-Length") else {
-        return Ok(None);
-    };
-    if value.is_empty() || !value.bytes().all(|b| b.is_ascii_digit()) {
-        return Ok(None);
-    }
-    let length: i64 = value
-        .parse()
-        .map_err(|_| Error::ContentLength(value.to_owned()))?;
-    Ok(Some(usize::try_from(length).unwrap_or(usize::MAX)))
-}
-
 fn parse_code(line: &[u8], (start, end): (usize, usize)) -> Result<(i32, Option<String>), Error> {
     let text = latin1(&line[start..end]);
     let status = text.parse().map_err(|_| Error::Status(text))?;
@@ -187,14 +154,15 @@ pub fn parse(bytes: &[u8]) -> Result<Response, Error> {
     }
     let first = line_end(bytes);
     let line = trim(&bytes[..first]);
-    let icy = http_code(line).is_none().then(|| icy_code(line)).flatten();
+    let code = http_code(line);
+    let icy = code.is_none().then(|| icy_code(line)).flatten();
     if let Some((_, end)) = icy {
         let rest = skip_space(line, end);
         if rest < line.len() {
             return Err(Error::Status(latin1(&line[rest..])));
         }
     }
-    let Some(code) = http_code(line) else {
+    let Some(code) = code else {
         return Ok(Response {
             status: INVALID_STATUS,
             message: Some(UNKNOWN_RESPONSE.to_owned()),
@@ -206,22 +174,30 @@ pub fn parse(bytes: &[u8]) -> Result<Response, Error> {
     let rest = &bytes[first..];
     let split = header_end(rest);
     let text = decode(&rest[..split]);
-    let lines = split_lines(&text);
+    let header_block = split_lines(&text).join("\n");
+    let headers = ResponseHeaders::parse(&header_block);
     let remaining = &rest[split..];
-    let chunked = first_header(&lines, "Transfer-Encoding")
+    let chunked = headers
+        .get("Transfer-Encoding")
         .is_some_and(|value| value.to_ascii_lowercase().contains("chunked"));
     if chunked {
         return Err(Error::Chunked);
     }
-    let body = match content_length(&lines)? {
-        Some(length) => &remaining[..length.min(remaining.len())],
-        None if status == 204 => &[],
-        None => remaining,
+    let field = headers.get("Content-Length");
+    let length = length::content_length(field)
+        .map_err(|_| Error::ContentLength(field.unwrap_or_default().to_owned()))?;
+    let body = if length >= 0 {
+        let limit = usize::try_from(length).unwrap_or(usize::MAX);
+        &remaining[..limit.min(remaining.len())]
+    } else if status == 204 {
+        &[]
+    } else {
+        remaining
     };
     Ok(Response {
         status,
         message,
-        header_block: lines.join("\n"),
+        header_block,
         body: body.to_vec(),
     })
 }

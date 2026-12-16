@@ -2,12 +2,14 @@
 pub enum Error {
     NumberFormat,
     IllegalArgument,
+    UnpairedSurrogate,
 }
 
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::NumberFormat => "invalid numeric entity",
+            Self::UnpairedSurrogate => "unpaired surrogate in decoded action",
             Self::IllegalArgument => "code point out of range",
         })
     }
@@ -282,15 +284,15 @@ const ENTITIES: [(&str, u16); 251] = [
     ("zwnj", 8204),
 ];
 
-#[must_use]
-pub fn decode(input: &str) -> String {
-    try_decode(input).unwrap_or_else(|_| input.to_owned())
+pub fn try_decode(input: &str) -> Result<String, Error> {
+    let units = decode_utf16(input)?;
+    String::from_utf16(&units).map_err(|_| Error::UnpairedSurrogate)
 }
 
-pub fn try_decode(input: &str) -> Result<String, Error> {
+pub fn decode_utf16(input: &str) -> Result<Vec<u16>, Error> {
     let units: Vec<u16> = input.encode_utf16().collect();
     let decoded = decode_units(&units)?;
-    Ok(String::from_utf16_lossy(trim(&decoded)))
+    Ok(trim(&decoded).to_vec())
 }
 
 fn decode_units(s: &[u16]) -> Result<Vec<u16>, Error> {

@@ -178,6 +178,9 @@ impl Plan {
             .await
             .map_err(Error::Checkpoint)?
             .ok_or(Error::Checkpoint(checkpoint::Error::Missing))?;
+        if cp.total.checked_mul(8).is_none() {
+            return Err(Error::Verify(integrity::Error::TooLong(cp.total)));
+        }
         let segments =
             Segments::new(cp.prefix, Some(cp.total), self.segment_size).map_err(Error::Plan)?;
         check(token)?;

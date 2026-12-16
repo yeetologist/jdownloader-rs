@@ -251,3 +251,140 @@ async fn cancelled_copy_aborts_and_precancel_prevents_tail_discard() -> Result {
     assert_eq!(repo.read(JOB).await?, Some(saved));
     Ok(())
 }
+
+#[tokio::test]
+async fn competing_generation_leaves_synced_bytes_for_explicit_reconciliation() -> Result {
+    let dir = tempdir()?;
+    let repo = Repository::create(dir.path().join("db")).await?;
+    let saved = repo.insert(JOB, 3).await?;
+    let plan = plan(2)?;
+    let token = CancelToken::default();
+    let peer = repo.clone();
+    let failure = plan
+        .run(&repo, tempfile()?, Tail::Reject, &token, |_| {
+            let peer = peer.clone();
+            std::thread::spawn(move || {
+                tokio::runtime::Builder::new_current_thread()
+                    .build()?
+                    .block_on(peer.advance(JOB, saved.generation, 0))
+                    .map_err(io::Error::other)
+            })
+            .join()
+            .map_err(|_| io::Error::other("peer failed"))??;
+            partial("bytes 0-1/3", b"ab".as_slice())
+        })
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        failure.error,
+        Error::Advance {
+            synced: 2,
+            source: jd_download::checkpoint::Error::Stale
+        }
+    ));
+    let current = repo.read(JOB).await?.ok_or("missing job")?;
+    assert_eq!(current.prefix, 0);
+    assert_ne!(current.generation, saved.generation);
+    let failure = plan
+        .run(&repo, failure.file, Tail::Reject, &token, unexpected)
+        .await
+        .unwrap_err();
+    assert!(matches!(failure.error, Error::Ahead { excess: 2 }));
+    let done = plan
+        .run(&repo, failure.file, Tail::Discard, &token, |req| {
+            if req.headers()[RANGE] == "bytes=0-1" {
+                partial("bytes 0-1/3", b"ab".as_slice())
+            } else {
+                partial("bytes 2-2/3", b"c".as_slice())
+            }
+        })
+        .await?;
+    assert_eq!(repo.read(JOB).await?, Some(done.checkpoint));
+    Ok(())
+}
+
+#[tokio::test]
+async fn generated_boundaries_cover_empty_complete_fragmented_and_corrupt_prefixes() -> Result {
+    use sha2::{Digest, Sha256};
+    let dir = tempdir()?;
+    let repo = Repository::create(dir.path().join("db")).await?;
+    let token = CancelToken::default();
+    let mut plan = plan(8192)?;
+    let data: Vec<u8> = (0..=255).cycle().take(24578).collect();
+    for (i, (total, prefix)) in [
+        (0, 0),
+        (1, 0),
+        (1, 1),
+        (8191, 1),
+        (8192, 0),
+        (8193, 1),
+        (16386, 1),
+        (24578, 0),
+        (24578, 24578),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        plan.job = JobId(u64::try_from(i)?);
+        let bytes = &data[..total];
+        plan.digest = <[u8; 32]>::from(Sha256::digest(bytes)).into();
+        let mut file = tempfile()?;
+        file.write_all(&bytes[..prefix])?;
+        file.sync_all()?;
+        let initial = repo.insert(plan.job, u64::try_from(total)?).await?;
+        repo.advance(plan.job, initial.generation, u64::try_from(prefix)?)
+            .await?;
+        let mut cursor = prefix;
+        let mut done = plan
+            .run(&repo, file, Tail::Reject, &token, |req| {
+                let start = cursor;
+                cursor = total.min(start + 8192);
+                let last = cursor - 1;
+                assert_eq!(req.headers()[RANGE], format!("bytes={start}-{last}"));
+                partial(
+                    &format!("bytes {start}-{last}/{total}"),
+                    &bytes[start..cursor],
+                )
+            })
+            .await?;
+        assert_eq!(cursor, total);
+        assert_eq!(done.checkpoint.prefix, u64::try_from(total)?);
+        if total > 0 {
+            done.file.write_all(&[255])?;
+            let failure = plan
+                .run(&repo, done.file, Tail::Reject, &token, unexpected)
+                .await
+                .unwrap_err();
+            assert!(matches!(
+                failure.error,
+                Error::Verify(integrity::Error::Mismatch { .. })
+            ));
+            assert_eq!(repo.read(plan.job).await?, Some(done.checkpoint));
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn impossible_digest_length_rejected_before_discard_or_fetch() -> Result {
+    let dir = tempdir()?;
+    let repo = Repository::create(dir.path().join("db")).await?;
+    let total = u64::MAX / 8 + 1;
+    let saved = repo.insert(JOB, total).await?;
+    let mut file = tempfile()?;
+    file.write_all(b"tail")?;
+    let failure = plan(1)?
+        .run(
+            &repo,
+            file,
+            Tail::Discard,
+            &CancelToken::default(),
+            unexpected,
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(failure.error,Error::Verify(integrity::Error::TooLong(n)) if n == total));
+    assert_eq!(failure.file.metadata()?.len(), 4);
+    assert_eq!(repo.read(JOB).await?, Some(saved));
+    Ok(())
+}

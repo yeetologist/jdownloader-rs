@@ -1,0 +1,188 @@
+use http::{HeaderMap, Response, StatusCode, header};
+use jd_download::{
+    destination::{self, Reservation, Root},
+    integrity::{Digest, HashWriter, ParseDigestError},
+    publish::Collision,
+    runner, transport,
+};
+use jd_form::cancel::CancelToken;
+use std::{
+    env,
+    ffi::OsString,
+    io::{self, Read},
+    path::{Path, PathBuf},
+    process::ExitCode,
+};
+use url::Url;
+
+const USAGE: &str = "Usage: jd-cli download URL --output PATH [--sha256 HEX]";
+
+#[derive(Debug, thiserror::Error)]
+enum Error {
+    #[error("{USAGE}")]
+    Usage,
+    #[error("expected an HTTP or HTTPS URL without credentials")]
+    Url,
+    #[error("expected a file path with a UTF-8 filename")]
+    Path,
+    #[error(transparent)]
+    Digest(#[from] ParseDigestError),
+    #[error(transparent)]
+    Destination(#[from] destination::Error),
+    #[error(transparent)]
+    Io(#[from] io::Error),
+    #[error("GET failed: {0}")]
+    Get(io::ErrorKind),
+    #[error("expected HTTP 200, received {0}")]
+    Status(StatusCode),
+    #[error("expected a full response with a single valid Content-Length")]
+    Length,
+    #[error("download failed: {0}")]
+    Run(#[source] runner::Error),
+}
+
+struct Download {
+    url: Url,
+    output: PathBuf,
+    digest: Option<Digest>,
+}
+
+impl Download {
+    fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Option<Self>, Error> {
+        let command = args.next().ok_or(Error::Usage)?;
+        if command == "--help" || command == "-h" {
+            return Ok(None);
+        }
+        if command != "download" {
+            return Err(Error::Usage);
+        }
+        let raw = args.next().ok_or(Error::Usage)?;
+        if raw == "--help" || raw == "-h" {
+            return Ok(None);
+        }
+        let url = Url::parse(raw.to_str().ok_or(Error::Url)?).map_err(|_| Error::Url)?;
+        if !matches!(url.scheme(), "http" | "https")
+            || !url.username().is_empty()
+            || url.password().is_some()
+        {
+            return Err(Error::Url);
+        }
+        let mut output = None;
+        let mut digest = None;
+        while let Some(flag) = args.next() {
+            let value = args.next().ok_or(Error::Usage)?;
+            match flag.to_str() {
+                Some("--output") if output.is_none() => output = Some(PathBuf::from(value)),
+                Some("--sha256") if digest.is_none() => {
+                    let hex = value.to_str().ok_or(Error::Usage)?;
+                    digest = Some(hex.to_ascii_lowercase().parse()?);
+                }
+                _ => return Err(Error::Usage),
+            }
+        }
+        Ok(Some(Self {
+            url,
+            output: output.ok_or(Error::Usage)?,
+            digest,
+        }))
+    }
+}
+
+fn reserve(path: &Path) -> Result<Reservation, Error> {
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or(Error::Path)?;
+    if !path
+        .as_os_str()
+        .as_encoded_bytes()
+        .ends_with(name.as_bytes())
+    {
+        return Err(Error::Path);
+    }
+    let parent = path.parent().ok_or(Error::Path)?;
+    let root = Root::approve_trusted(env::current_dir()?.join(parent))?;
+    Ok(root.reserve(name, Collision::Fail)?)
+}
+
+fn length(response: &Response<impl Read>) -> Result<u64, Error> {
+    if response.status() != StatusCode::OK {
+        return Err(Error::Status(response.status()));
+    }
+    let headers = response.headers();
+    let mut lengths = headers.get_all(header::CONTENT_LENGTH).iter();
+    let field = lengths.next().ok_or(Error::Length)?;
+    if lengths.next().is_some()
+        || headers.contains_key(header::TRANSFER_ENCODING)
+        || headers.contains_key(header::CONTENT_RANGE)
+        || !field.as_bytes().iter().all(u8::is_ascii_digit)
+    {
+        return Err(Error::Length);
+    }
+    field
+        .to_str()
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .ok_or(Error::Length)
+}
+
+fn save(
+    mut body: impl Read,
+    slot: Reservation,
+    total: u64,
+    digest: Option<Digest>,
+) -> io::Result<PathBuf> {
+    let mut stage = slot.stage(total).map_err(io::Error::other)?;
+    if let Some(expected) = digest {
+        let mut writer = HashWriter::new(&mut stage);
+        io::copy(&mut body, &mut writer)?;
+        writer.finish(total, expected).map_err(io::Error::other)?;
+    } else {
+        io::copy(&mut body, &mut stage)?;
+    }
+    stage.publish().map_err(io::Error::other)
+}
+
+async fn download(job: Download) -> Result<(), Error> {
+    let slot = reserve(&job.output)?;
+    let temp = tempfile::tempdir()?;
+    let db = temp.path().join("queue.db");
+    let token = CancelToken::default();
+    let client = transport::Client::new()?;
+    let response = client
+        .get(job.url.as_str(), &HeaderMap::new())
+        .map_err(|e| Error::Get(e.kind()))?;
+    let total = length(&response)?;
+    let mut input = Some((response.into_body(), slot));
+    let path = runner::run_one(&db, total, &token, 1, || {
+        let (body, slot) = input
+            .take()
+            .ok_or_else(|| io::Error::other("response already consumed"))?;
+        save(body, slot, total, job.digest)
+    })
+    .await
+    .map_err(Error::Run)?;
+    println!("Saved {total} bytes to {}", path.display());
+    Ok(())
+}
+
+fn run() -> Result<(), Error> {
+    let Some(job) = Download::parse(env::args_os().skip(1))? else {
+        println!("{USAGE}");
+        return Ok(());
+    };
+    tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()?
+        .block_on(download(job))
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("jd-cli: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}

@@ -4,3 +4,4 @@
 /rust/**/.rust-anything/
 /rust/data-record/
 /rust/requests.jsonl
+.jd-state/

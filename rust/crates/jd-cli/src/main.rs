@@ -1,3 +1,5 @@
+mod commands;
+mod queued;
 use http::{HeaderMap, Response, StatusCode, header};
 use jd_download::{
     destination::{self, Reservation, Root},
@@ -21,6 +23,20 @@ const USAGE: &str = "Usage: jd-cli download URL --output PATH [--sha256 HEX]";
 enum Error {
     #[error("{USAGE}")]
     Usage,
+    #[error(transparent)]
+    Command(#[from] commands::Error),
+    #[error(transparent)]
+    Catalog(#[from] jd_download::catalog::Error),
+    #[error(transparent)]
+    Recovery(#[from] jd_download::reconcile::Error),
+    #[error(transparent)]
+    Range(#[from] jd_download::rangeget::Error),
+    #[error(transparent)]
+    Parallel(#[from] jd_download::parallel::Error),
+    #[error(transparent)]
+    Integrity(#[from] jd_download::integrity::Error),
+    #[error("one or more downloads failed")]
+    Failed,
     #[error("expected an HTTP or HTTPS URL without credentials")]
     Url,
     #[error("expected a file path with a UTF-8 filename")]
@@ -176,8 +192,19 @@ async fn download(job: Download) -> Result<(), Error> {
 }
 
 fn run() -> Result<(), Error> {
-    let Some(job) = Download::parse(env::args_os().skip(1))? else {
-        println!("{USAGE}");
+    let mut args = env::args_os().skip(1).peekable();
+    if args
+        .peek()
+        .is_some_and(|s| s != "download" && s != "--help" && s != "-h")
+    {
+        let parsed = commands::parse(args)?;
+        return tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()?
+            .block_on(queued::run(parsed));
+    }
+    let Some(job) = Download::parse(args)? else {
+        println!("{USAGE}\n{}", commands::USAGE);
         return Ok(());
     };
     tokio::runtime::Builder::new_current_thread()

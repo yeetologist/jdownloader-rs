@@ -1,3 +1,6 @@
+mod parser;
+pub use parser::FieldParser;
+
 use std::collections::HashMap;
 
 #[derive(Clone, Debug, PartialEq, Eq)]

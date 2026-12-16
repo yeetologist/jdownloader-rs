@@ -7,6 +7,7 @@ pub mod cancel;
 mod case;
 pub mod chain;
 pub mod chunked;
+pub mod chunkreader;
 pub mod collision;
 pub mod context;
 pub mod cookiecache;

@@ -1,18 +1,31 @@
 # Java bridge progress
 
-**1 of 636 analyzer packages complete** (7202 source files in inventory). Additional packages with partial or unaudited ports: 1.
+**3 of 636 analyzer packages complete** (7202 source files in inventory). Additional packages with partial or unaudited ports: 4.
 
-1 of 2 ports have passing gate audits. 988 cases recorded; 740 matched in passing audits.
+10 of 10 ports have passing gate audits. 5821 cases recorded; 5821 matched in passing audits.
 
 | Analyzer package | Complete files | Exports / bridgeable | Parse errors | Status |
 | --- | ---: | ---: | ---: | --- |
 | `svn_browser/src/jd/utils/` | 1/1 | 3/3 | 0 | complete |
-| `svn_utils/src/org/appwork/utils/` | 0/89 | 2/77 | 0 | partial |
+| `svn_trunk/src/jd/nutils/` | 0/13 | 11/21 | 0 | partial |
+| `svn_trunk/src/org/jdownloader/api/toolbar/specialurls/` | 1/1 | 1/1 | 0 | complete |
+| `svn_utils/src/org/appwork/utils/` | 0/89 | 15/77 | 0 | partial |
+| `svn_utils/src/org/appwork/utils/encoding/` | 1/7 | 5/12 | 0 | partial |
+| `svn_utils/src/org/appwork/utils/net/` | 1/41 | 2/4 | 0 | partial |
+| `svn_utils/src/org/appwork/utils/validators/` | 1/1 | 1/1 | 0 | complete |
 
 | Port | Source | Exports | Recorded | Gate audit | Coverage gaps |
 | --- | --- | ---: | ---: | --- | --- |
+| [bitflags](ports/bitflags/rust-anything.json) | `BinaryLogic.java` | 2 | 365 | passed | containsAll: is variadic; containsNone: is variadic; containsSome: is variadic |
+| [bitpacking](ports/bitpacking/rust-anything.json) | `LongUtils.java` | 11 | 1186 | passed | unpackChars: uses `char`, a UTF-16 code unit; getChar: uses `char`, a UTF-16 code unit; setChar: uses `char`, a UTF-16 code unit; Overloads retained in Java: pack, packChars, packShorts |
+| [colors](ports/colors/rust-anything.json) | `Colors.java` | 11 | 1195 | passed | getColor: uses the class `Color`; Overloads retained in Java: getBrightnessColorDifference, getColorDifference, getHueColorDifference, getHueColorDifference360, getSaturationColorDifference, mixColors, rgb2hsb |
 | [edit-distance](ports/edit-distance/rust-anything.json) | `EditDistance.java` | 3 | 740 | passed | — |
-| [exactmath](ports/exactmath/rust-anything.json) | `MathUtils.java` | 2 | 248 | missing | Overloads retained in Java: addExact, subtractExact |
+| [exactmath](ports/exactmath/rust-anything.json) | `MathUtils.java` | 2 | 248 | passed | Overloads retained in Java: addExact, subtractExact |
+| [htmlescape](ports/htmlescape/rust-anything.json) | `HTMLEncoding.java` | 2 | 476 | passed | Overloads retained in Java: escapeText, unescape |
+| [htmltranscoder](ports/htmltranscoder/rust-anything.json) | `HTMLTranscoder.java` | 3 | 661 | passed | — |
+| [mailvalidator](ports/mailvalidator/rust-anything.json) | `Validator.java` | 1 | 221 | passed | — |
+| [punycode](ports/punycode/rust-anything.json) | `Punycode.java` | 2 | 510 | passed | — |
+| [toolbar](ports/toolbar/rust-anything.json) | `YouTubeSpecialUrlHandling.java` | 1 | 219 | passed | — |
 
 ## Reproducing the report
 

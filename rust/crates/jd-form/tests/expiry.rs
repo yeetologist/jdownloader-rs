@@ -29,3 +29,10 @@ fn replay_java_cookie_expiry() -> Result<(), Box<dyn std::error::Error>> {
     }
     Ok(())
 }
+
+#[test]
+fn clock_extremes_do_not_wrap() {
+    assert_eq!(expires("k=v; Max-Age=1", -1000), Some(-1));
+    assert_eq!(expires("k=v; Max-Age=0", i64::MIN), Some(i64::MIN));
+    assert_eq!(expires("k=v; Max-Age=1", i64::MAX), Some(i64::MAX - 1));
+}

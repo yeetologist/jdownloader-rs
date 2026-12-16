@@ -16,8 +16,9 @@ fn absolute(value: Option<&str>) -> Option<i64> {
 
 fn relative(value: Option<&str>, now_ms: i64) -> Option<i64> {
     let age = value?.parse::<i64>().ok()?.max(0);
-    let cap = (i64::MAX - now_ms) / 1000;
-    Some(now_ms + age.min(cap) * 1000 - 1)
+    let now = i128::from(now_ms);
+    let cap = (i128::from(i64::MAX) - now) / 1000;
+    Some(i64::try_from(now + i128::from(age).min(cap) * 1000 - 1).unwrap_or(i64::MIN))
 }
 
 #[must_use]

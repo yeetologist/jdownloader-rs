@@ -37,7 +37,23 @@ fn directory(path: &Path) -> Result<PathBuf> {
     if !path.symlink_metadata()?.is_dir() {
         return Err(Error::Path);
     }
-    Ok(path.canonicalize()?)
+    let canonical = path.canonicalize()?;
+    #[cfg(windows)]
+    if let Some(std::path::Component::Prefix(prefix)) = canonical.components().next()
+        && matches!(prefix.kind(), std::path::Prefix::VerbatimDisk(_))
+    {
+        let plain = PathBuf::from(
+            canonical
+                .to_str()
+                .ok_or(Error::Path)?
+                .trim_start_matches(r"\\?\"),
+        );
+        if plain.canonicalize()? != canonical {
+            return Err(Error::Path);
+        }
+        return Ok(plain);
+    }
+    Ok(canonical)
 }
 
 fn control(command: &Command) -> Option<(u64, Signal)> {
@@ -79,7 +95,7 @@ pub async fn run(args: Args) -> Result {
             digest,
         } => {
             let slot = reserve(&output)?;
-            if slot.path().starts_with(&root) {
+            if slot.path().starts_with(root.canonicalize()?) {
                 return Err(Error::Path);
             }
             let job = catalog.add(&url, slot.path(), digest).await?;

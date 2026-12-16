@@ -126,7 +126,12 @@ fn add_list_and_start_persist_a_queued_job() -> io::Result<()> {
     let output = directory.path().join("result.bin");
     let listener = listener()?;
     let address = url(&listener, "/file")?;
-    assert!(add(&state, &address, &output)?.status.success());
+    let added = add(&state, &address, &output)?;
+    assert!(
+        added.status.success(),
+        "{}",
+        String::from_utf8_lossy(&added.stderr)
+    );
     let text = list(&state)?;
     assert!(text.contains("Queued"));
     assert!(text.contains('1'));
@@ -152,7 +157,12 @@ fn pause_and_resume_control_dispatch() -> io::Result<()> {
     let output = directory.path().join("paused.bin");
     let listener = listener()?;
     let address = url(&listener, "/file")?;
-    assert!(add(&state, &address, &output)?.status.success());
+    let added = add(&state, &address, &output)?;
+    assert!(
+        added.status.success(),
+        "{}",
+        String::from_utf8_lossy(&added.stderr)
+    );
     assert!(run(&state, &["pause", "1"])?.status.success());
     assert!(run(&state, &["start"])?.status.success());
     assert!(list(&state)?.contains("Paused"));
@@ -174,7 +184,12 @@ fn cancel_prevents_dispatch() -> io::Result<()> {
     let output = directory.path().join("cancelled.bin");
     let listener = listener()?;
     let address = url(&listener, "/file")?;
-    assert!(add(&state, &address, &output)?.status.success());
+    let added = add(&state, &address, &output)?;
+    assert!(
+        added.status.success(),
+        "{}",
+        String::from_utf8_lossy(&added.stderr)
+    );
     assert!(run(&state, &["cancel", "1"])?.status.success());
     assert!(run(&state, &["start"])?.status.success());
     assert!(list(&state)?.contains("Cancelled"));
@@ -190,7 +205,12 @@ fn follows_same_origin_redirect_and_retries_temporary_failure() -> io::Result<()
     let output = directory.path().join("redirect.bin");
     let listener = listener()?;
     let address = url(&listener, "/start")?;
-    assert!(add(&state, &address, &output)?.status.success());
+    let added = add(&state, &address, &output)?;
+    assert!(
+        added.status.success(),
+        "{}",
+        String::from_utf8_lossy(&added.stderr)
+    );
     let responses = vec![
         response("302 Found", "", Some("/final")),
         response("503 Service Unavailable", "", None),

@@ -4,6 +4,7 @@ pub mod boundary;
 mod case;
 pub mod collision;
 pub mod context;
+pub mod destination;
 mod document;
 pub mod entities;
 pub mod extract;

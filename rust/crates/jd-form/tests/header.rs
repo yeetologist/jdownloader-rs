@@ -1,7 +1,7 @@
-use jd_form::header::HeaderParser;
+use jd_form::{DocumentParser, header::HeaderParser, method::Method};
 use std::collections::BTreeMap;
 
-fn check(parser: &HeaderParser, line: &str) -> serde_json::Result<()> {
+fn check(parser: &DocumentParser, line: &str) -> Result<(), Box<dyn std::error::Error>> {
     let (html, properties, action, method, encoding): (
         String,
         BTreeMap<String, String>,
@@ -9,61 +9,25 @@ fn check(parser: &HeaderParser, line: &str) -> serde_json::Result<()> {
         String,
         String,
     ) = serde_json::from_str(line)?;
-    let entries = parser.entries(&html);
-    let mut actual = BTreeMap::new();
-    let mut raw_action = None;
-    let mut raw_method = None;
-    let mut raw_encoding = None;
-    for (key, value) in entries {
-        if key.eq_ignore_ascii_case("action") {
-            raw_action = Some(value);
-        } else if key.eq_ignore_ascii_case("method") {
-            raw_method = Some(value);
-        } else if key.eq_ignore_ascii_case("enctype") {
-            raw_encoding = Some(value);
-        } else {
-            actual.insert(key, value);
-        }
-    }
-    assert_eq!(actual, properties, "properties: {html:?}");
+    let parsed = parser.parse(html.clone())?;
     assert_eq!(
-        raw_encoding
-            .as_deref()
-            .unwrap_or("application/x-www-form-urlencoded"),
-        encoding,
-        "enctype: {html:?}"
+        parsed.properties.into_iter().collect::<BTreeMap<_, _>>(),
+        properties,
+        "properties: {html:?}"
     );
-    if raw_action
-        .as_deref()
-        .is_none_or(|value| !value.contains('&'))
-    {
-        assert_eq!(
-            raw_action.map(|value| value.trim_matches(|c| c <= ' ').to_owned()),
-            action,
-            "action: {html:?}"
-        );
-    } else {
-        assert!(action.is_some(), "action: {html:?}");
-    }
-    if let Some(value) =
-        raw_method.filter(|value| !value.contains(['\n', '\r', '\u{85}', '\u{2028}', '\u{2029}']))
-    {
-        let lower = value.to_ascii_lowercase();
-        let expected = if !lower.contains("post") && lower.contains("get") {
-            "GET"
-        } else {
-            "POST"
-        };
-        assert_eq!(expected, method, "method: {html:?}");
-    } else if !html.to_ascii_lowercase().contains("method") {
-        assert_eq!("GET", method, "method: {html:?}");
-    }
+    assert_eq!(parsed.action, action, "action: {html:?}");
+    assert_eq!(parsed.encoding, encoding, "enctype: {html:?}");
+    let actual = match parsed.method {
+        Method::Get => "GET",
+        Method::Post => "POST",
+    };
+    assert_eq!(actual, method, "method: {html:?}");
     Ok(())
 }
 
 #[test]
 fn replay_java_form_headers() {
-    let parser = HeaderParser::new().unwrap();
+    let parser = DocumentParser::new().unwrap();
     let fixed = include_str!("../../../fixtures/header.jsonl");
     assert_eq!(fixed.lines().count(), 309);
     let fresh = std::env::var_os("JD_HEADER_CASES")

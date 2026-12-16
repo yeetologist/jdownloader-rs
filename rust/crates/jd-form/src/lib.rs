@@ -1,3 +1,5 @@
+mod document;
+pub use document::{DocumentParser, ParsedForm};
 pub mod entities;
 pub mod extract;
 pub mod header;

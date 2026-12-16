@@ -9,6 +9,7 @@ pub mod delimiter;
 pub mod destination;
 mod document;
 pub mod entities;
+pub mod expiry;
 pub mod extract;
 pub mod fallback;
 pub mod filebytes;

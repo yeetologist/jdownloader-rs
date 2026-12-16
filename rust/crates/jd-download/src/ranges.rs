@@ -157,3 +157,96 @@ fn decimal(value: &str) -> Result<u64, RangeError> {
     }
     value.parse().map_err(|_| RangeError::Overflow)
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlanError {
+    ZeroSegmentSize,
+    PrefixBeyondLength { prefix: u64, length: u64 },
+}
+
+impl fmt::Display for PlanError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ZeroSegmentSize => f.write_str("segment size must be positive"),
+            Self::PrefixBeyondLength { prefix, length } => {
+                write!(f, "durable prefix {prefix} exceeds file length {length}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for PlanError {}
+
+#[derive(Clone, Debug)]
+pub struct Segments {
+    cursor: u64,
+    length: Option<u64>,
+    limit: NonZeroU64,
+    remaining: u64,
+}
+
+impl Segments {
+    pub fn new(
+        durable_prefix: u64,
+        length: Option<u64>,
+        segment_size: u64,
+    ) -> Result<Self, PlanError> {
+        let limit = NonZeroU64::new(segment_size).ok_or(PlanError::ZeroSegmentSize)?;
+        let remaining = match length {
+            None => 1,
+            Some(total) => total
+                .checked_sub(durable_prefix)
+                .ok_or(PlanError::PrefixBeyondLength {
+                    prefix: durable_prefix,
+                    length: total,
+                })?
+                .div_ceil(limit.get()),
+        };
+        Ok(Self {
+            cursor: durable_prefix,
+            length,
+            limit,
+            remaining,
+        })
+    }
+
+    fn take_at(&mut self, index: u64) -> Option<ByteRange> {
+        if index >= self.remaining {
+            self.remaining = 0;
+            return None;
+        }
+        self.remaining -= index + 1;
+        let Some(length) = self.length else {
+            return Some(ByteRange::OpenEnded(self.cursor));
+        };
+        let first = self.cursor + index * self.limit.get();
+        self.cursor = first + self.limit.get().min(length - first);
+        Some(ByteRange::Closed(ClosedRange {
+            first,
+            last: self.cursor - 1,
+        }))
+    }
+}
+
+impl Iterator for Segments {
+    type Item = ByteRange;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.take_at(0)
+    }
+
+    fn nth(&mut self, n: usize) -> Option<Self::Item> {
+        self.take_at(u64::try_from(n).unwrap_or(u64::MAX))
+    }
+
+    fn last(mut self) -> Option<Self::Item> {
+        self.take_at(self.remaining.checked_sub(1)?)
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let upper = usize::try_from(self.remaining).ok();
+        (upper.unwrap_or(usize::MAX), upper)
+    }
+}
+
+impl std::iter::FusedIterator for Segments {}

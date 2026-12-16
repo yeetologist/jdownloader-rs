@@ -1,6 +1,6 @@
 use http::header::{ACCEPT_ENCODING, HeaderName, IF_RANGE, RANGE};
 use http::{HeaderMap, HeaderValue, Method, Request};
-use jd_download::ranges::{ApplyError, ByteRange, RangeError};
+use jd_download::ranges::{ApplyError, ByteRange, PlanError, RangeError, Segments};
 
 const MAX: u64 = u64::MAX;
 
@@ -202,5 +202,149 @@ fn one_header_slot_is_not_enough_for_two_fields() -> Result<(), Box<dyn std::err
     range.apply(&Method::GET, &mut headers)?;
     assert_eq!(headers[RANGE], "bytes=7-");
     assert_eq!(headers[ACCEPT_ENCODING], "identity");
+    Ok(())
+}
+
+#[test]
+fn rejects_inconsistent_checkpoints_and_zero_segment_size() {
+    for length in [None, Some(0), Some(7), Some(MAX)] {
+        assert!(matches!(
+            Segments::new(0, length, 0),
+            Err(PlanError::ZeroSegmentSize)
+        ));
+    }
+    for length in [0, 1, 4096, MAX - 1] {
+        assert!(
+            matches!(Segments::new(MAX, Some(length), 1), Err(PlanError::PrefixBeyondLength { prefix: MAX, length: actual }) if actual == length)
+        );
+    }
+}
+
+#[test]
+fn unknown_length_is_one_open_request_then_fused() -> Result<(), PlanError> {
+    fn fused(_: &impl std::iter::FusedIterator) {}
+    for prefix in [0, 1, 256, MAX - 1, MAX] {
+        let mut plan = Segments::new(prefix, None, 64)?;
+        fused(&plan);
+        assert_eq!(plan.size_hint(), (1, Some(1)));
+        assert_eq!(plan.clone().nth(1), None);
+        assert_eq!(plan.next(), Some(ByteRange::OpenEnded(prefix)));
+        assert_eq!(plan.size_hint(), (0, Some(0)));
+        assert_eq!(plan.next(), None);
+        assert_eq!(plan.next(), None);
+    }
+    Ok(())
+}
+
+#[test]
+fn generated_known_segments_are_contiguous_bounded_and_exact()
+-> Result<(), Box<dyn std::error::Error>> {
+    for remaining in 0..=130 {
+        for prefix in [0, 1, 4096, MAX - remaining] {
+            let length = prefix + remaining;
+            for limit in [1, 2, 3, 7, 64, 128, 129, MAX - 1, MAX] {
+                let mut plan = Segments::new(prefix, Some(length), limit)?;
+                let mut cursor = prefix;
+                let mut count = usize::try_from(remaining.div_ceil(limit))?;
+                while count > 0 {
+                    assert_eq!(plan.size_hint(), (count, Some(count)));
+                    let Some(ByteRange::Closed(range)) = plan.next() else {
+                        return Err("expected a closed segment".into());
+                    };
+                    assert_eq!(range.first(), cursor);
+                    assert!(range.last() < length);
+                    assert_eq!(range.last() - range.first() + 1, limit.min(length - cursor));
+                    cursor = range.last() + 1;
+                    count -= 1;
+                }
+                assert_eq!(cursor, length);
+                assert_eq!(plan.size_hint(), (0, Some(0)));
+                assert_eq!(plan.next(), None);
+                assert_eq!(plan.next(), None);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn huge_plans_can_skip_directly_to_tail_without_wrapping() -> Result<(), Box<dyn std::error::Error>>
+{
+    let mut bytes = Segments::new(0, Some(MAX), 1)?;
+    let upper = usize::try_from(MAX).ok();
+    assert_eq!(bytes.size_hint(), (usize::MAX, upper));
+    assert_eq!(
+        bytes.clone().last(),
+        Some(ByteRange::closed(MAX - 1, MAX - 1)?)
+    );
+    if let Some(count) = upper {
+        assert_eq!(
+            bytes.nth(count - 2),
+            Some(ByteRange::closed(MAX - 2, MAX - 2)?)
+        );
+        assert_eq!(bytes.size_hint(), (1, Some(1)));
+        assert_eq!(bytes.next(), Some(ByteRange::closed(MAX - 1, MAX - 1)?));
+        assert_eq!(bytes.next(), None);
+    }
+    let mut two = Segments::new(3, Some(MAX), MAX / 2 - 1)?;
+    assert_eq!(
+        two.clone().nth(1),
+        Some(ByteRange::closed(MAX / 2 + 2, MAX - 1)?)
+    );
+    assert_eq!(two.nth(usize::MAX), None);
+    assert_eq!(two.next(), None);
+    Ok(())
+}
+
+#[test]
+fn restart_uses_only_durable_bytes_after_interrupted_write()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::io::Write;
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("partial");
+    let mut output = std::fs::File::create(&path)?;
+    let mut initial = Segments::new(0, Some(12), 5)?;
+    assert_eq!(initial.next(), Some(ByteRange::closed(0, 4)?));
+    output.write_all(b"abcde")?;
+    output.sync_data()?;
+    let checkpoint = output.metadata()?.len();
+    assert_eq!(initial.next(), Some(ByteRange::closed(5, 9)?));
+    output.write_all(b"xx")?;
+    drop(output);
+    let mut resumed = std::fs::OpenOptions::new().append(true).open(&path)?;
+    resumed.set_len(checkpoint)?;
+    let mut requests = Vec::new();
+    for range in Segments::new(checkpoint, Some(12), 4)? {
+        let mut headers = HeaderMap::new();
+        range.apply(&Method::GET, &mut headers)?;
+        requests.push(headers[RANGE].clone());
+        let ByteRange::Closed(span) = range else {
+            return Err("expected known length".into());
+        };
+        resumed.write_all(
+            &b"abcdefghijkl"[usize::try_from(span.first())?..=usize::try_from(span.last())?],
+        )?;
+    }
+    resumed.sync_data()?;
+    assert_eq!(requests, ["bytes=5-8", "bytes=9-11"]);
+    assert_eq!(std::fs::read(path)?, b"abcdefghijkl");
+    Ok(())
+}
+
+#[test]
+fn skipping_after_progress_matches_sequential_iteration() -> Result<(), PlanError> {
+    for length in [62, MAX] {
+        for limit in [1, 2, 6, 15, 60, 61, MAX] {
+            let mut plan = Segments::new(length - 61, Some(length), limit)?;
+            let _ = plan.next();
+            let sequential: Vec<_> = plan.clone().collect();
+            assert_eq!(plan.clone().last(), sequential.last().copied());
+            for skip in 0..=sequential.len() + 1 {
+                let mut jumped = plan.clone();
+                assert_eq!(jumped.nth(skip), sequential.get(skip).copied());
+                assert!(jumped.eq(sequential.iter().copied().skip(skip + 1)));
+            }
+        }
+    }
     Ok(())
 }

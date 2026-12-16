@@ -7,6 +7,7 @@ pub mod integrity;
 pub mod lifecycle;
 pub mod progress;
 pub mod publish;
+pub mod queue;
 pub mod ranges;
 pub mod resume;
 pub mod retry;

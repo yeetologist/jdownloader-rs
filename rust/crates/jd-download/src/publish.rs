@@ -82,14 +82,20 @@ pub enum PublishErrorKind {
 
 impl fmt::Display for PublishError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match &self.kind {
-            PublishErrorKind::InvalidName(err) => err.fmt(f),
-            PublishErrorKind::Occupied { path, attempts } => write!(
+        self.kind.fmt(f)
+    }
+}
+
+impl fmt::Display for PublishErrorKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidName(err) => err.fmt(f),
+            Self::Occupied { path, attempts } => write!(
                 f,
                 "destination occupied after {attempts} attempt(s): {}",
                 path.display()
             ),
-            PublishErrorKind::Io { path, source } => {
+            Self::Io { path, source } => {
                 write!(f, "cannot publish to {}: {source}", path.display())
             }
         }

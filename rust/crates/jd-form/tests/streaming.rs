@@ -36,6 +36,13 @@ fn fragmented_java_messages() {
             let result = replay(&mut reader, Method::Get, LIMITS).unwrap();
             assert_eq!(result.status, 200);
             assert_eq!(result.body, expected, "{line}");
+            let mut reader = BufReader::with_capacity(width, wire.as_slice());
+            let mut body = Vec::new();
+            let receipt =
+                jd_form::incremental::replay(&mut reader, &mut body, Method::Get, LIMITS).unwrap();
+            assert_eq!(receipt.head.status, 200);
+            assert_eq!(receipt.written, expected.len() as u64);
+            assert_eq!(body, expected, "{line}");
         }
     }
 }
@@ -105,5 +112,105 @@ fn brotli_and_limits() {
     assert!(matches!(
         replay(&mut wire.as_slice(), Method::Get, tight),
         Err(Error::Brotli(_))
+    ));
+}
+#[test]
+fn incremental_sequence_preserves_trailers_and_suffix() {
+    use jd_form::{
+        incremental,
+        responseheaders::ResponseHeaders,
+        reuse::{self, Completion, Version},
+        sequence,
+    };
+    let wire=b"HTTP/1.1 103 Early Hints\r\n\r\nHTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nContent-Encoding: br\r\n\r\nA\r\n\x21\x10\x00\x04hello\x03\r\n0\r\nX-Check: done\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\n!suffix";
+    for width in [1, 7, 4096] {
+        let mut reader = BufReader::with_capacity(width, wire.as_slice());
+        let mut output = Vec::new();
+        let receipts = sequence::replay(&mut reader, [Method::Get; 2], 1, |reader, method| {
+            incremental::replay(reader, &mut output, method, LIMITS)
+                .map(|receipt| (receipt.head.status, receipt))
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+        assert_eq!(output, b"hello!");
+        assert_eq!(receipts[0].trailers.get("X-Check"), Some("done"));
+        assert_eq!((receipts[0].encoded, receipts[0].written), (10, 5));
+        for receipt in receipts {
+            assert!(reuse::eligible(
+                Version::Http11,
+                Method::Get,
+                receipt.head.status,
+                receipt.mode,
+                Completion::Complete,
+                &ResponseHeaders::parse(&receipt.head.header_block),
+                false
+            ));
+        }
+        let mut suffix = Vec::new();
+        std::io::Read::read_to_end(&mut reader, &mut suffix).unwrap();
+        assert_eq!(suffix, b"suffix");
+    }
+}
+
+#[test]
+fn incomplete_transfers_do_not_return_receipts() {
+    use jd_form::{
+        cancel::{CancelToken, Cancellable},
+        incremental,
+    };
+    for wire in [
+        "Content-Length: 5\r\n\r\nabc",
+        "Transfer-Encoding: chunked\r\n\r\n1\r\nx\r\n0\r\n",
+        "Content-Encoding: unknown\r\n\r\nabc",
+        "Content-Length: 3\r\nTransfer-Encoding: chunked\r\n\r\nabc",
+    ] {
+        let message = format!("HTTP/1.1 200 OK\r\n{wire}");
+        assert!(
+            incremental::replay(
+                &mut message.as_bytes(),
+                &mut Vec::new(),
+                Method::Get,
+                LIMITS
+            )
+            .is_err()
+        );
+    }
+    let wire = b"HTTP/1.1 200 OK\r\n\r\nabc";
+    let token = CancelToken::default();
+    let mut reader = Cancellable::new(wire.as_slice(), token.clone());
+    token.cancel();
+    assert!(incremental::replay(&mut reader, &mut Vec::new(), Method::Get, LIMITS).is_err());
+    for limits in [
+        Limits {
+            encoded: 2,
+            ..LIMITS
+        },
+        Limits {
+            decoded: 2,
+            ..LIMITS
+        },
+        Limits { ratio: 0, ..LIMITS },
+    ] {
+        let mut body = Vec::new();
+        assert!(incremental::replay(&mut wire.as_slice(), &mut body, Method::Get, limits).is_err());
+        assert!(body.len() <= limits.output_limit(limits.encoded).min(limits.encoded));
+    }
+}
+
+#[test]
+fn unknown_length_ratio_checked_before_completion() {
+    let wire = b"HTTP/1.1 200 OK\r\nContent-Encoding: deflate\r\n\r\n\x4b\x4c\x44\x05\x00";
+    let mut body = Vec::new();
+    let result = jd_form::incremental::replay(
+        &mut wire.as_slice(),
+        &mut body,
+        Method::Get,
+        Limits { ratio: 1, ..LIMITS },
+    );
+    assert!(matches!(
+        result,
+        Err(jd_form::incremental::Error::Replay(Error::Limit(
+            jd_form::limits::Error::Ratio { .. }
+        )))
     ));
 }

@@ -32,6 +32,7 @@ pub mod gzipreader;
 pub mod header;
 pub mod headers;
 pub mod image;
+pub mod incremental;
 pub mod inherit;
 pub mod jar;
 pub mod length;

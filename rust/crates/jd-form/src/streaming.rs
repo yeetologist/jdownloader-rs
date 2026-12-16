@@ -59,18 +59,28 @@ fn framing(headers: &ResponseHeaders, method: Method, status: i32) -> Result<Mod
     Ok(bodymode::mode(method, status, length, chunked))
 }
 
+pub(crate) fn head<R: BufRead>(
+    reader: &mut R,
+    method: Method,
+    limits: Limits,
+) -> Result<(Response, ResponseHeaders, Mode, usize), Error> {
+    let head = streamhead::read(reader, limits.head).map_err(Error::Head)?;
+    let (response, remaining) = response::parse_head(&head).map_err(Error::Status)?;
+    if !remaining.is_empty() || !(100..=599).contains(&response.status) {
+        return Err(Error::Framing);
+    }
+    let headers = ResponseHeaders::parse(&response.header_block);
+    let mode = framing(&headers, method, response.status)?;
+    Ok((response, headers, mode, head.len()))
+}
+
 pub fn replay<R: BufRead>(
     reader: &mut R,
     method: Method,
     limits: Limits,
 ) -> Result<Response, Error> {
-    let head = streamhead::read(reader, limits.head).map_err(Error::Head)?;
-    let (mut response, remaining) = response::parse_head(&head).map_err(Error::Status)?;
-    if !remaining.is_empty() || !(100..=599).contains(&response.status) {
-        return Err(Error::Framing);
-    }
-    let headers = ResponseHeaders::parse(&response.header_block);
-    let encoded = match framing(&headers, method, response.status)? {
+    let (mut response, headers, mode, head_len) = head(reader, method, limits)?;
+    let encoded = match mode {
         Mode::Empty => return Ok(response),
         Mode::Fixed(n) => fixedbody::read(reader, n, limits.encoded).map_err(Error::Fixed)?,
         Mode::UntilEof => limits::collect(reader, limits.encoded).map_err(Error::Limit)?,
@@ -94,7 +104,7 @@ pub fn replay<R: BufRead>(
         _ => return Err(Error::Encoding),
     };
     limits
-        .check(head.len(), size, response.body.len())
+        .check(head_len, size, response.body.len())
         .map_err(Error::Limit)?;
     Ok(response)
 }

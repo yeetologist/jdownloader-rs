@@ -1,8 +1,10 @@
 use crate::{checkpoint::JobId, progress};
+use jd_form::cancel::CancelToken;
 use std::{
     collections::{HashMap, VecDeque},
     fmt,
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{Arc, Condvar, Mutex, MutexGuard, Weak},
+    time::Duration,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -55,6 +57,7 @@ pub enum Error {
     MismatchedProgress,
     Paused,
     NotPaused,
+    Unsubscribed,
     FutureCursor,
     Lagged { missed: u64 },
 }
@@ -73,6 +76,7 @@ impl fmt::Display for Error {
             Self::MismatchedProgress => "progress snapshot does not match attempt",
             Self::Paused => "job is paused",
             Self::NotPaused => "job is not paused",
+            Self::Unsubscribed => "subscription cancelled",
             Self::FutureCursor => "cursor beyond latest event",
             Self::Lagged { missed } => return write!(f, "missed {missed} evicted events"),
         })
@@ -136,17 +140,22 @@ impl State {
         self.next - self.history.len() as u64
     }
 
-    fn publish(&mut self, job: ActiveJob, kind: Kind) -> Result<()> {
+    fn publish(&mut self, job: ActiveJob, kind: Kind, changed: &Condvar) -> Result<()> {
         let sequence = self.next;
-        self.next = sequence.checked_add(1).ok_or(Error::Exhausted)?;
+        let next = sequence.checked_add(1).ok_or(Error::Exhausted)?;
         match kind {
             Kind::Finished | Kind::Cancelled | Kind::Failed(_) => {
                 self.active.remove(&job.job);
             }
             Kind::Started | Kind::Progress | Kind::Paused | Kind::Resumed => {
+                let terminal_slots = self.active.len() as u64 + u64::from(kind == Kind::Started);
+                if u64::MAX - next < terminal_slots {
+                    return Err(Error::Exhausted);
+                }
                 self.active.insert(job.job, job);
             }
         }
+        self.next = next;
         if self.history.len() == self.capacity {
             self.history.pop_front();
         }
@@ -159,28 +168,37 @@ impl State {
             position: job.position,
             total: job.total,
         });
+        changed.notify_all();
         Ok(())
     }
 }
 
+struct Shared {
+    state: Mutex<State>,
+    changed: Condvar,
+}
+
 #[derive(Clone)]
-pub struct EventBus(Arc<Mutex<State>>);
+pub struct EventBus(Arc<Shared>);
 
 impl EventBus {
     pub fn new(capacity: usize) -> Result<Self> {
         if capacity == 0 || capacity > isize::MAX as usize / size_of::<Event>() {
             return Err(Error::InvalidCapacity);
         }
-        Ok(Self(Arc::new(Mutex::new(State {
-            capacity,
-            history: VecDeque::new(),
-            next: 0,
-            active: HashMap::new(),
-        }))))
+        Ok(Self(Arc::new(Shared {
+            changed: Condvar::new(),
+            state: Mutex::new(State {
+                capacity,
+                history: VecDeque::new(),
+                next: 0,
+                active: HashMap::new(),
+            }),
+        })))
     }
 
     fn lock(&self) -> Result<MutexGuard<'_, State>> {
-        self.0.lock().map_err(|_| Error::Poisoned)
+        self.0.state.lock().map_err(|_| Error::Poisoned)
     }
 
     pub fn start(&self, job: JobId, offset: u64, total: Option<u64>) -> Result<Attempt> {
@@ -202,6 +220,7 @@ impl EventBus {
                 paused: false,
             },
             Kind::Started,
+            &self.0.changed,
         )?;
         Ok(Attempt {
             bus: self.clone(),
@@ -232,10 +251,12 @@ impl EventBus {
         Ok(Subscription {
             bus: self.clone(),
             next,
+            cancelled: CancelToken::default(),
         })
     }
 }
 
+#[must_use]
 pub struct Attempt {
     bus: EventBus,
     job: JobId,
@@ -266,7 +287,7 @@ impl Attempt {
             }
             _ => (),
         }
-        state.publish(job, kind)
+        state.publish(job, kind, &self.bus.0.changed)
     }
 
     fn advance(&self, position: u64, sample: Option<progress::Snapshot>) -> Result<()> {
@@ -293,7 +314,7 @@ impl Attempt {
             return Ok(());
         }
         job.position = position;
-        state.publish(job, Kind::Progress)
+        state.publish(job, Kind::Progress, &self.bus.0.changed)
     }
 
     pub fn progress(&self, position: u64) -> Result<()> {
@@ -325,7 +346,31 @@ impl Attempt {
     }
 }
 
+impl Drop for Attempt {
+    fn drop(&mut self) {
+        let _ = self.cancel();
+    }
+}
+
+#[derive(Clone)]
+pub struct Cancellation {
+    shared: Weak<Shared>,
+    token: CancelToken,
+}
+
+impl Cancellation {
+    pub fn cancel(&self) -> Result<()> {
+        if let Some(shared) = self.shared.upgrade() {
+            let _guard = shared.state.lock().map_err(|_| Error::Poisoned)?;
+            self.token.cancel();
+            shared.changed.notify_all();
+        }
+        Ok(())
+    }
+}
+
 pub struct Subscription {
+    cancelled: CancelToken,
     bus: EventBus,
     next: u64,
 }
@@ -336,8 +381,33 @@ impl Subscription {
         self.next
     }
 
+    #[must_use]
+    pub fn cancellation(&self) -> Cancellation {
+        Cancellation {
+            shared: Arc::downgrade(&self.bus.0),
+            token: self.cancelled.clone(),
+        }
+    }
+
     pub fn poll(&mut self) -> Result<Option<Event>> {
-        let state = self.bus.lock()?;
+        self.wait(Duration::ZERO)
+    }
+
+    pub fn wait(&mut self, timeout: Duration) -> Result<Option<Event>> {
+        let mut state = self.bus.lock()?;
+        if !timeout.is_zero() {
+            (state, _) = self
+                .bus
+                .0
+                .changed
+                .wait_timeout_while(state, timeout, |state| {
+                    self.next == state.next && !self.cancelled.is_cancelled()
+                })
+                .map_err(|_| Error::Poisoned)?;
+        }
+        if self.cancelled.is_cancelled() {
+            return Err(Error::Unsubscribed);
+        }
         let oldest = state.oldest();
         if self.next < oldest {
             let missed = oldest - self.next;
@@ -350,5 +420,43 @@ impl Subscription {
             self.next += 1;
         }
         Ok(event)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Cursor, Error, EventBus, JobId, Kind};
+
+    #[test]
+    fn last_sequences_are_reserved_for_active_attempt_cleanup() -> Result<(), Error> {
+        let bus = EventBus::new(4)?;
+        bus.lock()?.next = u64::MAX - 4;
+        let mut sub = bus.subscribe(Cursor::Live)?;
+        let first = bus.start(JobId(1), 0, None)?;
+        let second = bus.start(JobId(2), 0, None)?;
+        assert_eq!(first.progress(1), Err(Error::Exhausted));
+        assert!(matches!(
+            bus.start(JobId(3), 0, None),
+            Err(Error::Exhausted)
+        ));
+        assert_eq!(bus.snapshot()?.aggregate().position, 0);
+        first.finish()?;
+        drop(second);
+        assert_eq!(bus.snapshot()?.jobs, []);
+        for kind in [
+            Kind::Started,
+            Kind::Started,
+            Kind::Finished,
+            Kind::Cancelled,
+        ] {
+            assert_eq!(sub.poll()?.unwrap().kind, kind);
+        }
+        assert_eq!(sub.next_sequence(), u64::MAX);
+        assert_eq!(sub.poll()?, None);
+        assert!(matches!(
+            bus.start(JobId(4), 0, None),
+            Err(Error::Exhausted)
+        ));
+        Ok(())
     }
 }

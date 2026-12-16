@@ -160,3 +160,153 @@ fn replay_reports_exact_loss_and_resumes_at_oldest_retained_event() -> Result<()
     assert_eq!(late.poll()?.unwrap().kind, Kind::Finished);
     Ok(())
 }
+
+#[test]
+fn abandoned_attempt_cancels_without_touching_a_replacement() -> Result<(), Error> {
+    let bus = EventBus::new(8)?;
+    let mut sub = bus.subscribe(Cursor::Live)?;
+    let first = bus.start(JobId(8), 4, None)?;
+    first.finish()?;
+    let replacement = bus.start(JobId(8), 7, None)?;
+    drop(first);
+    replacement.progress(10)?;
+    drop(replacement);
+    assert_eq!(bus.snapshot()?.jobs, []);
+    for kind in [
+        Kind::Started,
+        Kind::Finished,
+        Kind::Started,
+        Kind::Progress,
+        Kind::Cancelled,
+    ] {
+        assert_eq!(sub.wait(Duration::ZERO)?.unwrap().kind, kind);
+    }
+    assert_eq!(sub.wait(Duration::ZERO)?, None);
+    Ok(())
+}
+
+#[test]
+fn unsubscribe_interrupts_wait_and_is_local_to_one_cursor() -> Result<(), Error> {
+    let bus = EventBus::new(2)?;
+    let mut sub = bus.subscribe(Cursor::Live)?;
+    let cancel = sub.cancellation();
+    let mut peer = bus.subscribe(Cursor::Live)?;
+    std::thread::scope(|scope| {
+        let reader = scope.spawn(|| sub.wait(Duration::from_secs(5)));
+        cancel.cancel()?;
+        assert_eq!(reader.join().unwrap(), Err(Error::Unsubscribed));
+        Ok::<_, Error>(())
+    })?;
+    let job = bus.start(JobId(1), 0, None)?;
+    cancel.cancel()?;
+    assert_eq!(sub.poll(), Err(Error::Unsubscribed));
+    assert_eq!(peer.poll()?.unwrap().kind, Kind::Started);
+    job.finish()?;
+    Ok(())
+}
+
+#[test]
+fn concurrent_publishers_deliver_the_same_total_order_to_independent_readers() -> Result<(), Error>
+{
+    let bus = EventBus::new(8 * 66)?;
+    let barrier = std::sync::Barrier::new(10);
+    let read = || -> Result<_, Error> {
+        let mut sub = bus.subscribe(Cursor::Live)?;
+        barrier.wait();
+        let mut events = Vec::new();
+        let mut counts = [0; 8];
+        for seq in 0..8 * 66 {
+            let event = sub.wait(Duration::from_secs(5))?.unwrap();
+            assert_eq!(event.sequence, seq);
+            let count = &mut counts[usize::try_from(event.job.0).unwrap()];
+            let kind = match *count {
+                0 => Kind::Started,
+                65 => Kind::Finished,
+                _ => Kind::Progress,
+            };
+            assert_eq!(event.kind, kind);
+            assert_eq!(event.position, event.job.0 + (*count).min(64));
+            *count += 1;
+            events.push(event);
+        }
+        assert_eq!(counts, [66; 8]);
+        Ok(events)
+    };
+    std::thread::scope(|scope| {
+        let a = scope.spawn(read);
+        let b = scope.spawn(read);
+        for index in 0..8 {
+            let (bus, barrier) = (&bus, &barrier);
+            scope.spawn(move || {
+                barrier.wait();
+                let attempt = bus.start(JobId(index), index, Some(index + 64)).unwrap();
+                for n in 1..=64 {
+                    attempt.progress(index + n).unwrap();
+                }
+                attempt.finish().unwrap();
+            });
+        }
+        assert_eq!(a.join().unwrap()?, b.join().unwrap()?);
+        Ok::<_, Error>(())
+    })?;
+    assert_eq!(bus.snapshot()?.jobs, []);
+    Ok(())
+}
+
+#[test]
+fn racing_terminal_transitions_publish_exactly_once() -> Result<(), Error> {
+    let bus = EventBus::new(1)?;
+    let job = bus.start(JobId(1), 0, Some(0))?;
+    let mut sub = bus.subscribe(Cursor::Live)?;
+    let barrier = std::sync::Barrier::new(2);
+    let (finish, cancel) = std::thread::scope(|scope| {
+        let other = scope.spawn(|| {
+            barrier.wait();
+            job.finish()
+        });
+        barrier.wait();
+        let cancel = job.cancel();
+        (other.join().unwrap(), cancel)
+    });
+    let kind = sub.poll()?.unwrap().kind;
+    assert!(matches!(
+        (finish, cancel, kind),
+        (Ok(()), Err(Error::StaleAttempt), Kind::Finished)
+            | (Err(Error::StaleAttempt), Ok(()), Kind::Cancelled)
+    ));
+    assert_eq!(bus.snapshot()?.next_sequence, 2);
+    Ok(())
+}
+
+#[test]
+fn generated_wraparound_matches_unbounded_sequence_model() -> Result<(), Error> {
+    for capacity in 1..=17 {
+        let bus = EventBus::new(capacity)?;
+        let job = bus.start(JobId(0), 0, None)?;
+        let mut sub = bus.subscribe(Cursor::At(0))?;
+        let mut cursor = 0;
+        for position in 1..=500_u64 {
+            job.progress(position)?;
+            let oldest = (position + 1).saturating_sub(capacity as u64);
+            for _ in 0..(position * 37 % 13).saturating_sub(8) {
+                if cursor < oldest {
+                    assert_eq!(
+                        sub.poll(),
+                        Err(Error::Lagged {
+                            missed: oldest - cursor
+                        })
+                    );
+                    cursor = oldest;
+                } else if cursor <= position {
+                    let event = sub.poll()?.unwrap();
+                    assert_eq!((event.position, event.sequence), (cursor, cursor));
+                    cursor += 1;
+                } else {
+                    assert_eq!(sub.poll()?, None);
+                }
+                assert_eq!(sub.next_sequence(), cursor);
+            }
+        }
+    }
+    Ok(())
+}

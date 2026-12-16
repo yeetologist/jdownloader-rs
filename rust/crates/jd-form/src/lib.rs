@@ -28,6 +28,7 @@ pub mod scope;
 pub mod submit;
 pub mod upload;
 pub mod variable;
+pub mod wireheaders;
 
 pub use document::{DocumentParser, ParsedForm};
 pub use metadata::{CHECKED, DISABLED, Element, ElementType, ParsedField, TYPE_VALUE};

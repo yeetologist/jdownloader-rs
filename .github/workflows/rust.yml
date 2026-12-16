@@ -61,7 +61,7 @@ jobs:
       - run: bash rust/tools/verify.sh
       - name: Compare gated originals to upstream main
         run: |
-          for file in svn_browser/src/jd/{utils/EditDistance,parser/html/Form,parser/html/InputField,http/requests/FormData,nutils/encoding/HTMLEntities}.java svn_utils/src/org/appwork/utils/net/URLHelper.java; do
+          for file in svn_browser/src/jd/{utils/EditDistance,parser/html/Form,parser/html/InputField,http/Browser,http/Request,http/RequestHeader,http/requests/{FormData,GetRequest,PostRequest,PostFormDataRequest},nutils/encoding/HTMLEntities}.java svn_utils/src/org/appwork/utils/net/URLHelper.java; do
             curl -fsSL --retry 3 "https://raw.githubusercontent.com/mycodedoesnotcompile2/jdownloader_mirror/main/$file" | cmp - "$file"
           done
   audit:

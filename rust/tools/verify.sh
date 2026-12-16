@@ -21,7 +21,8 @@ bash rust/tools/form-reference.sh parser "$seed" > "$scratch/fresh-parser.jsonl"
 JD_PARSER_CASES="$scratch/fresh-parser.jsonl" cargo test --locked --manifest-path rust/Cargo.toml -p jd-form --test parser
 bash rust/tools/form-reference.sh document errors > "$scratch/document-errors.jsonl"
 cmp rust/fixtures/document-errors.jsonl "$scratch/document-errors.jsonl"
-for kind in metadata submit selection payload image upload parts extract header method entities action document; do
+for kind in metadata submit selection payload image upload parts extract header method entities action document \
+    context getquery postvars routing headers postmode boundary variable binary postedit; do
     args=()
     if [[ $kind == selection ]]; then args=(65001); fi
     bash rust/tools/form-reference.sh "$kind" "${args[@]}" > "$scratch/$kind.jsonl"

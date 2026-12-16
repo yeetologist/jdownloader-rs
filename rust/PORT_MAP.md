@@ -1,0 +1,20 @@
+# JDownloader migration checkpoint
+
+Baseline: `224b8d9d`, rust-anything 6.1.0. **1 of 636 source units gated, 0 integrated.** The desktop app is not ported. No app replay, shadow, switch or lift has taken place.
+
+| Source | Native library | Verification | Status |
+| --- | --- | --- | --- |
+| [EditDistance](../svn_browser/src/jd/utils/EditDistance.java) | [jd-distance](crates/jd-distance) | [JNI](ports/edit-distance), [audit](evidence/edit-distance-audit.jsonl) | 3/3 methods gated, not enabled |
+
+`units.jsonl` is the source inventory, not completion evidence. Analyzer results: 7,202 sources (1,046,970 LOC), 204 ready and 432 caution units; 223 tests and one build-path file outside source units are listed in `outside-analysis.txt`. One parse error in `svn_trunk/src/org/jdownloader/crosssystem/macos/` makes that unit partial. The server classification and zero UI files are not reliable for Swing. Hoster/decrypter directories contain 1,436/865 Java files; none verified.
+
+The analyzer reported zero internal dependency edges. `tools/inventory.py` estimates package dependencies from explicit imports (8,601 candidate edges). It overcounts split packages, misses reflection, qualified uses and same-package references; review before choosing a migration order. `status` is analyzer readiness, not a pass. Regenerate from the repository root:
+
+```sh
+plan=$(mktemp)
+rust-anything analyze . --lang java --whole-app --include 'svn_*/**' --json -o "$plan"
+python3 rust/tools/inventory.py "$plan"
+rm "$plan"
+```
+
+The Java harness compiles every source under the bridge root. Use the original leaf directory as the root for standalone files, a relative manifest root, and `rust-anything map rust/ports/edit-distance --crates rust/ports --check`. Repository-wide `map --write` misses these nested source roots and would overwrite this summary. Gate writes a local audit under the source root; archive new evidence outside the mirror, never commit inside `svn_*`.

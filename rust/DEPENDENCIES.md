@@ -20,3 +20,7 @@ All 39 import families were marked unknown by `analyze --whole-app`. This is a r
 | org.freedesktop, com.apple | zbus, objc2 behind OS adapters |
 | org.schwering | irc |
 | org.tmatesoft, org.objectweb | Review SVN tooling and JVM bytecode use before carrying forward |
+
+## Action entities
+
+`crates/jd-form/src/entities.rs` follows [HTMLEntities.java](../svn_browser/src/jd/nutils/encoding/HTMLEntities.java), copyright (c) 2004–2005 Tecnick.com S.r.l., Nicola Asuni, changes by JD-Team, [LGPL](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html). The adapted name/code point data are the [W3C HTML 4 character references](https://www.w3.org/TR/html401/sgml/entities.html) except `gt`, `lt`, `quot`, plus `comma` and `period`. Independently checked against the standard HTML4 list. General HTML5 decoders do not implement that subset, Java terminal entity rules or the UTF-16 length bound. Digit acceptance follows JDK 21. The decoder is not a general HTML sanitizer.

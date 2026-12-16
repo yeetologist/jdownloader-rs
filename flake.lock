@@ -1,0 +1,49 @@
+{
+  "nodes": {
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1795234589,
+        "narHash": "sha256-f/VVvxf5RsQgWVhUtefoca5ktVg0DA2bnkMOcmSnozo=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "2786a2a72088ecf32aea5b3ec52099e6a7cff78f",
+        "type": "github"
+      }
+    },
+    "root": {
+      "inputs": {
+        "nixpkgs": "nixpkgs",
+        "rust-anything": "rust-anything"
+      }
+    },
+    "rust-anything": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1797280815,
+        "narHash": "sha256-K9uzO7hqoA+CaHs2XUFs9dKQpM0okoR9keJvfprlOCA=",
+        "owner": "erkamyaman",
+        "repo": "rust-anything",
+        "rev": "489969b887e6b9d2fa78944a19869a4f7675db2a",
+        "type": "github"
+      },
+      "original": {
+        "owner": "erkamyaman",
+        "repo": "rust-anything",
+        "rev": "489969b887e6b9d2fa78944a19869a4f7675db2a",
+        "type": "github"
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}

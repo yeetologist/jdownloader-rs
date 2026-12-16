@@ -1,4 +1,8 @@
-use crate::{expiry::cookie_expiry, jar::Jar, setcookie::Cookie};
+use crate::{
+    expiry::cookie_expiry,
+    jar::{Jar, same_scope},
+    setcookie::Cookie,
+};
 use std::fmt;
 
 pub trait Clock {
@@ -40,13 +44,6 @@ pub struct Cache<C> {
     expiries: Vec<Option<i64>>,
 }
 
-fn same_scope(left: &Cookie, right: &Cookie) -> bool {
-    left.key == right.key
-        && left.path == right.path
-        && left.host_only == right.host_only
-        && left.domain.eq_ignore_ascii_case(&right.domain)
-}
-
 fn live(expiry: Option<i64>, now: i64) -> bool {
     expiry.is_none_or(|at| at >= now)
 }
@@ -71,7 +68,7 @@ impl<C: Clock> Cache<C> {
         let now = self.clock.now_ms();
         let cookie = crate::setcookie::parse(host, path, secure, header).ok_or(Error::Invalid)?;
         let expiry = cookie_expiry(header, now).ok_or(Error::Invalid)?;
-        self.evict();
+        self.evict_at(now);
         let existing = self
             .jar
             .cookies()
@@ -91,7 +88,8 @@ impl<C: Clock> Cache<C> {
         match (existing, expired) {
             (None, true) => Ok(Outcome::Ignored),
             (Some(index), true) => {
-                self.retain(|position, _| position != index);
+                self.jar.retain(|position| position != index);
+                self.expiries.remove(index);
                 Ok(Outcome::Deleted)
             }
             (Some(index), false) => {
@@ -111,24 +109,14 @@ impl<C: Clock> Cache<C> {
     }
 
     pub fn evict(&mut self) -> usize {
-        let now = self.clock.now_ms();
-        let expiries = self.expiries.clone();
-        let before = self.len();
-        self.retain(|index, _| expiries.get(index).is_some_and(|at| live(*at, now)));
-        before - self.len()
+        self.evict_at(self.clock.now_ms())
     }
 
-    fn retain(&mut self, keep: impl Fn(usize, &Cookie) -> bool) {
-        let mut jar = Jar::default();
-        let mut expiries = Vec::new();
-        for (index, (cookie, expiry)) in self.jar.cookies().iter().zip(&self.expiries).enumerate() {
-            if keep(index, cookie) {
-                jar.add(cookie.clone());
-                expiries.push(*expiry);
-            }
-        }
-        self.jar = jar;
-        self.expiries = expiries;
+    fn evict_at(&mut self, now: i64) -> usize {
+        let before = self.len();
+        self.jar.retain(|index| live(self.expiries[index], now));
+        self.expiries.retain(|at| live(*at, now));
+        before - self.len()
     }
 
     #[must_use]

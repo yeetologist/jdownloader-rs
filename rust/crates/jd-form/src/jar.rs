@@ -5,7 +5,7 @@ pub struct Jar {
     cookies: Vec<Cookie>,
 }
 
-fn same_scope(left: &Cookie, right: &Cookie) -> bool {
+pub(crate) fn same_scope(left: &Cookie, right: &Cookie) -> bool {
     left.key == right.key
         && left.path == right.path
         && left.host_only == right.host_only
@@ -49,6 +49,15 @@ impl Jar {
                 .retain(|cookie| !cookie.key.eq_ignore_ascii_case(key));
         }
         self.cookies.len() != before
+    }
+
+    pub(crate) fn retain(&mut self, mut keep: impl FnMut(usize) -> bool) {
+        let mut index = 0;
+        self.cookies.retain(|_| {
+            let retained = keep(index);
+            index += 1;
+            retained
+        });
     }
 
     pub fn clear(&mut self) {

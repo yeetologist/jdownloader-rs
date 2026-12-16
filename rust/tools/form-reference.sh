@@ -11,14 +11,22 @@ case ${1:-} in
     submit) runner=SubmitCases; shift ;;
     selection) runner=SelectionCases; shift ;;
     parts) runner=PartsCases; shift ;;
+    extract) runner=ExtractCases; shift ;;
+    method) runner=MethodCases; shift ;;
+    header) runner=HeaderCases; shift ;;
+    action) runner=ActionCases; shift ;;
+    entities) runner=EntitiesCases; shift ;;
     document) runner=DocumentCases; shift ;;
     payload) runner=PayloadCases; shift ;;
     image) runner=ImageCases; shift ;;
     upload) runner=UploadCases; shift ;;
 esac
 cp='svn_browser/libs/*:svn_utils/libs/*:svn_utils/dev_libs/*'
-javac -proc:none -encoding UTF-8 -d "$scratch/classes" -classpath "$cp" \
-    -sourcepath svn_browser/src:svn_utils/src "rust/tools/$runner.java" \
-    rust/ports/edit-distance/java/rustanything/RustAnythingJson.java
+classes=${JD_REFERENCE_CLASSES:-$scratch/classes}
+if [[ ! -d $classes ]]; then
+    javac -proc:none -encoding UTF-8 -d "$classes" -classpath "$cp" \
+        -sourcepath svn_browser/src:svn_utils/src rust/tools/*Cases.java \
+        rust/ports/edit-distance/java/rustanything/RustAnythingJson.java
+fi
 java -Djava.awt.headless=true -Duser.home="$scratch" -Djava.io.tmpdir="$scratch" \
-    -cp "$scratch/classes:$cp" "$runner" "$@"
+    -cp "$classes:$cp" "$runner" "$@"

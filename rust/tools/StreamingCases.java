@@ -55,8 +55,9 @@ public final class StreamingCases extends HTTPConnectionImpl {
     }
 
     public static void main(String[] args) throws Exception {
-        if (args.length > 0 && args[0].equals("bench")) {
+        if (args.length > 0 && (args[0].equals("bench") || args[0].equals("wire"))) {
             byte[] wire = message(4,"offline replay".repeat(64).getBytes(StandardCharsets.US_ASCII));
+            if (args[0].equals("wire")) { System.out.write(wire); System.out.flush(); return; }
             for (int round=0;round<6;round++) {
                 long start=System.nanoTime(), sum=0;
                 for (int i=0;i<2000;i++) sum += new StreamingCases(wire).getInputStream().readAllBytes().length;

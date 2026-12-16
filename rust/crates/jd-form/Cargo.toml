@@ -9,6 +9,7 @@ publish = false
 jd-distance = { path = "../jd-distance" }
 form_urlencoded = "1.2"
 regex = "1"
+getrandom = "0.4"
 url = "2"
 http = "1"
 

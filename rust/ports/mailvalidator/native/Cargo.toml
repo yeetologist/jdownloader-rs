@@ -1,0 +1,26 @@
+[package]
+name = "jd-mailvalidator"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license-file = "LICENSE"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+todo = "deny"
+unimplemented = "deny"
+panic = "deny"
+str_to_string = "warn"
+use_self = "warn"
+derive_partial_eq_without_eq = "warn"
+clone_on_ref_ptr = "warn"
+branches_sharing_code = "warn"
+or_fun_call = "warn"
+significant_drop_in_scrutinee = "warn"
+unused_peekable = "warn"
+redundant_clone = "warn"
+pedantic = { level = "warn", priority = -1 }

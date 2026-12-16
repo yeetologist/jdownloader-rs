@@ -1,0 +1,46 @@
+{
+  "unit": "Validator.java",
+  "files": 1,
+  "fingerprint": "c70d4430d7912b0a",
+  "file_sha256": {
+    "Validator.java": "8b4c3b30399710c0f864f1110af757f346e52190081cdbe84a04e0e30e9f3ed1"
+  },
+  "closure": 2,
+  "loosened": {
+    "float_tolerance": null,
+    "ignore_key_order": false,
+    "messages": true,
+    "no_messages": false
+  },
+  "time_zone": {
+    "TZ": null,
+    "localtime": "Asia/Jakarta"
+  },
+  "locale": {
+    "LC_ALL": null,
+    "LC_CTYPE": null,
+    "LC_MESSAGES": null,
+    "LANG": "en_US.UTF-8"
+  },
+  "cases": 221,
+  "cases_hash": "f3679b39bb3373f8",
+  "generated": 221,
+  "dropped": 0,
+  "inapplicable": 0,
+  "explored": [],
+  "sources": true,
+  "runtime": {
+    "program": "java",
+    "version": "openjdk version \"21.0.13.0.2\" 2026-10-22"
+  },
+  "invocation": {
+    "args": [
+      "record",
+      "rust/ports/mailvalidator",
+      "--messages",
+      "--inputs",
+      "rust/ports/mailvalidator/inputs.jsonl"
+    ],
+    "cwd": "../../.."
+  }
+}

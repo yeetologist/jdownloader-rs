@@ -1,0 +1,10 @@
+{"fn":"isEmail","args":[null]}
+{"fn":"isEmail","args":["reader@example.org"]}
+{"fn":"isEmail","args":["user+tag@sub.example.org"]}
+{"fn":"isEmail","args":["\"quoted local\"@example.org"]}
+{"fn":"isEmail","args":["δοκιμή@例え.invalid"]}
+{"fn":"isEmail","args":["user@[127.0.0.1]"]}
+{"fn":"isEmail","args":[" name@example.org\r\n"]}
+{"fn":"isEmail","args":["broken@@example.org"]}
+{"fn":"isEmail","args":["@"]}
+{"fn":"isEmail","args":["a\u0000b@example.org"]}

@@ -1,5 +1,6 @@
 pub mod action;
 pub mod binary;
+pub mod bodymode;
 pub mod boundary;
 mod case;
 pub mod chain;

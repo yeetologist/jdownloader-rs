@@ -1,6 +1,7 @@
-use jd_download::bandwidth::{Error, Limit, Limiter, Wait};
+use jd_download::bandwidth::{Error, Limit, Limiter, Wait, wait_hint};
 use jd_download::checkpoint::JobId;
 use jd_form::cancel::CancelToken;
+use std::io::{self, ErrorKind, Read, Write};
 use std::time::Duration as D;
 
 const A: JobId = JobId(1);
@@ -190,6 +191,196 @@ fn generated_schedules_match_millisecond_credit_ledger() -> Result<(), Error> {
                 }
             }
         }
+    }
+    Ok(())
+}
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+#[test]
+fn reads_are_bounded_and_eof_returns_credit() -> TestResult {
+    let cap = Limit::new(4, 4)?;
+    let mut l = Limiter::new(cap, D::ZERO);
+    l.register(A, cap, CancelToken::default())?;
+    let mut buf = [0; 10];
+    let mut source = &b"abcdef"[..];
+    let mut reader = l.wrap(A, &mut source);
+    assert_eq!(reader.read(&mut [])?, 0);
+    assert_eq!(reader.read(&mut buf)?, 4);
+    assert_eq!(&buf[..4], b"abcd");
+    let err = reader.read(&mut buf).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::WouldBlock);
+    assert_eq!(wait_hint(&err), Some(Wait::After(D::from_millis(250))));
+    assert_eq!(source, b"ef");
+    l.advance(D::from_secs(1))?;
+    let mut reader = l.wrap(A, &mut source);
+    assert_eq!(reader.read(&mut buf)?, 2);
+    assert_eq!(&buf[..2], b"ef");
+    assert_eq!(reader.read(&mut buf)?, 0);
+    assert_eq!(take(&mut l, A, 4)?, 2);
+    Ok(())
+}
+
+#[derive(Default)]
+struct Sink {
+    sizes: Vec<usize>,
+    flushes: usize,
+    accepted: usize,
+    failure: Option<ErrorKind>,
+}
+
+impl Write for Sink {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.sizes.push(buf.len());
+        match self.failure {
+            Some(kind) => Err(kind.into()),
+            None => Ok(self.accepted),
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.flushes += 1;
+        Err(ErrorKind::BrokenPipe.into())
+    }
+}
+
+#[test]
+fn single_attempts_preserve_inner_errors_and_refund_partial_writes() -> TestResult {
+    let cap = Limit::new(1, 9000)?;
+    let mut l = Limiter::new(cap, D::ZERO);
+    l.register(A, cap, CancelToken::default())?;
+    let mut sink = Sink::default();
+    let buf = vec![1; 10000];
+    for kind in [
+        ErrorKind::WouldBlock,
+        ErrorKind::Interrupted,
+        ErrorKind::BrokenPipe,
+    ] {
+        sink.failure = Some(kind);
+        let err = l.wrap(A, &mut sink).write(&buf).unwrap_err();
+        assert_eq!(err.kind(), kind);
+        assert_eq!(wait_hint(&err), None);
+    }
+    sink.failure = None;
+    assert_eq!(l.wrap(A, &mut sink).write(&buf)?, 0);
+    sink.accepted = 5000;
+    assert_eq!(l.wrap(A, &mut sink).write(&buf)?, 5000);
+    sink.accepted = 4000;
+    let mut writer = l.wrap(A, &mut sink);
+    assert_eq!(writer.write(&buf)?, 4000);
+    assert_eq!(writer.write(&[])?, 0);
+    assert_eq!(
+        writer.write(&buf).unwrap_err().kind(),
+        ErrorKind::WouldBlock
+    );
+    assert_eq!(writer.flush().unwrap_err().kind(), ErrorKind::BrokenPipe);
+    assert_eq!(sink.sizes, [8192, 8192, 8192, 8192, 8192, 4000]);
+    assert_eq!(sink.flushes, 1);
+    Ok(())
+}
+
+#[test]
+fn stalled_sink_yields_its_turn_and_cancelled_io_never_dispatches() -> TestResult {
+    let cap = Limit::new(2, 2)?;
+    let token = CancelToken::default();
+    let mut l = Limiter::new(cap, D::ZERO);
+    l.register(A, cap, token.clone())?;
+    l.register(B, cap, CancelToken::default())?;
+    take(&mut l, B, 2)?;
+    let mut sink = Sink {
+        failure: Some(ErrorKind::WouldBlock),
+        ..Sink::default()
+    };
+    let mut out = Vec::new();
+    let buf = b"xy";
+    assert_eq!(
+        l.wrap(A, &mut sink).write(buf).unwrap_err().kind(),
+        ErrorKind::WouldBlock
+    );
+    l.advance(D::from_secs(1))?;
+    let err = l.wrap(B, &mut out).write(buf).unwrap_err();
+    assert_eq!(wait_hint(&err), Some(Wait::Turn(A)));
+    let stalled = l.wrap(A, &mut sink).write(buf).unwrap_err();
+    assert_eq!(wait_hint(&stalled), None);
+    assert_eq!(l.wrap(B, &mut out).write(buf)?, 2);
+    assert_eq!(out, buf);
+    token.cancel();
+    let mut writer = l.wrap(A, &mut sink);
+    for e in [writer.write(buf).unwrap_err(), writer.flush().unwrap_err()] {
+        assert_eq!(e.downcast::<Error>()?, Error::Cancelled(A));
+    }
+    assert_eq!(sink.sizes, [2]);
+    assert_eq!(sink.flushes, 0);
+    Ok(())
+}
+
+#[test]
+fn impossible_counts_are_typed_invalid_data() -> TestResult {
+    let cap = Limit::new(2, 2)?;
+    let mut l = Limiter::new(cap, D::ZERO);
+    l.register(A, cap, CancelToken::default())?;
+    let mut sink = Sink {
+        accepted: 3,
+        ..Sink::default()
+    };
+    let err = l.wrap(A, &mut sink).write(b"abcdef").unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::InvalidData);
+    assert_eq!(
+        err.downcast::<Error>()?,
+        Error::Overrun {
+            granted: 2,
+            reported: 3
+        }
+    );
+    assert_eq!(take(&mut l, A, 1), delay(500_000_000));
+    Ok(())
+}
+
+#[test]
+fn generated_competing_writes_obey_both_envelopes_over_every_interval() -> TestResult {
+    let rates = [121, 17, 63, 104];
+    let bursts = [19, 7, 17, 31];
+    let limits = |i: usize| Limit::new(rates[i], bursts[i]);
+    let mut l = Limiter::new(limits(0)?, D::ZERO);
+    let mut outputs = [Vec::new(), Vec::new(), Vec::new()];
+    for (i, id) in [A, B, C].into_iter().enumerate() {
+        l.register(id, limits(i + 1)?, CancelToken::default())?;
+    }
+    let mut history = Vec::new();
+    let mut sent = [0_u64; 4];
+    let mut millis = 0;
+    for tick in 0..600 {
+        millis += if tick % 157 == 0 {
+            2000
+        } else {
+            tick * 31 % 19
+        };
+        l.advance(D::from_millis(millis))?;
+        history.push((millis, sent));
+        for turn in 0..3 {
+            let i = (usize::try_from(tick)? + turn) % 3;
+            let buf = [u8::try_from(i)?; 64];
+            let len = (i * 7 + usize::try_from(tick)?) % buf.len() + 1;
+            match l.wrap([A, B, C][i], &mut outputs[i]).write(&buf[..len]) {
+                Ok(n) => {
+                    sent[0] += n as u64;
+                    sent[i + 1] += n as u64;
+                }
+                Err(e) if e.kind() == ErrorKind::WouldBlock => assert!(wait_hint(&e).is_some()),
+                Err(e) => return Err(e.into()),
+            }
+        }
+        for (then, before) in &history {
+            for i in 0..4 {
+                let budget = bursts[i] + (millis - then) * rates[i] / 1000;
+                assert!(sent[i] - before[i] <= budget);
+            }
+        }
+    }
+    for (i, output) in outputs.iter().enumerate() {
+        assert!(output.len() > 50);
+        assert_eq!(output.len() as u64, sent[i + 1]);
+        assert!(output.iter().all(|&b| usize::from(b) == i));
     }
     Ok(())
 }

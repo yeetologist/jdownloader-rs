@@ -1,6 +1,7 @@
 use crate::{checkpoint::JobId, writecancel::MAX_WRITE};
 use jd_form::cancel::CancelToken;
 use std::collections::{HashMap, VecDeque};
+use std::io::{self, ErrorKind, Read, Write};
 use std::{fmt, time::Duration};
 
 const BYTE: u128 = 1_000_000_000;
@@ -243,5 +244,75 @@ impl Drop for Permit<'_> {
         let refund = (self.bytes - self.used) as u128 * BYTE;
         self.global.credit += refund;
         self.local.credit += refund;
+    }
+}
+
+impl From<Error> for io::Error {
+    fn from(error: Error) -> Self {
+        let kind = match error {
+            Error::WouldBlock(_) => ErrorKind::WouldBlock,
+            Error::Overrun { .. } => ErrorKind::InvalidData,
+            Error::Cancelled(_) => ErrorKind::Other,
+            _ => ErrorKind::InvalidInput,
+        };
+        Self::new(kind, error)
+    }
+}
+
+#[must_use]
+pub fn wait_hint(error: &io::Error) -> Option<Wait> {
+    match error.get_ref()?.downcast_ref::<Error>()? {
+        Error::WouldBlock(wait) => Some(*wait),
+        _ => None,
+    }
+}
+
+pub struct Limited<'a, T: ?Sized> {
+    limiter: &'a mut Limiter,
+    id: JobId,
+    inner: &'a mut T,
+}
+
+impl Limiter {
+    pub fn wrap<'a, T: ?Sized>(&'a mut self, id: JobId, inner: &'a mut T) -> Limited<'a, T> {
+        Limited {
+            limiter: self,
+            id,
+            inner,
+        }
+    }
+}
+
+impl<T: ?Sized> Limited<'_, T> {
+    fn attempt(
+        &mut self,
+        requested: usize,
+        operation: impl FnOnce(&mut T, usize) -> io::Result<usize>,
+    ) -> io::Result<usize> {
+        if requested == 0 {
+            self.limiter.active(self.id)?;
+            return Ok(0);
+        }
+        let permit = self.limiter.request(self.id, requested)?;
+        let n = operation(self.inner, permit.bytes())?;
+        permit.commit(n)?;
+        Ok(n)
+    }
+}
+
+impl<R: Read + ?Sized> Read for Limited<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.attempt(buf.len(), |reader, limit| reader.read(&mut buf[..limit]))
+    }
+}
+
+impl<W: Write + ?Sized> Write for Limited<'_, W> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.attempt(buf.len(), |writer, limit| writer.write(&buf[..limit]))
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.limiter.active(self.id)?;
+        self.inner.flush()
     }
 }

@@ -20,6 +20,9 @@ for manifest in rust/ports/*/rust-anything.json; do
     rust-anything build "$port"
     rust-anything diff "$port"
     rust-anything fuzz "$port"
+    if [[ -f $port/fuzz_inputs.py ]]; then
+        rust-anything fuzz "$port" --generator "python3 $port/fuzz_inputs.py" --cases 1024
+    fi
     rust-anything gate "$port"
     if [[ -n ${PORT_AUDITS:-} ]]; then
         tail -1 "$(dirname "$source")/rust/audit.jsonl" > "$PORT_AUDITS/${port##*/}-audit.jsonl"

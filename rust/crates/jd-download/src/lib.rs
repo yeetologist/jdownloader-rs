@@ -1,5 +1,6 @@
 pub mod assembly;
 pub mod atomic;
+pub mod backoff;
 pub mod bandwidth;
 pub mod catalog;
 pub mod checkpoint;

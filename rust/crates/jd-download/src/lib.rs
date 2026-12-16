@@ -6,4 +6,5 @@ pub mod publish;
 pub mod ranges;
 pub mod rollback;
 pub mod staging;
+pub mod validators;
 pub mod writecancel;

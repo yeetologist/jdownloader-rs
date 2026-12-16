@@ -66,6 +66,13 @@ impl Chain {
         status: i32,
         location: &str,
     ) -> Result<Option<(Method, String)>, Error> {
+        match url::Url::parse(location) {
+            Ok(_) => {
+                validate(location).map_err(Error::Destination)?;
+            }
+            Err(url::ParseError::RelativeUrlWithoutBase) => {}
+            Err(error) => return Err(Error::Destination(destination::Error::Syntax(error))),
+        }
         let Some((method, url)) = from_location(status, self.method, &self.url, Some(location))
             .map_err(Error::Location)?
         else {

@@ -162,6 +162,9 @@ fn rejects_invalid_locations_without_mutation() {
     for (status, location) in [
         (200, "/x"),
         (302, "ftp://start.invalid/x"),
+        (302, "javascript:alert(1)"),
+        (302, "data:text/plain,hello"),
+        (302, "https:missing-authority"),
         (302, "https://user@start.invalid/x"),
         (302, "https://start.invalid:0/x"),
         (302, "https://start.invalid:70000/x"),

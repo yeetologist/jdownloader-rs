@@ -49,6 +49,7 @@ pub mod response;
 pub mod responseheaders;
 pub mod routing;
 pub mod scope;
+pub mod sequence;
 pub mod setcookie;
 pub mod status;
 pub mod streamhead;

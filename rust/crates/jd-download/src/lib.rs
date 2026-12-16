@@ -11,6 +11,7 @@ pub mod engine;
 pub mod events;
 pub mod integrity;
 pub mod lifecycle;
+pub mod packages;
 pub mod parallel;
 pub mod plugin;
 pub mod probe;

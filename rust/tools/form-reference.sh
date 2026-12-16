@@ -10,6 +10,7 @@ case ${1:-} in
     metadata) runner=MetadataCases; shift ;;
     submit) runner=SubmitCases; shift ;;
     selection) runner=SelectionCases; shift ;;
+    parts) runner=PartsCases; shift ;;
 esac
 cp='svn_browser/libs/*:svn_utils/libs/*:svn_utils/dev_libs/*'
 javac -proc:none -encoding UTF-8 -d "$scratch/classes" -classpath "$cp" \

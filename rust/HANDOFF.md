@@ -12,4 +12,6 @@ The [ordered form caller](evidence/forms.md) now uses `jd-distance` directly. Th
 
 [Ordered form data](evidence/parts.md): `jd_form::form_data` now combines preferred submit filtering, image coordinates and synthetic file metadata. Custom Java comparisons passed for 512 payload, 763 image, 529 upload and 512 mixed scenarios (FORM_SEED=2171414429). Existing comparisons passed; EditDistance gate passed with 740 recorded and 559 separately fuzzed cases (seed 874474425). No actual file upload or network submission.
 
-Next: record form-level HTML extraction, method and encoding defaults, and action URL resolution against original Java before connecting the ordered parts to Browser request construction. Use offline synthetic fixtures. Preserve Java reference trees and review drift before re-recording.
+[Document forms](evidence/document.md): five parallel ports integrated. 4,362 fixed and seeded Java comparisons passed (FORM_SEED=1910751274), plus previous suites. EditDistance gate passed, 740 recorded and 565 separately fuzzed (94417660). Form remains custom-verified only.
+
+Next: record Browser base selection and GET query merging, POST key/value construction and multipart routing independently. Validate URL destinations separately from Java-compatible string resolution. Keep fixtures synthetic, local and isolated. No live uploads or requests. Review unsupported IPv6, URL errors and source licensing before broader use.

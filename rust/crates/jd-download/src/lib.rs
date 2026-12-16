@@ -12,6 +12,7 @@ pub mod events;
 pub mod grab;
 pub mod integrity;
 pub mod lifecycle;
+pub mod metadata;
 pub mod monitor;
 pub mod packages;
 pub mod parallel;

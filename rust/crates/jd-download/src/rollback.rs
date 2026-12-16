@@ -104,6 +104,72 @@ fn check_position(file: &mut File, expected: u64, seek: SeekFrom) -> Result<(), 
     Ok(())
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Decision {
+    Resume,
+    Ahead { excess: u64 },
+    Behind { missing: u64 },
+}
+
+#[derive(Debug)]
+#[must_use]
+pub struct Recovery {
+    file: File,
+    checkpoint: u64,
+    observed: u64,
+}
+
+impl Recovery {
+    pub fn inspect(file: File, checkpoint: u64) -> Result<Self, Error> {
+        let observed = length(&file)?;
+        Ok(Self {
+            file,
+            checkpoint,
+            observed,
+        })
+    }
+
+    #[must_use]
+    pub fn decision(&self) -> Decision {
+        match self.observed.cmp(&self.checkpoint) {
+            std::cmp::Ordering::Less => Decision::Behind {
+                missing: self.checkpoint - self.observed,
+            },
+            std::cmp::Ordering::Equal => Decision::Resume,
+            std::cmp::Ordering::Greater => Decision::Ahead {
+                excess: self.observed - self.checkpoint,
+            },
+        }
+    }
+
+    pub fn resume(self) -> Result<AppendTransaction, Error> {
+        require_length(self.checkpoint, self.observed)?;
+        AppendTransaction::begin(self.file, self.checkpoint)
+    }
+
+    pub fn discard_tail(self, confirmed_checkpoint: u64) -> Result<AppendTransaction, Error> {
+        if confirmed_checkpoint != self.checkpoint {
+            return Err(Error::StaleCheckpoint {
+                expected: confirmed_checkpoint,
+                actual: self.checkpoint,
+            });
+        }
+        if self.observed < self.checkpoint {
+            return Err(Error::Length {
+                expected: self.checkpoint,
+                actual: self.observed,
+            });
+        }
+        let mut pending = AppendTransaction {
+            file: Some(self.file),
+            baseline: self.checkpoint,
+            offset: self.observed,
+            abort_only: true,
+        };
+        AppendTransaction::begin(pending.abort()?, self.checkpoint)
+    }
+}
+
 #[derive(Debug)]
 #[must_use = "explicitly commit or abort; dropping leaves uncheckpointed bytes for recovery"]
 pub struct AppendTransaction {

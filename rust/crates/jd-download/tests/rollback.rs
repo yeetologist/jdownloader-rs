@@ -1,4 +1,4 @@
-use jd_download::rollback::{AppendTransaction, Error, Operation};
+use jd_download::rollback::{AppendTransaction, Decision, Error, Operation, Recovery};
 use jd_form::transfer;
 use std::fs::File;
 use std::io::{self, Read, Seek, Write};
@@ -164,4 +164,141 @@ fn generated_splits_commit_or_restore_the_last_checkpoint() {
             }
         }
     }
+}
+
+#[test]
+fn crash_after_multiple_checkpoints_requires_explicit_tail_discard() {
+    let temp = NamedTempFile::new().unwrap();
+    let mut tx = AppendTransaction::begin(temp.reopen().unwrap(), 0).unwrap();
+    tx.write_all(b"one").unwrap();
+    tx.checkpoint(0, 3).unwrap();
+    tx.write_all(b"two").unwrap();
+    tx.checkpoint(3, 6).unwrap();
+    tx.write_all(b"unverified").unwrap();
+    drop(tx);
+    let plan = Recovery::inspect(temp.reopen().unwrap(), 6).unwrap();
+    assert_eq!(plan.decision(), Decision::Ahead { excess: 10 });
+    assert!(matches!(
+        plan.resume(),
+        Err(Error::Length {
+            expected: 6,
+            actual: 16
+        })
+    ));
+    let plan = Recovery::inspect(temp.reopen().unwrap(), 6).unwrap();
+    assert!(matches!(
+        plan.discard_tail(3),
+        Err(Error::StaleCheckpoint {
+            expected: 3,
+            actual: 6
+        })
+    ));
+    assert_eq!(temp.as_file().metadata().unwrap().len(), 16);
+    let plan = Recovery::inspect(temp.reopen().unwrap(), 6).unwrap();
+    let tx = plan.discard_tail(6).unwrap();
+    assert_eq!((tx.baseline(), tx.offset()), (6, 6));
+    drop(tx);
+    let plan = Recovery::inspect(temp.reopen().unwrap(), 6).unwrap();
+    assert_eq!(plan.decision(), Decision::Resume);
+    let mut tx = plan.resume().unwrap();
+    tx.write_all(b"three").unwrap();
+    verify(tx.commit(11).unwrap(), b"onetwothree").unwrap();
+}
+
+#[test]
+fn synced_data_without_a_persisted_checkpoint_is_still_an_uncommitted_tail() {
+    let temp = NamedTempFile::new().unwrap();
+    let mut tx = AppendTransaction::begin(temp.reopen().unwrap(), 0).unwrap();
+    tx.write_all(b"payload").unwrap();
+    tx.checkpoint(0, 7).unwrap();
+    drop(tx);
+    let plan = Recovery::inspect(temp.reopen().unwrap(), 0).unwrap();
+    let mut tx = plan.discard_tail(0).unwrap();
+    verify(tx.commit(0).unwrap(), b"").unwrap();
+}
+
+#[test]
+fn short_file_is_never_extended_or_truncated_even_at_offset_extremes() {
+    for checkpoint in [4, 8192, u64::MAX] {
+        let file = seeded(b"abc").unwrap();
+        let observer = file.try_clone().unwrap();
+        let plan = Recovery::inspect(file, checkpoint).unwrap();
+        assert_eq!(
+            plan.decision(),
+            Decision::Behind {
+                missing: checkpoint - 3
+            }
+        );
+        assert!(matches!(
+            plan.discard_tail(checkpoint),
+            Err(Error::Length { actual: 3, .. })
+        ));
+        let plan = Recovery::inspect(observer.try_clone().unwrap(), checkpoint).unwrap();
+        assert!(matches!(
+            plan.resume(),
+            Err(Error::Length { actual: 3, .. })
+        ));
+        verify(
+            AppendTransaction::begin(observer, 3)
+                .unwrap()
+                .commit(3)
+                .unwrap(),
+            b"abc",
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn stale_inspection_cannot_authorize_truncation() {
+    for changed in [0, 2, 3, 4, 9, 4096] {
+        let file = seeded(b"abcde").unwrap();
+        let observer = file.try_clone().unwrap();
+        let plan = Recovery::inspect(file, 3).unwrap();
+        observer.set_len(changed).unwrap();
+        assert!(
+            matches!(plan.discard_tail(3), Err(Error::Length { expected: 5, actual }) if actual == changed)
+        );
+        assert_eq!(observer.metadata().unwrap().len(), changed);
+    }
+    let file = seeded(b"abc").unwrap();
+    let observer = file.try_clone().unwrap();
+    let plan = Recovery::inspect(file, 3).unwrap();
+    observer.set_len(4).unwrap();
+    assert!(matches!(
+        plan.resume(),
+        Err(Error::Length {
+            expected: 3,
+            actual: 4
+        })
+    ));
+}
+
+#[test]
+fn recovery_surfaces_truncation_failure_without_claiming_success() {
+    let mut temp = NamedTempFile::new().unwrap();
+    temp.write_all(b"prefix-tail").unwrap();
+    let plan = Recovery::inspect(File::open(temp.path()).unwrap(), 6).unwrap();
+    assert!(matches!(
+        plan.discard_tail(6),
+        Err(Error::Io {
+            operation: Operation::Truncate,
+            ..
+        })
+    ));
+    assert_eq!(temp.as_file().metadata().unwrap().len(), 11);
+}
+
+#[cfg(unix)]
+#[test]
+fn directory_handles_are_rejected() {
+    let dir = tempfile::tempdir().unwrap();
+    assert!(matches!(
+        Recovery::inspect(File::open(dir.path()).unwrap(), 0),
+        Err(Error::NotRegularFile)
+    ));
+    assert!(matches!(
+        AppendTransaction::begin(File::open(dir.path()).unwrap(), 0),
+        Err(Error::NotRegularFile)
+    ));
 }

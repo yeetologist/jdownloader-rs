@@ -1,9 +1,20 @@
 use http::{
     Response,
-    header::{ACCEPT_ENCODING, CONTENT_ENCODING, CONTENT_LENGTH, CONTENT_RANGE, ETAG, RANGE},
+    header::{
+        ACCEPT_ENCODING, CONTENT_ENCODING, CONTENT_LENGTH, CONTENT_RANGE, ETAG, IF_RANGE, RANGE,
+    },
 };
-use jd_download::probe::{self, Body, Probe};
-use std::io::{self, Read};
+use jd_download::{
+    probe::{self, Body, Input, Probe},
+    validators::Validator,
+};
+use jd_form::cancel::CancelToken;
+use sha2::{Digest as _, Sha256};
+use std::{
+    fs,
+    io::{self, Read, Write},
+    path::Path,
+};
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 
@@ -120,4 +131,146 @@ fn bounds_probe_even_for_unending_response() {
             .map_err(io::Error::other)
     });
     assert!(matches!(result, Err(probe::Error::Range(_))));
+}
+
+fn input<'a>(
+    dir: &'a Path,
+    token: &'a CancelToken,
+    total: u64,
+    tag: &str,
+) -> Result<Input<'a>, Box<dyn std::error::Error>> {
+    let head = Response::builder().header(ETAG, tag).body(())?;
+    Ok(Input {
+        dir,
+        total,
+        token,
+        validator: Validator::capture(head.status(), head.headers())?,
+    })
+}
+
+fn partial(range: &str, tag: &str, data: Body) -> io::Result<probe::Response> {
+    Response::builder()
+        .status(206)
+        .header(ETAG, tag)
+        .header(CONTENT_RANGE, range)
+        .body(data)
+        .map_err(io::Error::other)
+}
+
+#[tokio::test]
+async fn resumes_verified_prefix_without_expected_digest_and_reopens_complete_file() -> Test {
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path();
+    let token = CancelToken::default();
+    let job = || input(dir, &token, 1_048_579, "\"a\"");
+    let first = probe::resume(job()?, |headers| {
+        assert_eq!(headers[IF_RANGE], "\"a\"");
+        assert_eq!(headers[ACCEPT_ENCODING], "identity");
+        if headers[RANGE] == "bytes=0-1048575" {
+            partial(
+                "bytes 0-1048575/1048579",
+                "\"a\"",
+                Box::new(io::repeat(42).take(1_048_576)),
+            )
+        } else {
+            Err(io::Error::other("private"))
+        }
+    })
+    .await;
+    assert!(matches!(first, Err(probe::Error::Fetch)));
+    let path = dir.join("sequential.part");
+    assert_eq!(path.metadata()?.len(), 1_048_576);
+    fs::File::options()
+        .append(true)
+        .open(&path)?
+        .write_all(b"tail")?;
+    for (total, tag) in [(1_048_579, "\"b\""), (1_048_580, "\"a\"")] {
+        let changed = probe::resume(input(dir, &token, total, tag)?, |_| {
+            Err(io::ErrorKind::Other.into())
+        })
+        .await;
+        assert!(matches!(changed, Err(probe::Error::Changed)));
+    }
+    let digest = probe::resume(job()?, |headers| {
+        assert_eq!(headers[RANGE], "bytes=1048576-1048578");
+        partial("bytes 1048576-1048578/1048579", "\"a\"", body(b"end"))
+    })
+    .await?;
+    let mut expected = vec![42; 1_048_576];
+    expected.extend_from_slice(b"end");
+    assert_eq!(
+        digest.as_bytes().as_slice(),
+        Sha256::digest(&expected).as_slice()
+    );
+    let mut data = Vec::new();
+    probe::open(dir)?.read_to_end(&mut data)?;
+    assert_eq!(data, expected);
+    assert_eq!(
+        probe::resume(job()?, |_| Err(io::ErrorKind::Other.into())).await?,
+        digest
+    );
+    fs::File::options()
+        .write(true)
+        .open(path)?
+        .write_all(b"bad")?;
+    assert!(matches!(
+        probe::resume(job()?, |_| Err(io::ErrorKind::Other.into())).await,
+        Err(probe::Error::Integrity)
+    ));
+    fs::write(dir.join("keep"), b"other")?;
+    probe::cleanup(dir)?;
+    probe::cleanup(dir)?;
+    assert_eq!(fs::read_dir(dir)?.count(), 1);
+    assert!(probe::open(dir).is_err());
+    Ok(())
+}
+
+#[tokio::test]
+async fn rejects_unmatched_and_incomplete_segments_and_checks_disk_again() -> Test {
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path();
+    let token = CancelToken::default();
+    let job = || input(dir, &token, 3, "\"a\"");
+    for (range, tag, data) in [
+        ("bytes 0-2/3", "\"b\"", &b"abc"[..]),
+        ("bytes 0-2/4", "\"a\"", b"abc"),
+        ("bytes 0-2/3", "\"a\"", b"ab"),
+        ("bytes 0-2/3", "\"a\"", b"abcd"),
+    ] {
+        assert!(
+            probe::resume(job()?, |_| partial(range, tag, body(data)))
+                .await
+                .is_err()
+        );
+        assert_eq!(probe::open(dir)?.metadata()?.len(), 0);
+    }
+    let changed = probe::resume(job()?, |_| Ok(Response::new(body(b"abc")))).await;
+    assert!(matches!(changed, Err(probe::Error::Changed)));
+    let corrupted = probe::resume(job()?, |_| {
+        fs::write(dir.join("sequential.part"), b"unexpected")?;
+        partial("bytes 0-2/3", "\"a\"", body(b"abc"))
+    })
+    .await;
+    assert!(matches!(corrupted, Err(probe::Error::Integrity)));
+    Ok(())
+}
+
+#[tokio::test]
+async fn cancellation_never_advances_checkpoint() -> Test {
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path();
+    let token = CancelToken::default();
+    let job = || input(dir, &token, 3, "\"a\"");
+    let result = probe::resume(job()?, |_| {
+        token.cancel();
+        partial("bytes 0-2/3", "\"a\"", body(b"abc"))
+    })
+    .await;
+    assert!(matches!(result, Err(probe::Error::Cancelled)));
+    assert_eq!(probe::open(dir)?.metadata()?.len(), 0);
+    assert!(matches!(
+        probe::resume(job()?, |_| Err(io::ErrorKind::Other.into())).await,
+        Err(probe::Error::Cancelled)
+    ));
+    Ok(())
 }

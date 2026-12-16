@@ -3,6 +3,7 @@ pub mod binary;
 pub mod bodymode;
 pub mod boundary;
 pub mod brotlidecode;
+pub mod brreader;
 pub mod cancel;
 mod case;
 pub mod chain;

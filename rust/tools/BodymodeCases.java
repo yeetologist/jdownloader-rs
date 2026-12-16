@@ -69,7 +69,7 @@ public final class BodymodeCases {
     }
 
     private static void record(String method, int status, String length, boolean chunked, String body) {
-        StringBuilder head = new StringBuilder("HTTP/1.1 ").append(status).append(" X\r\n");
+        StringBuilder head = new StringBuilder("HTTP/1.1 ").append(status).append(" X\r\nX-Case: 1\r\n");
         if (length != null) head.append("Content-Length: ").append(length).append("\r\n");
         if (chunked) head.append("Transfer-Encoding: Chunked\r\n");
         head.append("\r\n").append(body);

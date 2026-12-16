@@ -1,6 +1,8 @@
 pub mod image;
 mod metadata;
 mod parser;
+mod parts;
+pub use parts::{FormPart, form_data};
 pub mod payload;
 pub mod submit;
 pub mod upload;

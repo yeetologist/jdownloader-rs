@@ -1,8 +1,12 @@
 use http::{
-    HeaderMap, HeaderName, HeaderValue, StatusCode,
-    header::{DATE, ETAG, LAST_MODIFIED},
+    HeaderMap, HeaderName, HeaderValue, Method, Request, StatusCode,
+    header::{
+        DATE, ETAG, IF_MATCH, IF_MODIFIED_SINCE, IF_NONE_MATCH, IF_RANGE, IF_UNMODIFIED_SINCE,
+        LAST_MODIFIED, RANGE,
+    },
 };
 use httpdate::HttpDate;
+use sha2::{Digest, Sha256};
 use std::{
     fmt,
     time::{Duration, SystemTime},
@@ -17,6 +21,11 @@ pub enum ValidatorError {
     Sensitive(HeaderName),
     WeakTag,
     InsufficientAge,
+    NotGet,
+    Conflict(HeaderName),
+    HeaderCapacity,
+    Changed,
+    InvalidRecord,
 }
 
 impl fmt::Display for ValidatorError {
@@ -29,6 +38,11 @@ impl fmt::Display for ValidatorError {
             Self::Ambiguous(name) => write!(f, "multiple {name} fields"),
             Self::Invalid(name) => write!(f, "invalid {name}"),
             Self::Sensitive(name) => write!(f, "cannot retain sensitive {name}"),
+            Self::NotGet => f.write_str("range validation requires GET"),
+            Self::Conflict(name) => write!(f, "conflicting condition: {name}"),
+            Self::HeaderCapacity => f.write_str("no capacity for If-Range"),
+            Self::Changed => f.write_str("representation validator changed"),
+            Self::InvalidRecord => f.write_str("invalid saved validator"),
             Self::WeakTag => f.write_str("weak entity tag cannot validate a range"),
             Self::InsufficientAge => {
                 f.write_str("Last-Modified must precede Date by at least 60 seconds")
@@ -158,5 +172,163 @@ impl Validator {
             Evidence::Dated { modified, .. } => HeaderValue::from_str(&modified.to_string())
                 .map_err(|_| ValidatorError::Invalid(LAST_MODIFIED)),
         }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[must_use]
+pub enum Decision {
+    Matched,
+    Restart(StatusCode),
+}
+
+fn position(raw: &str) -> Result<u64, ValidatorError> {
+    if !raw.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(ValidatorError::Invalid(RANGE));
+    }
+    raw.parse().map_err(|_| ValidatorError::Invalid(RANGE))
+}
+
+fn single_range(headers: &HeaderMap) -> Result<(), ValidatorError> {
+    let raw = singleton(headers, RANGE)?
+        .to_str()
+        .map_err(|_| ValidatorError::Invalid(RANGE))?;
+    let (unit, spec) = raw
+        .trim_ascii()
+        .split_once('=')
+        .ok_or(ValidatorError::Invalid(RANGE))?;
+    let (start, end) = spec.split_once('-').ok_or(ValidatorError::Invalid(RANGE))?;
+    let start = position(start)?;
+    if !unit.eq_ignore_ascii_case("bytes") || (!end.is_empty() && position(end)? < start) {
+        return Err(ValidatorError::Invalid(RANGE));
+    }
+    Ok(())
+}
+
+impl Validator {
+    pub fn attach<B>(&self, request: &mut Request<B>) -> Result<(), ValidatorError> {
+        if request.method() != Method::GET {
+            return Err(ValidatorError::NotGet);
+        }
+        let headers = request.headers_mut();
+        for name in [
+            IF_RANGE,
+            IF_MATCH,
+            IF_NONE_MATCH,
+            IF_MODIFIED_SINCE,
+            IF_UNMODIFIED_SINCE,
+        ] {
+            if headers.contains_key(&name) {
+                return Err(ValidatorError::Conflict(name));
+            }
+        }
+        single_range(headers)?;
+        headers
+            .try_insert(IF_RANGE, self.if_range()?)
+            .map_err(|_| ValidatorError::HeaderCapacity)?;
+        Ok(())
+    }
+
+    pub fn check(
+        &self,
+        status: StatusCode,
+        headers: &HeaderMap,
+    ) -> Result<Decision, ValidatorError> {
+        match status {
+            StatusCode::OK
+            | StatusCode::PRECONDITION_FAILED
+            | StatusCode::RANGE_NOT_SATISFIABLE => return Ok(Decision::Restart(status)),
+            StatusCode::PARTIAL_CONTENT => (),
+            _ => return Err(ValidatorError::UnexpectedStatus(status)),
+        }
+        if matches!(self.0, Evidence::Strong(_)) && !headers.contains_key(ETAG) {
+            return Err(ValidatorError::Missing(ETAG));
+        }
+        let current = Self::capture(status, headers)?;
+        match (&self.0, current.0) {
+            (Evidence::Strong(saved), Evidence::Strong(now)) if *saved == now => {
+                Ok(Decision::Matched)
+            }
+            (Evidence::Dated { modified, .. }, Evidence::Dated { modified: now, .. })
+                if *modified == now =>
+            {
+                Ok(Decision::Matched)
+            }
+            _ => Err(ValidatorError::Changed),
+        }
+    }
+
+    #[must_use]
+    pub fn encode(&self) -> String {
+        let mut payload = match &self.0 {
+            Evidence::Strong(tag) => {
+                let mut text = String::from("v1:e:");
+                append_hex(&mut text, tag.as_header().as_bytes());
+                text
+            }
+            Evidence::Dated { modified, served } => format!("v1:d:{modified}|{served}"),
+        };
+        let checksum = Sha256::digest(payload.as_bytes());
+        payload.push('#');
+        append_hex(&mut payload, &checksum);
+        payload
+    }
+
+    pub fn decode(record: &str) -> Result<Self, ValidatorError> {
+        let invalid = ValidatorError::InvalidRecord;
+        if record.len() > MAX_TAG_BYTES * 2 + 70 || !record.is_ascii() {
+            return Err(invalid);
+        }
+        let Some((payload, checksum)) = record.split_once('#') else {
+            return Err(invalid);
+        };
+        if checksum.len() != 64 {
+            return Err(invalid);
+        }
+        let mut headers = HeaderMap::new();
+        if let Some(hex) = payload.strip_prefix("v1:e:") {
+            if !hex.len().is_multiple_of(2) {
+                return Err(invalid);
+            }
+            let bytes = (0..hex.len())
+                .step_by(2)
+                .map(|index| u8::from_str_radix(&hex[index..index + 2], 16))
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|_| ValidatorError::InvalidRecord)?;
+            headers.insert(
+                ETAG,
+                HeaderValue::from_bytes(&bytes).map_err(|_| ValidatorError::InvalidRecord)?,
+            );
+        } else if let Some((modified, served)) = payload
+            .strip_prefix("v1:d:")
+            .and_then(|s| s.split_once('|'))
+        {
+            headers.insert(
+                LAST_MODIFIED,
+                modified
+                    .parse()
+                    .map_err(|_| ValidatorError::InvalidRecord)?,
+            );
+            headers.insert(
+                DATE,
+                served.parse().map_err(|_| ValidatorError::InvalidRecord)?,
+            );
+        } else {
+            return Err(invalid);
+        }
+        let saved =
+            Self::capture(StatusCode::OK, &headers).map_err(|_| ValidatorError::InvalidRecord)?;
+        if saved.encode() != record {
+            return Err(invalid);
+        }
+        Ok(saved)
+    }
+}
+
+fn append_hex(text: &mut String, bytes: &[u8]) {
+    const HEX: &[u8] = b"0123456789abcdef";
+    for &byte in bytes {
+        text.push(char::from(HEX[usize::from(byte >> 4)]));
+        text.push(char::from(HEX[usize::from(byte & 15)]));
     }
 }

@@ -79,37 +79,10 @@ pub fn set_preferred_submit_value(
     }
 }
 
-fn simple_upper(c: char) -> char {
-    let mut mapped = c.to_uppercase();
-    match (mapped.next(), mapped.next()) {
-        (Some(single), None) => single,
-        _ => c,
-    }
-}
-
-fn simple_lower(c: char) -> char {
-    if c == '\u{130}' {
-        return 'i';
-    }
-    let mut mapped = c.to_lowercase();
-    match (mapped.next(), mapped.next()) {
-        (Some(single), None) => single,
-        _ => c,
-    }
-}
-
 fn equals_ignore_case(left: Option<&str>, right: Option<&str>) -> bool {
     match (left, right) {
         (None, None) => true,
-        (Some(left), Some(right)) => {
-            left.encode_utf16().count() == right.encode_utf16().count()
-                && left.chars().count() == right.chars().count()
-                && left.chars().zip(right.chars()).all(|(a, b)| {
-                    a == b
-                        || simple_upper(a) == simple_upper(b)
-                        || simple_lower(simple_upper(a)) == simple_lower(simple_upper(b))
-                })
-        }
+        (Some(left), Some(right)) => crate::case::equals_ignore_case(left, right),
         _ => false,
     }
 }

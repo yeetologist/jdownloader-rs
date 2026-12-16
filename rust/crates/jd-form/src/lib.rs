@@ -1,30 +1,32 @@
 pub mod action;
 pub mod binary;
 pub mod boundary;
+mod case;
 pub mod context;
 mod document;
-pub mod getquery;
-pub mod headers;
-pub mod postedit;
-pub mod postmode;
-pub mod postvars;
-pub mod routing;
-pub mod variable;
-pub use document::{DocumentParser, ParsedForm};
 pub mod entities;
 pub mod extract;
+pub mod getquery;
 pub mod header;
+pub mod headers;
 pub mod image;
 mod metadata;
 pub mod method;
 mod parser;
 mod parts;
-pub use parts::{FormPart, form_data};
 pub mod payload;
+pub mod postedit;
+pub mod postmode;
+pub mod postvars;
+pub mod routing;
 pub mod submit;
 pub mod upload;
+pub mod variable;
+
+pub use document::{DocumentParser, ParsedForm};
 pub use metadata::{CHECKED, DISABLED, Element, ElementType, ParsedField, TYPE_VALUE};
 pub use parser::FieldParser;
+pub use parts::{FormPart, form_data};
 
 use std::collections::HashMap;
 

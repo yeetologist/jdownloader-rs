@@ -1,37 +1,8 @@
+use crate::case::equals_ignore_case;
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Variables {
     entries: Vec<(Option<String>, Option<String>)>,
-}
-
-fn simple_upper(c: char) -> char {
-    let mut upper = c.to_uppercase();
-    match (upper.next(), upper.next()) {
-        (Some(single), None) => single,
-        _ => c,
-    }
-}
-
-fn simple_lower(c: char) -> char {
-    if c == '\u{130}' {
-        return 'i';
-    }
-    let mut lower = c.to_lowercase();
-    match (lower.next(), lower.next()) {
-        (Some(single), None) => single,
-        _ => c,
-    }
-}
-
-fn equals_ignore_case(left: &str, right: &str) -> bool {
-    left.encode_utf16().count() == right.encode_utf16().count()
-        && left.chars().count() == right.chars().count()
-        && left.chars().zip(right.chars()).all(|(a, b)| {
-            if a == b {
-                return true;
-            }
-            let (upper_a, upper_b) = (simple_upper(a), simple_upper(b));
-            upper_a == upper_b || simple_lower(upper_a) == simple_lower(upper_b)
-        })
 }
 
 impl Variables {

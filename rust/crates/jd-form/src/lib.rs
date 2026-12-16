@@ -20,6 +20,7 @@ pub mod extract;
 pub mod fallback;
 pub mod filebytes;
 pub mod fixedbody;
+pub mod fixedreader;
 pub mod forward;
 pub mod getquery;
 pub mod gzip;

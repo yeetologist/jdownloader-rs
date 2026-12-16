@@ -4,19 +4,21 @@ use jd_download::{
     backoff,
     catalog::{Job, State},
     checkpoint::JobId,
-    destination::Reservation,
+    destination::{self, Reservation},
     integrity::{Digest, HashWriter},
     monitor::Monitor,
     probe::{self, Probe, Response},
+    publish::{self, Collision},
     rangeget, reconcile, segments,
     session::Session,
     signals,
+    staging::Stage,
     throttle::Limits,
     validators::Validator,
 };
 use jd_form::cancel::{CancelToken, Cancellable};
 use std::{
-    io::{self, Read},
+    io::{self, Read, Write},
     path::Path,
 };
 
@@ -56,6 +58,9 @@ impl Runtime {
         };
         let probe = probe::probe(|headers| transfer.get(headers))?;
         match probe {
+            Probe::Full(response) if !response.headers().contains_key(header::CONTENT_LENGTH) => {
+                transfer.stream(&slot, response.into_body())
+            }
             Probe::Full(response) => {
                 let total = length(&response)?;
                 let body = Measured {
@@ -176,6 +181,37 @@ impl Transfer<'_> {
         Ok(())
     }
 
+    fn stream(&self, slot: &Reservation, body: impl Read) -> Result {
+        let parent = slot.path().parent().ok_or(Error::Path)?;
+        if !parent.symlink_metadata()?.is_dir() {
+            return Err(Error::Path);
+        }
+        let stage = Stage::new(parent, u64::MAX / 8).map_err(destination::Error::Stage)?;
+        let mut writer = HashWriter::new(stage);
+        let mut reader = Cancellable::new(body, self.token.clone());
+        let mut buffer = [0; 8192];
+        loop {
+            let n = reader.read(&mut buffer)?;
+            if n == 0 {
+                break;
+            }
+            writer.write_all(&buffer[..n])?;
+            let _ = self.runtime.monitor.update(
+                self.job.id,
+                State::Running,
+                writer.bytes_hashed(),
+                None,
+            );
+        }
+        let total = writer.bytes_hashed();
+        let (stage, digest) = writer.complete(total, self.job.digest)?;
+        let sealed = stage.seal(total).map_err(destination::Error::Stage)?;
+        self.record(total, digest)?;
+        publish::publish(sealed, slot.name(), Collision::Fail)
+            .map_err(|failure| destination::Error::Publish(failure.kind))?;
+        Ok(())
+    }
+
     fn publish(
         &self,
         slot: Reservation,
@@ -186,11 +222,21 @@ impl Transfer<'_> {
         let mut writer = HashWriter::new(slot.stage(total)?);
         io::copy(&mut Cancellable::new(body, self.token.clone()), &mut writer)?;
         let (stage, digest) = writer.complete(total, expected)?;
+        self.record(total, digest)?;
+        stage.publish()?;
+        Ok(())
+    }
+
+    fn record(&self, total: u64, digest: Digest) -> Result {
+        self.check_running()?;
         reconcile::record(self.dir, total, digest)?;
+        self.check_running()
+    }
+
+    fn check_running(&self) -> Result {
         if self.token.is_cancelled() || signals::pending(self.dir)?.is_some() {
             return Err(io::Error::other("transfer stopped").into());
         }
-        stage.publish()?;
         Ok(())
     }
 }

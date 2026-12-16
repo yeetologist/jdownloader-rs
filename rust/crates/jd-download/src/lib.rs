@@ -1,4 +1,5 @@
 pub mod atomic;
+pub mod checkpoint;
 pub mod contentrange;
 pub mod integrity;
 pub mod progress;

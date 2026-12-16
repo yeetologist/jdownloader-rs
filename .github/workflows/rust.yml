@@ -61,6 +61,7 @@ jobs:
           mkdir "$RUNNER_TEMP/ra"
           tar -xzf "$RUNNER_TEMP/tool.tar.gz" -C "$RUNNER_TEMP/ra"
           dirname "$(find "$RUNNER_TEMP/ra" -type f -name rust-anything -print -quit)" >> "$GITHUB_PATH"
+      - run: cargo fetch --locked --manifest-path rust/Cargo.toml
       - run: bash rust/tools/verify.sh
       - name: Compare gated originals to upstream main
         run: |

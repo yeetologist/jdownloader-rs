@@ -1,6 +1,7 @@
 pub mod assembly;
 pub mod atomic;
 pub mod bandwidth;
+pub mod catalog;
 pub mod checkpoint;
 pub mod contentrange;
 pub mod destination;

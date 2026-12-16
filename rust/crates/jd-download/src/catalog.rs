@@ -1,0 +1,314 @@
+use crate::{checkpoint::JobId, integrity::Digest};
+use reqwest::Url;
+use std::{
+    fmt, fs, io,
+    path::{Component, Path, PathBuf},
+    time::Duration,
+};
+use turso::{Builder, Connection, Database, Row, Value, transaction::TransactionBehavior};
+
+const JOBS: &str = "CREATE TABLE catalog_jobs (id INTEGER PRIMARY KEY CHECK (id > 0), \
+    url TEXT NOT NULL, output TEXT NOT NULL, digest TEXT, \
+    state INTEGER NOT NULL CHECK (state BETWEEN 0 AND 5)) STRICT";
+const OUTPUT: &str = "CREATE UNIQUE INDEX catalog_output ON catalog_jobs (output)";
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum State {
+    Queued = 0,
+    Running = 1,
+    Paused = 2,
+    Cancelled = 3,
+    Completed = 4,
+    Failed = 5,
+}
+
+impl State {
+    fn permits(self, to: Self) -> bool {
+        match self {
+            Self::Queued => matches!(to, Self::Running | Self::Paused | Self::Cancelled),
+            Self::Running => to != Self::Running,
+            Self::Paused => matches!(to, Self::Queued | Self::Cancelled),
+            Self::Failed => to == Self::Queued,
+            Self::Cancelled | Self::Completed => false,
+        }
+    }
+}
+
+#[derive(Clone, Eq, PartialEq)]
+pub struct Job {
+    pub id: JobId,
+    pub url: String,
+    pub output: PathBuf,
+    pub digest: Option<Digest>,
+    pub state: State,
+}
+
+impl fmt::Debug for Job {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Job")
+            .field("id", &self.id)
+            .field("state", &self.state)
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub enum Error {
+    InvalidPath,
+    InvalidSchema,
+    InvalidUrl,
+    InvalidOutput,
+    InvalidTransition,
+    Duplicate,
+    Stale,
+    Corrupt,
+    Database,
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::InvalidPath => "expected a dedicated local catalog file",
+            Self::InvalidSchema => "unsupported catalog schema",
+            Self::InvalidUrl => "expected HTTP(S) URL without credentials, query or fragment",
+            Self::InvalidOutput => "expected an absolute output file path",
+            Self::InvalidTransition => "invalid catalog state transition",
+            Self::Duplicate => "output already reserved by a catalog job",
+            Self::Stale => "catalog job missing or state changed",
+            Self::Corrupt => "invalid stored catalog job",
+            Self::Database => "catalog database operation failed",
+        })
+    }
+}
+
+impl std::error::Error for Error {}
+
+impl From<turso::Error> for Error {
+    fn from(_: turso::Error) -> Self {
+        Self::Database
+    }
+}
+
+type Result<T> = std::result::Result<T, Error>;
+
+#[derive(Clone)]
+pub struct Catalog(Database);
+
+impl Catalog {
+    pub async fn open(path: &Path) -> Result<Self> {
+        let name = local_name(path)?;
+        let catalog = Self(Builder::new_local(name).build().await?);
+        let mut conn = catalog.connect()?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .await?;
+        if let Err(error) = initialize(&tx).await {
+            tx.finish().await?;
+            return Err(error);
+        }
+        tx.commit().await?;
+        Ok(catalog)
+    }
+
+    fn connect(&self) -> Result<Connection> {
+        let conn = self.0.connect()?;
+        conn.busy_timeout(Duration::from_secs(2))?;
+        Ok(conn)
+    }
+
+    pub async fn add(&self, url: &str, output: &Path, digest: Option<Digest>) -> Result<Job> {
+        validate_url(url)?;
+        let output = destination(output)?;
+        let conn = self.connect()?;
+        let changed = conn
+            .execute(
+                "INSERT INTO catalog_jobs (url, output, digest, state) VALUES (?, ?, ?, ?) \
+             ON CONFLICT(output) DO NOTHING",
+                (
+                    url,
+                    output.to_str().ok_or(Error::InvalidOutput)?,
+                    digest.map(|d| d.to_string()),
+                    State::Queued as i64,
+                ),
+            )
+            .await?;
+        if changed == 0 {
+            return Err(Error::Duplicate);
+        }
+        Ok(Job {
+            id: job_id(conn.last_insert_rowid())?,
+            url: url.to_owned(),
+            output,
+            digest,
+            state: State::Queued,
+        })
+    }
+
+    pub async fn list(&self) -> Result<Vec<Job>> {
+        let conn = self.connect()?;
+        let mut rows = conn
+            .query(
+                "SELECT id, url, output, digest, state FROM catalog_jobs ORDER BY id",
+                (),
+            )
+            .await?;
+        let mut jobs = Vec::new();
+        while let Some(row) = rows.next().await? {
+            jobs.push(decode(&row).map_err(|_| Error::Corrupt)?);
+        }
+        Ok(jobs)
+    }
+
+    pub async fn transition(&self, id: JobId, from: State, to: State) -> Result<()> {
+        if !from.permits(to) {
+            return Err(Error::InvalidTransition);
+        }
+        let id = i64::try_from(id.0).map_err(|_| Error::Stale)?;
+        let changed = self
+            .connect()?
+            .execute(
+                "UPDATE catalog_jobs SET state = ? WHERE id = ? AND state = ?",
+                [to as i64, id, from as i64],
+            )
+            .await?;
+        if changed != 1 {
+            return Err(Error::Stale);
+        }
+        Ok(())
+    }
+}
+
+fn local_name(path: &Path) -> Result<&str> {
+    let name = path.to_str().ok_or(Error::InvalidPath)?;
+    if name.is_empty()
+        || name == ":memory:"
+        || name.starts_with("file:")
+        || name.contains(['?', '#', '\0'])
+        || name.contains("://")
+    {
+        return Err(Error::InvalidPath);
+    }
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_file() => Ok(name),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            for suffix in ["-wal", "-shm", "-journal"] {
+                if Path::new(&format!("{name}{suffix}"))
+                    .try_exists()
+                    .map_err(|_| Error::InvalidPath)?
+                {
+                    return Err(Error::InvalidPath);
+                }
+            }
+            Ok(name)
+        }
+        _ => Err(Error::InvalidPath),
+    }
+}
+
+async fn initialize(conn: &Connection) -> Result<()> {
+    let version = conn
+        .prepare("PRAGMA user_version")
+        .await?
+        .query_row(())
+        .await?
+        .get::<i64>(0)?;
+    let mut schema = conn
+        .query("SELECT sql FROM sqlite_schema ORDER BY name", ())
+        .await?;
+    match version {
+        0 if schema.next().await?.is_none() => {
+            drop(schema);
+            conn.execute(JOBS, ()).await?;
+            conn.execute(OUTPUT, ()).await?;
+            conn.execute("PRAGMA user_version = 1", ()).await?;
+        }
+        1 => {
+            for expected in [JOBS, OUTPUT] {
+                let row = schema.next().await?.ok_or(Error::InvalidSchema)?;
+                if row.get::<String>(0)? != expected {
+                    return Err(Error::InvalidSchema);
+                }
+            }
+            if schema.next().await?.is_some() {
+                return Err(Error::InvalidSchema);
+            }
+        }
+        _ => return Err(Error::InvalidSchema),
+    }
+    Ok(())
+}
+
+fn validate_url(input: &str) -> Result<()> {
+    let (_, rest) = input.split_once("://").ok_or(Error::InvalidUrl)?;
+    let authority = rest.split('/').next().ok_or(Error::InvalidUrl)?;
+    if authority.is_empty()
+        || authority.contains('@')
+        || input.contains(['\\', '?', '#'])
+        || input.chars().any(|c| c.is_control() || c == ' ')
+    {
+        return Err(Error::InvalidUrl);
+    }
+    let url = Url::parse(input).map_err(|_| Error::InvalidUrl)?;
+    if !matches!(url.scheme(), "http" | "https")
+        || !url.has_host()
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return Err(Error::InvalidUrl);
+    }
+    Ok(())
+}
+
+fn destination(path: &Path) -> Result<PathBuf> {
+    let text = path.to_str().ok_or(Error::InvalidOutput)?;
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or(Error::InvalidOutput)?;
+    if !path.is_absolute()
+        || text.contains('\0')
+        || !text.ends_with(name)
+        || path.components().any(|c| c == Component::ParentDir)
+    {
+        return Err(Error::InvalidOutput);
+    }
+    Ok(path.components().collect())
+}
+
+fn job_id(id: i64) -> Result<JobId> {
+    if id <= 0 {
+        return Err(Error::Corrupt);
+    }
+    Ok(JobId(id.cast_unsigned()))
+}
+
+fn decode(row: &Row) -> Result<Job> {
+    let url = row.get::<String>(1)?;
+    validate_url(&url)?;
+    let stored = row.get::<String>(2)?;
+    let output = destination(Path::new(&stored))?;
+    if output.as_os_str() != stored.as_str() {
+        return Err(Error::Corrupt);
+    }
+    let digest = match row.get_value(3)? {
+        Value::Null => None,
+        Value::Text(hex) => Some(hex.parse().map_err(|_| Error::Corrupt)?),
+        _ => return Err(Error::Corrupt),
+    };
+    let state = match row.get::<i64>(4)? {
+        0 => State::Queued,
+        1 => State::Running,
+        2 => State::Paused,
+        3 => State::Cancelled,
+        4 => State::Completed,
+        5 => State::Failed,
+        _ => return Err(Error::Corrupt),
+    };
+    Ok(Job {
+        id: job_id(row.get(0)?)?,
+        url,
+        output,
+        digest,
+        state,
+    })
+}

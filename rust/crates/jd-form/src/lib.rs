@@ -1,6 +1,7 @@
 pub mod action;
 mod document;
 pub mod routing;
+pub mod variable;
 pub use document::{DocumentParser, ParsedForm};
 pub mod entities;
 pub mod extract;

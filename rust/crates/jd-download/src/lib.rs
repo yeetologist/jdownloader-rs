@@ -4,6 +4,7 @@ pub mod bandwidth;
 pub mod checkpoint;
 pub mod contentrange;
 pub mod destination;
+pub mod engine;
 pub mod events;
 pub mod integrity;
 pub mod lifecycle;

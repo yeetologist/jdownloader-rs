@@ -35,6 +35,7 @@ pub mod redirect;
 pub mod routing;
 pub mod scope;
 pub mod setcookie;
+pub mod status;
 pub mod submit;
 pub mod upload;
 pub mod variable;

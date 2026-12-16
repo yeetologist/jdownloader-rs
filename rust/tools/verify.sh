@@ -18,7 +18,7 @@ cmp rust/fixtures/parser.jsonl "$scratch/parser.jsonl"
 cmp rust/fixtures/parser-mixed.jsonl "$web_cases"
 bash rust/tools/form-reference.sh parser "$seed" > "$scratch/fresh-parser.jsonl"
 JD_PARSER_CASES="$scratch/fresh-parser.jsonl" cargo test --locked --manifest-path rust/Cargo.toml -p jd-form --test parser
-for kind in metadata submit selection; do
+for kind in metadata submit selection payload image upload parts; do
     args=()
     if [[ $kind == selection ]]; then args=(65001); fi
     bash rust/tools/form-reference.sh "$kind" "${args[@]}" > "$scratch/$kind.jsonl"

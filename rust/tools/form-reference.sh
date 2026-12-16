@@ -5,10 +5,10 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 export TMPDIR="$scratch"
 runner=FormCases
-if [[ ${1:-} == parser ]]; then
-    runner=ParserCases
-    shift
-fi
+case ${1:-} in
+    parser) runner=ParserCases; shift ;;
+    selection) runner=SelectionCases; shift ;;
+esac
 cp='svn_browser/libs/*:svn_utils/libs/*:svn_utils/dev_libs/*'
 javac -proc:none -encoding UTF-8 -d "$scratch/classes" -classpath "$cp" \
     -sourcepath svn_browser/src:svn_utils/src "rust/tools/$runner.java" \

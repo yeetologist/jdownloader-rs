@@ -1,4 +1,4 @@
-fn clean(value: &str) -> &str {
+pub(crate) fn clean(value: &str) -> &str {
     let value = value.trim_matches(|c| c <= ' ');
     let bytes = value.as_bytes();
     if bytes.len() >= 2 {
@@ -10,7 +10,7 @@ fn clean(value: &str) -> &str {
     value
 }
 
-fn normalized_domain(domain: &str) -> Option<String> {
+pub(crate) fn normalized_domain(domain: &str) -> Option<String> {
     let domain = clean(domain).trim_start_matches('.');
     (!domain.is_empty()).then(|| domain.to_ascii_lowercase())
 }
@@ -20,23 +20,8 @@ fn normalized_path(path: &str) -> &str {
     if path.starts_with('/') { path } else { "/" }
 }
 
-fn is_octet(part: &str) -> bool {
-    !part.is_empty()
-        && part.len() <= 3
-        && part.bytes().all(|b| b.is_ascii_digit())
-        && !(part.len() > 1 && part.starts_with('0'))
-        && part.parse::<u16>().is_ok_and(|value| value <= 255)
-}
-
-fn is_ip_address(host: &str) -> bool {
-    if host.is_empty() {
-        return false;
-    }
-    if host.contains(':') {
-        return true;
-    }
-    let parts: Vec<&str> = host.split('.').collect();
-    parts.len() == 4 && parts.into_iter().all(is_octet)
+pub(crate) fn is_ip_address(host: &str) -> bool {
+    host.contains(':') || host.parse::<std::net::Ipv4Addr>().is_ok()
 }
 
 #[must_use]

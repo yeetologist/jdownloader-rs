@@ -1,3 +1,8 @@
+use crate::{
+    case::equals_ignore_case as named,
+    scope::{clean, is_ip_address, normalized_domain},
+};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SameSite {
     Lax,
@@ -20,46 +25,6 @@ fn java_trim(text: &str) -> &str {
     text.trim_matches(|c| c <= ' ')
 }
 
-fn same_char(left: char, right: char) -> bool {
-    let upper = |c: char| {
-        let mut mapped = c.to_uppercase();
-        match (mapped.next(), mapped.next()) {
-            (Some(single), None) => single,
-            _ => c,
-        }
-    };
-    let lower = |c: char| {
-        let mut mapped = c.to_lowercase();
-        match (mapped.next(), mapped.next()) {
-            (Some(single), None) => single,
-            _ => c,
-        }
-    };
-    left == right || upper(left) == upper(right) || lower(upper(left)) == lower(upper(right))
-}
-
-fn named(key: &str, name: &str) -> bool {
-    key.chars().count() == name.chars().count()
-        && key.chars().zip(name.chars()).all(|(a, b)| same_char(a, b))
-}
-
-fn clean(value: &str) -> &str {
-    let value = java_trim(value);
-    let bytes = value.as_bytes();
-    if bytes.len() >= 2 {
-        let (first, last) = (bytes[0], bytes[bytes.len() - 1]);
-        if first == last && (first == b'"' || first == b'\'') {
-            return java_trim(&value[1..value.len() - 1]);
-        }
-    }
-    value
-}
-
-fn normalize_domain(value: &str) -> Option<String> {
-    let domain = clean(value).trim_start_matches('.').to_ascii_lowercase();
-    (!domain.is_empty()).then_some(domain)
-}
-
 fn attribute_path(value: Option<&str>) -> Option<String> {
     let path = clean(value?);
     path.starts_with('/').then(|| path.to_owned())
@@ -70,21 +35,6 @@ fn default_path(path: &str) -> String {
         Some(index) if index > 0 && path.starts_with('/') => path[..index].to_owned(),
         _ => "/".to_owned(),
     }
-}
-
-fn is_ip(host: &str) -> bool {
-    if host.contains(':') {
-        return true;
-    }
-    let parts: Vec<&str> = host.split('.').collect();
-    parts.len() == 4
-        && parts.iter().all(|part| {
-            !part.is_empty()
-                && part.len() <= 3
-                && part.bytes().all(|b| b.is_ascii_digit())
-                && (part.len() == 1 || !part.starts_with('0'))
-                && part.parse::<u16>().is_ok_and(|n| n <= 255)
-        })
 }
 
 fn idn_ascii(text: &str) -> Option<String> {
@@ -131,7 +81,7 @@ pub fn parse(host: &str, path: &str, secure: bool, header: &str) -> Option<Cooki
     let mut cookie = Cookie {
         key: key.to_owned(),
         value: value.map(str::to_owned),
-        domain: normalize_domain(host)?,
+        domain: normalized_domain(host)?,
         path: default_path(path),
         host_only: true,
         secure: false,
@@ -150,7 +100,7 @@ pub fn parse(host: &str, path: &str, secure: bool, header: &str) -> Option<Cooki
                 cookie.path = path;
             }
         } else if named(key, "domain") {
-            if let Some(domain) = value.and_then(normalize_domain) {
+            if let Some(domain) = value.and_then(normalized_domain) {
                 cookie.domain = domain;
                 cookie.host_only = false;
             }
@@ -158,15 +108,30 @@ pub fn parse(host: &str, path: &str, secure: bool, header: &str) -> Option<Cooki
             cookie.secure = true;
         }
     }
-    let ip_host = is_ip(host.trim_start_matches('.'));
+    let ip_host = is_ip_address(host.trim_start_matches('.'));
     if ip_host {
         cookie.host_only = true;
     }
     let scoped = if ip_host {
         cookie.domain.eq_ignore_ascii_case(host)
     } else {
-        !is_ip(&cookie.domain)
+        !is_ip_address(&cookie.domain)
     };
     let valid = scoped && (secure || !cookie.secure) && !host.is_empty();
     (valid && valid_domain(host, &cookie.domain)).then_some(cookie)
+}
+
+impl Cookie {
+    #[must_use]
+    pub fn matches(&self, host: &str, path: &str, https: bool) -> bool {
+        crate::scope::matches(
+            &self.domain,
+            self.host_only,
+            &self.path,
+            self.secure,
+            host,
+            path,
+            https,
+        )
+    }
 }

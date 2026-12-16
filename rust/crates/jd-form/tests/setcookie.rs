@@ -82,3 +82,18 @@ fn rejects_foreign_domain_and_insecure_secure() {
     );
     assert!(cookie.secure && !cookie.host_only);
 }
+
+#[test]
+fn parsed_cookie_scope() {
+    let cookie = jd_form::setcookie::parse(
+        "a.example.invalid",
+        "/dir/page",
+        true,
+        "k=v; Domain=example.invalid; Secure",
+    )
+    .unwrap();
+    assert!(cookie.matches("b.example.invalid", "/dir/next", true));
+    assert!(!cookie.matches("b.example.invalid", "/dir/next", false));
+    assert!(!cookie.matches("b.example.invalid", "/directory", true));
+    assert!(!cookie.matches("notexample.invalid", "/dir", true));
+}

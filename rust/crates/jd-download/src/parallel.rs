@@ -81,12 +81,22 @@ pub fn run<T: Send, R: Send>(
     per_host: usize,
     execute: impl Fn(T, CancelToken) -> R + Sync,
 ) -> Result<Vec<(JobId, R)>, Error> {
+    run_prioritized(tasks, global, per_host, |_| 0, execute)
+}
+
+pub fn run_prioritized<T: Send, R: Send>(
+    tasks: Vec<Task<T>>,
+    global: usize,
+    per_host: usize,
+    priority: impl Fn(JobId) -> i32,
+    execute: impl Fn(T, CancelToken) -> R + Sync,
+) -> Result<Vec<(JobId, R)>, Error> {
     let mut scheduler = Scheduler::new(global, per_host).map_err(Error::Schedule)?;
     let count = tasks.len();
     let mut pending = HashMap::with_capacity(count);
     for (index, task) in tasks.into_iter().enumerate() {
         scheduler
-            .enqueue(task.job, task.host, 0)
+            .enqueue_package(task.job, task.host, 0, priority(task.job))
             .map_err(Error::Schedule)?;
         pending.insert(task.job, (index, task.value));
     }

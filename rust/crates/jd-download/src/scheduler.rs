@@ -67,6 +67,7 @@ impl Lease {
 struct Waiting {
     job: JobId,
     priority: u8,
+    package: i32,
 }
 
 struct HostQueue {
@@ -117,10 +118,24 @@ impl Scheduler {
     }
 
     pub fn enqueue(&mut self, job: JobId, host: HostKey, priority: u8) -> Result<(), Error> {
+        self.enqueue_package(job, host, priority, 0)
+    }
+
+    pub(crate) fn enqueue_package(
+        &mut self,
+        job: JobId,
+        host: HostKey,
+        priority: u8,
+        package: i32,
+    ) -> Result<(), Error> {
         if self.running.contains_key(&job) || !self.queued.insert(job) {
             return Err(Error::DuplicateJob);
         }
-        let waiting = Waiting { job, priority };
+        let waiting = Waiting {
+            job,
+            priority,
+            package,
+        };
         if let Some(queue) = self.queues.iter_mut().find(|queue| queue.host == host) {
             queue.jobs.push(waiting);
         } else {
@@ -146,19 +161,17 @@ impl Scheduler {
         if self.running() >= self.global_limit {
             return None;
         }
-        let (turn, index, _) = self
-            .queues
-            .iter()
-            .enumerate()
-            .filter(|(_, queue)| self.running_on(queue.host) < self.host_limit)
-            .flat_map(|(turn, queue)| {
-                queue
-                    .jobs
-                    .iter()
-                    .enumerate()
-                    .map(move |(index, waiting)| (turn, index, waiting.priority))
-            })
-            .min_by_key(|&(_, _, priority)| Reverse(priority))?;
+        let (turn, index, _) =
+            self.queues
+                .iter()
+                .enumerate()
+                .filter(|(_, queue)| self.running_on(queue.host) < self.host_limit)
+                .flat_map(|(turn, queue)| {
+                    queue.jobs.iter().enumerate().map(move |(index, waiting)| {
+                        (turn, index, (waiting.package, waiting.priority))
+                    })
+                })
+                .min_by_key(|&(_, _, priority)| Reverse(priority))?;
         let mut queue = self.queues.remove(turn)?;
         let host = queue.host;
         let job = queue.jobs.remove(index).job;

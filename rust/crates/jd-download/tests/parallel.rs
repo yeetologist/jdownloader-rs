@@ -129,3 +129,33 @@ fn rejects_invalid_batches_and_reports_panics() {
         Err(Error::WorkerPanicked)
     ));
 }
+
+#[test]
+fn package_priority_precedes_host_rotation_and_preserves_ties() -> Result<(), Error> {
+    let mut input = tasks(4, 1);
+    input[1].host = HostKey(2);
+    let order = Mutex::new(Vec::new());
+    jd_download::parallel::run_prioritized(
+        input,
+        1,
+        1,
+        |id| match id.0 {
+            0 => i32::MIN,
+            1 => 0,
+            _ => i32::MAX,
+        },
+        |value, _| {
+            order
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(value);
+        },
+    )?;
+    assert_eq!(
+        order
+            .into_inner()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+        [2, 3, 1, 0]
+    );
+    Ok(())
+}

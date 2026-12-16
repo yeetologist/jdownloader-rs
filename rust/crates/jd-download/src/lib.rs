@@ -13,6 +13,7 @@ pub mod progress;
 pub mod publish;
 pub mod queue;
 pub mod ranges;
+pub mod reconcile;
 pub mod resume;
 pub mod retry;
 pub mod rollback;

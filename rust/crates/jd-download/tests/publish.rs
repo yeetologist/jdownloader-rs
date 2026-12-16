@@ -293,7 +293,19 @@ fn trusted_parent_is_never_reconstructed_from_lossy_text() -> TestResult {
     use std::os::unix::ffi::OsStrExt;
 
     let root = tempdir()?;
-    let dir = root.path().join(OsStr::from_bytes(b"dir\xff"));
+    let leaf = OsStr::from_bytes(b"dir\xff");
+    assert_eq!(
+        root.path()
+            .join(leaf)
+            .join("part")
+            .with_file_name("archive.zip"),
+        root.path().join(leaf).join("archive.zip")
+    );
+    let dir = if cfg!(target_vendor = "apple") {
+        root.path().join("dir-e\u{301}-日本語")
+    } else {
+        root.path().join(leaf)
+    };
     fs::create_dir(&dir)?;
     let file = sealed(&dir, b"contents")?;
     let chosen = publish(file, "archive.zip", Collision::Fail)?;

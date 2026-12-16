@@ -1,3 +1,4 @@
+pub mod archive;
 pub mod assembly;
 pub mod atomic;
 pub mod backoff;

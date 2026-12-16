@@ -30,7 +30,13 @@ fn snapshot(form: &Form, query: Option<&str>, name: &str) -> Result<Value, jd_di
 
 #[test]
 fn replay_java_forms() {
-    let cases = include_str!("../../../fixtures/forms.jsonl");
+    let fresh = std::env::var_os("JD_FRESH_FORMS")
+        .map(std::fs::read_to_string)
+        .transpose()
+        .unwrap();
+    let cases = fresh
+        .as_deref()
+        .unwrap_or(include_str!("../../../fixtures/forms.jsonl"));
     assert_eq!(cases.lines().count(), 256);
     for (n, line) in cases.lines().enumerate() {
         let (inputs, query, name, value, before, after): Scenario =

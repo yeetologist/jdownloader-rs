@@ -4,6 +4,13 @@ cd "$(dirname "$0")/../.."
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 export TMPDIR="$scratch"
+bash rust/tools/form-reference.sh > "$scratch/recorded.jsonl"
+cmp rust/fixtures/forms.jsonl "$scratch/recorded.jsonl"
+seed=${FORM_SEED:-$RANDOM$RANDOM}
+echo "Form scenario seed: $seed"
+bash rust/tools/form-reference.sh "$seed" > "$scratch/fresh.jsonl"
+cargo test --locked --manifest-path rust/Cargo.toml -p jd-form --test replay
+JD_FRESH_FORMS="$scratch/fresh.jsonl" cargo test --locked --manifest-path rust/Cargo.toml -p jd-form --test replay
 mkdir -p "$scratch/rust" "$scratch/svn_browser/src/jd"
 cp -R svn_browser/src/jd/utils "$scratch/svn_browser/src/jd/"
 git ls-files -z rust/ports rust/crates rust/Cargo.toml rust/Cargo.lock rust/clippy.toml | tar --null -T - -cf - | tar -xf - -C "$scratch"

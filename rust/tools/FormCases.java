@@ -33,7 +33,7 @@ public final class FormCases {
     }
 
     public static void main(String[] args) {
-        var rng = new Random(83167);
+        var rng = new Random(args.length == 0 ? 83167 : Long.parseLong(args[0]));
         for (int n = 0; n < 256; n++) {
             var form = new Form();
             var inputs = new ArrayList<Object>();

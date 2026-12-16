@@ -38,7 +38,11 @@ jobs:
         with:
           sparse-checkout: |
             rust
-            svn_browser/src/jd/utils
+            svn_browser/src
+            svn_browser/libs
+            svn_utils/src
+            svn_utils/libs
+            svn_utils/dev_libs
           persist-credentials: false
       - uses: actions/setup-java@v5
         with:
@@ -57,8 +61,9 @@ jobs:
       - run: bash rust/tools/verify.sh
       - name: Compare gated originals to upstream main
         run: |
-          file=svn_browser/src/jd/utils/EditDistance.java
-          curl -fsSL --retry 3 "https://raw.githubusercontent.com/mycodedoesnotcompile2/jdownloader_mirror/main/$file" | cmp - "$file"
+          for file in svn_browser/src/jd/{utils/EditDistance,parser/html/Form,parser/html/InputField}.java; do
+            curl -fsSL --retry 3 "https://raw.githubusercontent.com/mycodedoesnotcompile2/jdownloader_mirror/main/$file" | cmp - "$file"
+          done
   audit:
     runs-on: ubuntu-latest
     steps:

@@ -9,4 +9,4 @@ javac -proc:none -encoding UTF-8 -d "$scratch/classes" -classpath "$cp" \
     -sourcepath svn_browser/src:svn_utils/src rust/tools/FormCases.java \
     rust/ports/edit-distance/java/rustanything/RustAnythingJson.java
 java -Djava.awt.headless=true -Duser.home="$scratch" -Djava.io.tmpdir="$scratch" \
-    -cp "$scratch/classes:$cp" FormCases
+    -cp "$scratch/classes:$cp" FormCases "$@"

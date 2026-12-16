@@ -6,6 +6,7 @@ pub mod progress;
 pub mod publish;
 pub mod ranges;
 pub mod rollback;
+pub mod scheduler;
 pub mod staging;
 pub mod validators;
 pub mod writecancel;

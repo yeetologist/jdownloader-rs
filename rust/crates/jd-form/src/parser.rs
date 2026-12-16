@@ -1,3 +1,4 @@
+use crate::metadata::{CHECKED, DISABLED, ElementType, ParsedField, TYPE_VALUE};
 use crate::{Form, InputField};
 use regex::Regex;
 use std::collections::HashMap;
@@ -33,63 +34,107 @@ impl FieldParser {
 
     #[must_use]
     pub fn parse_field(&self, html: &str) -> InputField {
+        self.parse_detailed_field(html).field
+    }
+
+    #[must_use]
+    pub fn parse_detailed_field(&self, html: &str) -> ParsedField {
         self.field(html, 0, &HashMap::new())
     }
 
     #[must_use]
     pub fn parse_fields(&self, html: &str) -> Form {
-        let html = self.comments.replace_all(html, "");
-        let html = self.scripts.replace_all(&html, "");
-        let (masked, values) = mask_values(&html);
         let fields = self
-            .controls
-            .find_iter(&masked)
-            .chain(self.selects.find_iter(&masked))
-            .map(|tag| self.field(tag.as_str(), tag.start(), &values))
+            .parse_detailed_fields(html)
+            .into_iter()
+            .map(|parsed| parsed.field)
             .collect();
         Form { fields }
     }
 
-    fn field(&self, tag: &str, offset: usize, values: &HashMap<usize, &str>) -> InputField {
-        let element = self
-            .element
-            .captures(tag)
-            .map(|m| m[1].to_ascii_lowercase());
-        let mut kind = None;
-        let mut key = None;
-        let mut value = None;
+    #[must_use]
+    pub fn parse_detailed_fields(&self, html: &str) -> Vec<ParsedField> {
+        let html = self.comments.replace_all(html, "");
+        let html = self.scripts.replace_all(&html, "");
+        let (masked, values) = mask_values(&html);
+        self.controls
+            .find_iter(&masked)
+            .chain(self.selects.find_iter(&masked))
+            .map(|tag| self.field(tag.as_str(), tag.start(), &values))
+            .collect()
+    }
+
+    fn field(&self, tag: &str, offset: usize, values: &HashMap<usize, &str>) -> ParsedField {
+        let element = self.element.captures(tag).and_then(|m| m.get(1));
+        let select = element.is_some_and(|m| m.as_str().eq_ignore_ascii_case("select"));
         let unchecked = self.toggle.is_match(tag) && !self.checked.is_match(tag);
+        let mut kind: Option<&str> = None;
+        let mut key = None;
+        let mut value: Option<String> = None;
+        let mut parsed = ParsedField {
+            field: InputField {
+                key: None,
+                value: None,
+                disabled: false,
+            },
+            element_type: ElementType::Select,
+            properties: Vec::new(),
+        };
+        let mut options = 0;
         for attr in self
             .quoted
             .captures_iter(tag)
             .chain(self.bare.captures_iter(tag))
         {
-            let Some(raw) = attr.get(2) else { continue };
+            let (Some(name), Some(raw)) = (attr.get(1), attr.get(2)) else {
+                continue;
+            };
             let raw = values
                 .get(&(offset + raw.start()))
                 .copied()
                 .unwrap_or(raw.as_str());
-            match attr[1].to_ascii_lowercase().as_str() {
-                "name" if key.is_none() => key = Some(encode(raw)),
-                "value" if value.is_none() && !unchecked => value = Some(encode(raw)),
-                "type" if kind.is_none() => kind = Some(raw.to_ascii_lowercase()),
-                _ => (),
+            let name = name.as_str();
+            if name.eq_ignore_ascii_case("type") && kind.is_none() {
+                kind = Some(raw);
+            } else if name.eq_ignore_ascii_case("name") && key.is_none() {
+                key = Some(encode(raw));
+            } else if name.eq_ignore_ascii_case("value") && value.is_none() {
+                let encoded = encode(raw);
+                parsed.put_property(TYPE_VALUE.to_owned(), encoded.clone());
+                if unchecked {
+                    parsed.put_property(CHECKED.to_owned(), "false".to_owned());
+                } else {
+                    value = Some(encoded);
+                }
+            } else if name.eq_ignore_ascii_case("value") && select {
+                if let (0, Some(first)) = (options, &value) {
+                    parsed.put_property("<SELECT:VALUE:0>".to_owned(), first.clone());
+                    options += 1;
+                }
+                parsed.put_property(format!("<SELECT:VALUE:{options}>"), encode(raw));
+                options += 1;
+            } else {
+                parsed.put_property(encode(name), encode(raw));
             }
         }
-        let submit = match element.as_deref() {
-            Some("button") => !matches!(kind.as_deref(), Some("button" | "reset")),
-            Some("input") => kind.as_deref() == Some("submit"),
-            _ => false,
-        };
-        if submit && value.is_none() {
+        let disabled = self.disabled.is_match(tag);
+        if disabled {
+            parsed.put_property(DISABLED.to_owned(), "true".to_owned());
+        }
+        parsed.element_type = ElementType::parse(element.map(|m| m.as_str()), kind);
+        let file = parsed.element_type.is_file();
+        if parsed.element_type.is_submit() && value.is_none() {
             value = Some(String::new());
         }
-        let file = element.as_deref() == Some("input") && kind.as_deref() == Some("file");
-        InputField {
+        if file && parsed.properties.is_empty() {
+            parsed.put_property(DISABLED.to_owned(), "true".to_owned());
+        }
+        parsed.field = InputField {
             key,
             value,
-            disabled: file || self.disabled.is_match(tag),
-        }
+            disabled: file || disabled,
+        };
+        parsed
     }
 }
 

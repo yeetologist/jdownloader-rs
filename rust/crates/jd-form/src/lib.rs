@@ -1,5 +1,7 @@
+mod metadata;
 mod parser;
 pub mod submit;
+pub use metadata::{CHECKED, DISABLED, Element, ElementType, ParsedField, TYPE_VALUE};
 pub use parser::FieldParser;
 
 use std::collections::HashMap;

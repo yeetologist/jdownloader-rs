@@ -37,6 +37,25 @@ public final class ParserCases {
     }
 
     public static void main(String[] args) {
+        if (args.length > 0 && args[0].equals("mixed")) {
+            String[] fragments = {
+                "<input name='a' value='A'>", "<button name=go>Send</button>",
+                "<textarea name=body>text</textarea>", "<input name=foo value='a>b'>",
+                "<select name='s'><option value='1'>A<option selected value='2'>B</select>",
+                "<script><input name=skip></script>", "<!--<input name=skip>-->",
+                "<input type=checkbox name=x value=1>", "<input name='x' disabled>",
+                "<input name=\"y\" value=\"it's here\">", "<input name=\"z\" value=\"a>b\">",
+                "<input type=file>", "<input name='foo' value='&amp;'>"
+            };
+            for (var a : fragments) for (var b : fragments) record(a + b);
+            for (String html : new String[] {
+                "It's <input name=\"test\" value=\"a>b\">",
+                "<input name=\"a\" value=\"x\">It's <input name=\"test\" value=\"a>b\">",
+                "<input name=x\u00a0disabled>", "<input name=foo\u00a0value=bar>",
+                "<input name='a' value='b'><select name=s><option value='one'>first</select>"
+            }) record(html);
+            return;
+        }
         if (args.length == 0) {
             for (String sample : SAMPLES) record(sample);
         }

@@ -9,6 +9,8 @@ fn snapshot(field: &InputField) -> Value {
 fn replay_java_parsers() {
     let parser = FieldParser::new().unwrap();
     let fixed = include_str!("../../../fixtures/parser.jsonl");
+    let mixed = include_str!("../../../fixtures/parser-mixed.jsonl");
+    assert_eq!(mixed.lines().count(), 174);
     assert_eq!(fixed.lines().count(), 296);
     let fresh = std::env::var_os("JD_PARSER_CASES")
         .map(std::fs::read_to_string)
@@ -19,6 +21,7 @@ fn replay_java_parsers() {
     }
     for line in fixed
         .lines()
+        .chain(mixed.lines())
         .chain(fresh.as_deref().unwrap_or_default().lines())
     {
         let (html, single, fields): (String, Value, Vec<Value>) =

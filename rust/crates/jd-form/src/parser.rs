@@ -20,20 +20,20 @@ impl FieldParser {
         Ok(Self {
             comments: Regex::new(r"(?s)<!--.*?-->")?,
             scripts: Regex::new(r"(?s)<script[^>]*>.*?</script>")?,
-            controls: Regex::new(r"(?is)<\s*(?:input|textarea|button).*?>")?,
-            selects: Regex::new(r"(?is)<\s*select.*?</select>")?,
-            element: Regex::new(r"(?i)<\s*(button|input|select|textarea)")?,
-            disabled: Regex::new(r"(?i)\sdisabled")?,
-            checked: Regex::new(r"(?i)\schecked")?,
-            toggle: Regex::new(r#"(?i)type\s?=\s?"?(?:checkbox|radio)""#)?,
-            quoted: Regex::new(r#"(?s)([a-zA-Z0-9_]+)\s*=\s*"(.*?)""#)?,
-            bare: Regex::new(r#"\s+([a-zA-Z0-9_]+)\s*=\s*([^\s"'>]+)"#)?,
+            controls: Regex::new(r"(?is)<[\t-\r ]*(?:input|textarea|button).*?>")?,
+            selects: Regex::new(r"(?is)<[\t-\r ]*select.*?</select>")?,
+            element: Regex::new(r"(?i)<[\t-\r ]*(button|input|select|textarea)")?,
+            disabled: Regex::new(r"(?i)[\t-\r ]disabled")?,
+            checked: Regex::new(r"(?i)[\t-\r ]checked")?,
+            toggle: Regex::new(r#"(?i)type[\t-\r ]?=[\t-\r ]?"?(?:checkbox|radio)""#)?,
+            quoted: Regex::new(r#"(?s)([a-zA-Z0-9_]+)[\t-\r ]*=[\t-\r ]*"(.*?)""#)?,
+            bare: Regex::new(r#"[\t-\r ]+([a-zA-Z0-9_]+)[\t-\r ]*=[\t-\r ]*([^\t-\r "'>]+)"#)?,
         })
     }
 
     #[must_use]
     pub fn parse_field(&self, html: &str) -> InputField {
-        self.field(html, &HashMap::new())
+        self.field(html, 0, &HashMap::new())
     }
 
     #[must_use]
@@ -45,12 +45,12 @@ impl FieldParser {
             .controls
             .find_iter(&masked)
             .chain(self.selects.find_iter(&masked))
-            .map(|tag| self.field(tag.as_str(), &values))
+            .map(|tag| self.field(tag.as_str(), tag.start(), &values))
             .collect();
         Form { fields }
     }
 
-    fn field(&self, tag: &str, values: &HashMap<String, &str>) -> InputField {
+    fn field(&self, tag: &str, offset: usize, values: &HashMap<usize, &str>) -> InputField {
         let element = self
             .element
             .captures(tag)
@@ -64,7 +64,11 @@ impl FieldParser {
             .captures_iter(tag)
             .chain(self.bare.captures_iter(tag))
         {
-            let raw = values.get(&attr[2]).copied().unwrap_or(&attr[2]);
+            let Some(raw) = attr.get(2) else { continue };
+            let raw = values
+                .get(&(offset + raw.start()))
+                .copied()
+                .unwrap_or(raw.as_str());
             match attr[1].to_ascii_lowercase().as_str() {
                 "name" if key.is_none() => key = Some(encode(raw)),
                 "value" if value.is_none() && !unchecked => value = Some(encode(raw)),
@@ -93,24 +97,35 @@ fn encode(value: &str) -> String {
     form_urlencoded::byte_serialize(value.as_bytes()).collect()
 }
 
-fn mask_values(html: &str) -> (String, HashMap<String, &str>) {
-    let mut masked = String::with_capacity(html.len());
+fn quoted_ranges(html: &str, quote: char) -> impl Iterator<Item = std::ops::Range<usize>> + '_ {
+    let mut marks = html
+        .match_indices(quote)
+        .filter(|(index, _)| !html[..*index].ends_with('\\'));
+    std::iter::from_fn(move || {
+        let (start, _) = marks.next()?;
+        let (end, _) = marks.next()?;
+        Some(start..end + 1)
+    })
+}
+
+fn mask_values(html: &str) -> (String, HashMap<usize, &str>) {
     let mut values = HashMap::new();
+    let mut masked = String::with_capacity(html.len());
     let mut cursor = 0;
-    let mut quotes = html
-        .match_indices(['\'', '"'])
-        .filter(|(i, _)| !html[..*i].ends_with('\\'));
-    while let Some((start, quote)) = quotes.next() {
-        let Some((end, _)) = quotes.find(|(_, q)| *q == quote) else {
-            break;
-        };
-        masked.push_str(&html[cursor..start]);
-        let token = format!("\0{start}\0");
-        masked.push_str(&token);
-        masked.push(' ');
-        values.insert(token, &html[start + 1..end]);
-        cursor = end + 1;
+    for range in quoted_ranges(html, '"').chain(std::iter::once(html.len()..html.len())) {
+        let gap = &html[cursor..range.start];
+        let base = cursor;
+        for span in quoted_ranges(gap, '\'')
+            .map(|r| base + r.start..base + r.end)
+            .chain(std::iter::once(range))
+        {
+            masked.push_str(&html[cursor..span.start]);
+            cursor = span.end;
+            if !span.is_empty() {
+                values.insert(masked.len(), &html[span.start + 1..span.end - 1]);
+                masked.push_str("X ");
+            }
+        }
     }
-    masked.push_str(&html[cursor..]);
     (masked, values)
 }

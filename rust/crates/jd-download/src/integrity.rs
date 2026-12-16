@@ -160,7 +160,16 @@ impl<W: Write> HashWriter<W> {
         self.count
     }
 
-    pub fn finish(mut self, expected_bytes: u64, expected: Digest) -> Result<W, Error> {
+    pub fn finish(self, expected_bytes: u64, expected: Digest) -> Result<W, Error> {
+        self.complete(expected_bytes, Some(expected))
+            .map(|(writer, _)| writer)
+    }
+
+    pub fn complete(
+        mut self,
+        expected_bytes: u64,
+        expected: Option<Digest>,
+    ) -> Result<(W, Digest), Error> {
         if self.invalid_write {
             return Err(Error::InvalidWrite);
         }
@@ -178,14 +187,16 @@ impl<W: Write> HashWriter<W> {
             });
         }
         let actual = Digest(self.hash.finalize().into());
-        if actual != expected {
+        if let Some(expected) = expected
+            && actual != expected
+        {
             return Err(Error::Mismatch { expected, actual });
         }
         loop {
             match self.writer.flush() {
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
                 Err(e) => return Err(Error::Flush(e)),
-                Ok(()) => return Ok(self.writer),
+                Ok(()) => return Ok((self.writer, actual)),
             }
         }
     }

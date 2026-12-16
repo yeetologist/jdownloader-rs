@@ -346,3 +346,14 @@ fn broken_reader_is_rejected_on_data_and_probe() -> Result {
     }
     Ok(())
 }
+
+#[test]
+fn completion_returns_the_digest_of_the_staged_bytes() -> Result {
+    let mut writer = HashWriter::new(Vec::new());
+    writer.write_all(b"abc")?;
+    let (bytes, proof) = writer.complete(3, None)?;
+    assert_eq!(bytes, b"abc");
+    assert_eq!(proof, ABC.parse()?);
+    assert!(HashWriter::new(io::sink()).complete(1, None).is_err());
+    Ok(())
+}

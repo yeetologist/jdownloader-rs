@@ -16,4 +16,6 @@ The [ordered form caller](evidence/forms.md) now uses `jd-distance` directly. Th
 
 [Offline request plans](evidence/requests.md): 8,279 comparisons across ten parallel jobs and integrated plans (FORM_SEED=16122026); 2,560 additional URL checks. EditDistance gate passed, 740 recorded and 555 separate fuzz cases (324654893). 40 workspace tests. No HTTP gate or network submission.
 
-Next: separate compatibility output from validated destinations and safe request headers. Record Browser URL fallback and header precedence. Check multipart delimiter generation and collisions, then explicit in-memory file content before any transport. Keep all fixtures synthetic; no live traffic, implicit file reads or personal data. Review source licensing before broader use.
+[Offline HTTP checks](evidence/offline-http.md): ten parallel jobs plus two integration suites, 6,434 rows including 340 delimiter harness rows (FORM_SEED=16122027). 91 workspace tests. EditDistance gate passed, 740 recorded and 555 separate fuzz cases (34214311). HTTP packages still partial, not gated or connected. `ParsedForm::checked_plan` supports explicit in-memory files; no implicit reads.
+
+Next: test response parsing and redirect state with synthetic offline adapters. Define destination authorization, cookie lifetime and scope, header forwarding and resource limits before introducing transport. No live traffic, personal data or automatic uploads. Review source licensing before broader use.

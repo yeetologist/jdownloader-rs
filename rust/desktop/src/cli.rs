@@ -44,8 +44,24 @@ pub enum Error {
     Dynamic,
     #[error("Bunkr could not provide download details. Try again later.")]
     Service,
-    #[error("Could not open GoFile. Use Fetch with a public /d/ link containing accessible files.")]
-    GoFile,
+    #[error("GoFile did not respond successfully. Check your connection and retry.")]
+    GoFileRequest,
+    #[error("GoFile returned unsupported or oversized file details.")]
+    GoFileInvalid,
+    #[error("This GoFile share requires account or premium access.")]
+    GoFileRestricted,
+    #[error("GoFile password missing or incorrect. Set JD_GOFILE_PASSWORD and restart the app.")]
+    GoFilePassword,
+    #[error("No downloadable files were found in this GoFile folder.")]
+    GoFileEmpty,
+    #[error("This GoFile file or folder is no longer available.")]
+    GoFileMissing,
+    #[error("GoFile is limiting requests. Wait before retrying.")]
+    GoFileRateLimited,
+    #[error("This GoFile folder exceeds the import limits. Try a smaller subfolder.")]
+    GoFileLimit,
+    #[error("Paste a GoFile /d/ share into LinkGrabber and choose Grab all.")]
+    GoFilePage,
     #[error(
         "No supported direct file link found on the Bunkr page. Try a direct file URL instead."
     )]
@@ -99,7 +115,15 @@ impl Error {
             Some(28) => Self::Http,
             Some(29) => Self::Request,
             Some(30) => Self::Service,
-            Some(31) => Self::GoFile,
+            Some(31) => Self::GoFileRequest,
+            Some(32) => Self::GoFileInvalid,
+            Some(33) => Self::GoFileRestricted,
+            Some(34) => Self::GoFilePassword,
+            Some(35) => Self::GoFileEmpty,
+            Some(36) => Self::GoFileMissing,
+            Some(37) => Self::GoFileRateLimited,
+            Some(38) => Self::GoFileLimit,
+            Some(39) => Self::GoFilePage,
             _ => self,
         }
     }
@@ -460,6 +484,15 @@ mod tests {
             assert_eq!(action.diagnostic(Some(20)), Error::Dynamic);
             assert_eq!(action.diagnostic(Some(21)), Error::NoMedia);
             assert_eq!(action.diagnostic(Some(29)), Error::Request);
+            assert_eq!(action.diagnostic(Some(31)), Error::GoFileRequest);
+            assert_eq!(action.diagnostic(Some(32)), Error::GoFileInvalid);
+            assert_eq!(action.diagnostic(Some(33)), Error::GoFileRestricted);
+            assert_eq!(action.diagnostic(Some(34)), Error::GoFilePassword);
+            assert_eq!(action.diagnostic(Some(35)), Error::GoFileEmpty);
+            assert_eq!(action.diagnostic(Some(36)), Error::GoFileMissing);
+            assert_eq!(action.diagnostic(Some(37)), Error::GoFileRateLimited);
+            assert_eq!(action.diagnostic(Some(38)), Error::GoFileLimit);
+            assert_eq!(action.diagnostic(Some(39)), Error::GoFilePage);
             assert_eq!(action.diagnostic(Some(1)), action);
             assert_eq!(action.diagnostic(None), action);
         }

@@ -271,7 +271,7 @@ fn run() -> Result<(), Error> {
 
 impl Error {
     fn desktop_code(&self) -> u8 {
-        use jd_download::grab::Error as Grab;
+        use jd_download::{gofile::Error as GoFile, grab::Error as Grab};
         match self {
             Self::Promotion(code) => *code,
             Self::Grab(Grab::DynamicOnly) => 20,
@@ -286,7 +286,15 @@ impl Error {
             Self::Status(StatusCode::NOT_FOUND | StatusCode::GONE) => 27,
             Self::Status(_) => 28,
             Self::PageRequest(_) => 29,
-            Self::GoFile(_) => 31,
+            Self::GoFile(GoFile::Request) => 31,
+            Self::GoFile(GoFile::Invalid) => 32,
+            Self::GoFile(GoFile::Restricted) => 33,
+            Self::GoFile(GoFile::Password) => 34,
+            Self::GoFile(GoFile::Empty) => 35,
+            Self::GoFile(GoFile::Missing) => 36,
+            Self::GoFile(GoFile::RateLimited) => 37,
+            Self::GoFile(GoFile::Limit) => 38,
+            Self::GoFile(GoFile::Page) => 39,
             _ => 1,
         }
     }
@@ -310,6 +318,26 @@ fn main() -> ExitCode {
 mod desktop_tests {
     use super::*;
     use jd_download::grab::Error as Grab;
+
+    #[test]
+    fn gofile_codes_survive_bulk_promotion() {
+        use jd_download::gofile::Error as GoFile;
+        for (error, code) in [
+            (GoFile::Request, 31),
+            (GoFile::Invalid, 32),
+            (GoFile::Restricted, 33),
+            (GoFile::Password, 34),
+            (GoFile::Empty, 35),
+            (GoFile::Missing, 36),
+            (GoFile::RateLimited, 37),
+            (GoFile::Limit, 38),
+            (GoFile::Page, 39),
+        ] {
+            let single = Error::GoFile(error).desktop_code();
+            assert_eq!(single, code);
+            assert_eq!(Error::Promotion(single).desktop_code(), code);
+        }
+    }
 
     #[test]
     fn classify_page_failures_for_single_and_bulk_queueing() {

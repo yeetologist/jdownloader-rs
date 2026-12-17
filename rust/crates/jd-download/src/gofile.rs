@@ -317,28 +317,36 @@ impl<A: Api> Context<'_, A> {
         let mut renewed = false;
         let mut attempt = 0;
         loop {
-            let token = self.guest.token(self.api).map_err(|f| match f {
-                Fault::Fatal(e) => e,
-                Fault::Busy(_) => Error::RateLimited,
-                Fault::Expired => Error::Request,
-            })?;
-            let reply = self
-                .api
-                .contents(
-                    code,
-                    &token,
-                    &website(&token)?,
-                    self.password.map(|p| p.0.as_str()),
-                )
-                .map_err(|_| Error::Request)?;
-            match data(reply) {
-                Ok(value) => return Ok((value, cookie(&token)?)),
-                Err(Fault::Fatal(e)) => return Err(e),
-                Err(Fault::Expired) if !renewed => {
-                    renewed = true;
-                    self.guest.forget(&token);
+            let result = self.guest.token(self.api).and_then(|token| {
+                let reply = self
+                    .api
+                    .contents(
+                        code,
+                        &token,
+                        &website(&token)?,
+                        self.password.map(|p| p.0.as_str()),
+                    )
+                    .map_err(|_| Error::Request)?;
+                if matches!(reply.status().as_u16(), 502..=504) {
+                    return Err(Error::Request.into());
                 }
+                match data(reply) {
+                    Err(Fault::Expired) => {
+                        self.guest.forget(&token);
+                        Err(Fault::Expired)
+                    }
+                    value => Ok((value?, cookie(&token)?)),
+                }
+            });
+            match result {
+                Ok(value) => return Ok(value),
+                Err(Fault::Expired) if !renewed => renewed = true,
                 Err(Fault::Expired) => return Err(Error::Request),
+                Err(Fault::Fatal(Error::Request)) if attempt == 0 => {
+                    attempt += 1;
+                    self.api.pause(backoff(0, None));
+                }
+                Err(Fault::Fatal(e)) => return Err(e),
                 Err(Fault::Busy(hint)) => {
                     attempt += 1;
                     if attempt >= ATTEMPTS {
@@ -646,6 +654,7 @@ mod tests {
     #[derive(Default)]
     struct Fake {
         accounts: RefCell<u32>,
+        account_replies: RefCell<VecDeque<Response>>,
         contents: RefCell<VecDeque<Response>>,
         downloads: RefCell<VecDeque<Response>>,
         calls: RefCell<Vec<(String, String, Option<String>)>>,
@@ -655,6 +664,9 @@ mod tests {
     impl Api for Fake {
         fn account(&self) -> io::Result<Response> {
             *self.accounts.borrow_mut() += 1;
+            if let Some(reply) = self.account_replies.borrow_mut().pop_front() {
+                return Ok(reply);
+            }
             let n = *self.accounts.borrow();
             Ok(reply(
                 &json!({"status":"ok","data":{"token":format!("guest{n}")}}),
@@ -806,6 +818,34 @@ mod tests {
             password: None,
         };
         assert_eq!(ctx.contents("Demo").err(), Some(Error::Request));
+    }
+
+    #[test]
+    fn transient_share_and_guest_failures_recover_without_retrying_restrictions() {
+        for guest_busy in [true, false] {
+            let api = fake(vec![
+                reply(&folder(&json!({}))),
+                reply(&json!({"status":"error-notPublic"})),
+            ]);
+            if guest_busy {
+                api.account_replies
+                    .borrow_mut()
+                    .push_back(raw(429, "text/plain", ""));
+            } else {
+                api.contents
+                    .borrow_mut()
+                    .push_front(raw(503, "text/plain", ""));
+            }
+            let guest = Guest::new();
+            let ctx = Context {
+                api: &api,
+                guest: &guest,
+                password: None,
+            };
+            assert!(ctx.contents("Demo").is_ok());
+            assert_eq!(ctx.contents("Demo").err(), Some(Error::Restricted));
+            assert_eq!(api.waits.borrow().len(), 1);
+        }
     }
 
     #[test]

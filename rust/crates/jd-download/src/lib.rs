@@ -22,6 +22,7 @@ pub mod lifecycle;
 pub mod live_queue;
 pub mod local;
 pub mod metadata;
+pub mod mirrors;
 pub mod monitor;
 pub mod packages;
 pub mod parallel;

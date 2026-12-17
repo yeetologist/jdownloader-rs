@@ -34,7 +34,8 @@ pub const USAGE: &str =
        jd-cli [--state DIR] forget ID
        jd-cli [--state DIR] pause ID
        jd-cli [--state DIR] resume ID
-       jd-cli [--state DIR] cancel ID";
+       jd-cli [--state DIR] cancel ID
+       jd-cli [--state DIR] mirror add|list|show|group|ungroup|prefer|priority|pause|resume|cancel|history ...";
 
 pub struct Args {
     pub root: PathBuf,
@@ -117,6 +118,7 @@ pub enum Command {
     Pause(u64),
     Resume(u64),
     Cancel(u64),
+    Mirror(Vec<OsString>),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -145,6 +147,19 @@ pub enum Error {
     Rate(#[from] throttle::Error),
 }
 
+fn inbox(verb: &str, args: &mut impl Iterator<Item = OsString>) -> Result<Command, Error> {
+    Ok(match verb {
+        "restore-filtered" => Command::RestoreFiltered(text(args)?),
+        "clear-filtered" => Command::ClearFiltered,
+        "links" => Command::Links(
+            args.next()
+                .map(|s| s.into_string().map_err(|_| Error::Usage))
+                .transpose()?,
+        ),
+        _ => Command::Filtered,
+    })
+}
+
 pub fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Args, Error> {
     let mut verb = args.next().ok_or(Error::Usage)?;
     let root = if verb == "--state" {
@@ -157,17 +172,12 @@ pub fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Args, Error> {
     let command = match verb.to_str() {
         Some("add") => add(Source::Url(queued_url(&text(&mut args)?)?), &mut args)?,
         Some("add-link") => add(Source::Link(job_id(args.next().as_deref())?), &mut args)?,
-        Some("links") => Command::Links(
-            args.next()
-                .map(|s| s.into_string().map_err(|_| Error::Usage))
-                .transpose()?,
-        ),
         Some("check") => Command::Check(job_id(args.next().as_deref())?),
         Some("add-links") => promote(&mut args)?,
         Some("remove-links") => Command::RemoveLinks(text(&mut args)?),
-        Some("filtered") => Command::Filtered,
-        Some("restore-filtered") => Command::RestoreFiltered(text(&mut args)?),
-        Some("clear-filtered") => Command::ClearFiltered,
+        Some(verb @ ("links" | "filtered" | "restore-filtered" | "clear-filtered")) => {
+            inbox(verb, &mut args)?
+        }
         Some("remove-package") => Command::RemovePackage(text(&mut args)?),
         Some("unbind") => Command::Unbind(job_id(args.next().as_deref())?),
         Some("daemon") => Command::Daemon,
@@ -240,6 +250,7 @@ pub fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Args, Error> {
         Some("pause") => Command::Pause(job_id(args.next().as_deref())?),
         Some("resume") => Command::Resume(job_id(args.next().as_deref())?),
         Some("cancel") => Command::Cancel(job_id(args.next().as_deref())?),
+        Some("mirror") => Command::Mirror(args.by_ref().collect()),
         _ => return Err(Error::Usage),
     };
     if args.next().is_some() {

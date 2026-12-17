@@ -353,3 +353,12 @@ fn logs_accepts_an_optional_job_filter() -> Result<(), Error> {
     assert!(parsed(&["logs", "1", "2"]).is_err());
     Ok(())
 }
+
+#[test]
+fn mirror_forwards_subcommand_arguments() -> Result<(), Error> {
+    let Command::Mirror(args) = parsed(&["mirror", "list", "--json"])?.command else {
+        return Err(Error::Usage);
+    };
+    assert_eq!(args.len(), 2);
+    Ok(())
+}

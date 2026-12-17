@@ -160,6 +160,10 @@ pub(crate) async fn locked_with(root: &Path, command: Command, global: Control) 
             }
             return collect(root, plain(album_links(&url)?)).await;
         }
+        Command::Mirror(raw) => {
+            let cmd = crate::mirrors::parse(&mut raw.into_iter())?;
+            return crate::mirrors::execute(root, cmd).await;
+        }
         Command::Grab {
             input,
             base,
@@ -335,7 +339,8 @@ async fn dispatch(root: &Path, command: Command, global: Control) -> Result {
             timeouts,
             retry,
         } => {
-            if !jobs.iter().any(|job| job.state == State::Queued) {
+            let has_mirrors = root.join("mirrors.db").exists();
+            if !has_mirrors && !jobs.iter().any(|job| job.state == State::Queued) {
                 return Ok(());
             }
             let plan = Plan::load(root, &catalog, limit, global).await?;
@@ -347,8 +352,18 @@ async fn dispatch(root: &Path, command: Command, global: Control) -> Result {
                 timeouts,
                 retry,
             };
-            let outcome = start(root, &catalog, jobs, limit, per_host, &runtime, &plan);
+            let mirrored = if root.join("mirrors.db").exists() {
+                crate::mirrors::run_groups(root, &runtime).await
+            } else {
+                Ok(())
+            };
+            let outcome = if jobs.iter().any(|job| job.state == State::Queued) {
+                start(root, &catalog, jobs, limit, per_host, &runtime, &plan)
+            } else {
+                Ok(())
+            };
             plan.settle(&catalog).await?;
+            mirrored?;
             outcome?;
         }
         command => {

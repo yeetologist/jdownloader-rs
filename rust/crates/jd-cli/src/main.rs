@@ -6,6 +6,7 @@ mod diagnostics;
 mod history;
 mod live_queue;
 mod media;
+mod mirrors;
 mod queued;
 mod transfer;
 mod unified;
@@ -62,6 +63,8 @@ enum Error {
     Archive(#[from] jd_download::archive::Error),
     #[error(transparent)]
     Metadata(#[from] jd_download::metadata::Error),
+    #[error(transparent)]
+    Mirror(#[from] jd_download::mirrors::Error),
     #[error("one or more selected links could not be queued")]
     Promotion(u8),
     #[error("daemon already running")]

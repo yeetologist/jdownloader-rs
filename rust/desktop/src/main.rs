@@ -2,6 +2,7 @@ mod activity;
 mod cli;
 mod folders;
 mod inbox;
+mod logs;
 mod model;
 mod settings;
 mod style;
@@ -43,6 +44,7 @@ struct App {
     cli: Cli,
     folders: folders::State,
     inbox: inbox::State,
+    logs: logs::Logs,
     settings: settings::Settings,
     table: table::Table,
     model: Model,
@@ -53,6 +55,7 @@ enum Message {
     Activity(activity::Msg),
     Folders(folders::Msg),
     Inbox(inbox::Msg),
+    Logs(logs::Msg),
     Settings(settings::Msg),
     Table(table::Msg),
     Select(Tab),
@@ -79,6 +82,7 @@ impl App {
             settings: settings::Settings::load(&mut cli),
             folders: folders::State::default(),
             inbox: inbox::State::default(),
+            logs: logs::Logs::default(),
             table: table::Table::default(),
             cli,
             model: Model::default(),
@@ -112,6 +116,7 @@ impl App {
             Message::Activity(msg) => return self.activity_update(msg),
             Message::Folders(msg) => return self.update_folders(msg),
             Message::Inbox(msg) => return self.update_inbox(msg),
+            Message::Logs(msg) => return self.update_logs(msg),
             Message::Settings(msg) => self.update_settings(msg),
             Message::Table(msg) => return self.update_table(msg),
             Message::Select(tab) => {
@@ -119,6 +124,9 @@ impl App {
                 self.folders.cancel_confirmation();
                 self.inbox.dismiss();
                 model.tab = tab;
+                if tab == Tab::Logs {
+                    return self.update_logs(logs::Msg::Load);
+                }
                 model.confirm_clear = false;
                 if tab == Tab::Activity && model.idle() {
                     return self.activity_update(activity::Msg::Check);

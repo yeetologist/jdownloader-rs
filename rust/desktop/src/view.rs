@@ -20,6 +20,10 @@ impl App {
                 .padding([9, 14])
                 .style(move |theme, status| style::tab(theme, status, m.tab == Tab::Activity))
                 .on_press(Message::Select(Tab::Activity)),
+            button(text("Logs").size(15).font(BOLD))
+                .padding([9, 14])
+                .style(move |theme, status| style::tab(theme, status, m.tab == Tab::Logs))
+                .on_press(Message::Select(Tab::Logs)),
             button(text("Settings").size(15).font(BOLD))
                 .padding([9, 14])
                 .style(move |theme, status| style::tab(theme, status, m.tab == Tab::Settings))
@@ -34,6 +38,7 @@ impl App {
             Tab::Packages => self.packages(),
             Tab::Settings => self.settings(),
             Tab::Activity => self.activity(),
+            Tab::Logs => self.logs(),
         };
         let mut layout = column![
             header(m),

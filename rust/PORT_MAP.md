@@ -1,5 +1,7 @@
 # JDownloader migration checkpoint
 
+Batch 7: [standalone reliability checks](evidence/e2e.md) exercise large files, fault handling and restart. Provider renewal, mixed imports, split archives and desktop monitoring are native behavior, not new Java gates or recordings.
+
 GoFile public shares are a standalone Rust feature based on `GoFileIoCrawler` and `GofileIo`. Synthetic checks and live import, metadata and queue promotion, not a Java gate or recording.
 
 Batch 6 extends standalone Rust behavior only: CLI/desktop policies, diagnostics, lifecycle, table and inbox workflows, bounded 7z extraction, Bunkr transfer checks and Nix distribution. No new Java gates or recordings.
@@ -20,7 +22,7 @@ Baseline: `224b8d9d`, rust-anything 6.1.0. **3 of 636 analyzer packages complete
 | Bunkr album and file pages | [Link extraction](crates/jd-download/src/grab.rs) | [Synthetic HTML](crates/jd-download/tests/grab.rs) and [offline queue test](crates/jd-cli/tests/persistent.rs) | Static files and dynamic download buttons with fresh signing; queue-only live check, synthetic expiry recovery; not a Java gate |
 | Live queued transfers | [Transfer paths](crates/jd-cli/src/transfer.rs) | [Interruption and overlap](crates/jd-cli/tests/crash.rs) | Conditional resume, durable parallel recovery, unknown-length streams, shared rate limits and snapshots; synthetic loopback only |
 | Desktop and monitoring | [iced client](desktop/), [loopback HTTP](crates/jd-download/src/local.rs) | [Process tests](crates/jd-cli/tests/persistent.rs) and desktop tests | Themed client, selection, folders, persistent preferences, background control, history, read-only API; not a Java gate |
-| ZIP, TAR and TAR.GZ extraction | [archive](crates/jd-download/src/archive.rs) | [Synthetic archives](crates/jd-download/tests/archive.rs) | Bounded manual and opt-in post-download extraction, not a Java gate |
+| ZIP, TAR, TAR.GZ and 7z extraction | [archive](crates/jd-download/src/archive.rs) | [Synthetic archives](crates/jd-download/tests/archive.rs) | Bounded manual and opt-in post-download extraction, not a Java gate |
 | Standalone distribution | [Portable previews](packaging/) | [Custom loopback benchmark](evidence/standalone-bench.md) and synthetic bundle tests | Native Linux debug pair checked; other native runners unverified |
 | UnixSplitInputStream | [unixsplit](ports/unixsplit/native) | [Filename suffixes](evidence/unixsplit.md) | Two static filename exports gated, not file I/O or stream reading |
 | WebView2UrlFilter | [webviewhosts](ports/webviewhosts/native) | [Host extraction](evidence/webviewhosts.md) | One export gated; two address methods remain Java |

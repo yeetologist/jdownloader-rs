@@ -1,6 +1,8 @@
 # Checkpoint — 2026-12-16
 
-GoFile: use LinkGrabber → Fetch Bunkr / GoFile with a public `https://gofile.io/d/CODE` share. Top-level files only. An approved live share returned 21 files, zero duplicates on repeat, a successful HTTP 206 metadata probe and one queue promotion. Full transfer and resume remain unverified. See the CLI README.
+Batch 7: use LinkGrabber → Grab all for mixed direct links, Bunkr albums and GoFile shares. Collect stays offline. See [CLI](crates/jd-cli/README.md), [desktop](desktop/README.md) and [recovery checks](evidence/e2e.md). The CLI now pools HTTP connections, accounts for assembly space and retries missing bytes within interrupted ranges. Recheck live provider behavior separately. Adaptive connection counts, continuous clipboard monitoring and a persistent extraction queue are still outstanding.
+
+Earlier GoFile live check (top-level only): An approved live share returned 21 files, zero duplicates on repeat, a successful HTTP 206 metadata probe and one queue promotion. Full transfer and resume remain unverified. See the CLI README.
 
 Batch 6: persistent desktop state, worker reattachment and shared queue policies, rolling diagnostics, grouped Downloads, LinkGrabber checks and naming, 7z extraction, disk preflight, Bunkr stale-link recovery and Nix packaging. Run `nix run .#jd-desktop` at the repository root. The worker now reloads desktop queue settings between batches, superseding Batch 5 below. Test with isolated state. Live transfers and native non-Linux validation remain outstanding.
 

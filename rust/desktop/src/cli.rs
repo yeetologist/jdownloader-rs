@@ -315,10 +315,16 @@ impl Cli {
     pub async fn run(&self, command: Command, input: String) -> Result<(), Error> {
         match command {
             Command::Grab => self.call(&["grab", "-"], Some(&input), Error::Grab).await?,
-            Command::Fetch => {
-                self.call(&["grab", page(&input)?.as_str()], None, Error::Grab)
-                    .await?
-            }
+            Command::Fetch => match page(&input) {
+                Ok(url) => {
+                    self.call(&["grab", url.as_str()], None, Error::Grab)
+                        .await?
+                }
+                Err(_) => {
+                    self.call(&["grab", "-", "--expand"], Some(&input), Error::Grab)
+                        .await?
+                }
+            },
             Command::Promote(id) => self.promote(&["add-link", &id.to_string()]).await?,
             Command::PromoteAll => self.promote(&["add-links", "all"]).await?,
             Command::Clear => {

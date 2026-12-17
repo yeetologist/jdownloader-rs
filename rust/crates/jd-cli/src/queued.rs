@@ -69,8 +69,13 @@ fn control(command: &Command) -> Option<(u64, Signal)> {
 
 pub async fn run(args: Args) -> Result {
     match &args.command {
-        Command::Extract { source, dest } => {
-            return Ok(jd_download::archive::extract(source, dest)?);
+        Command::Extract {
+            source,
+            dest,
+            options,
+        } => {
+            report_extraction(&jd_download::archive::extract_with(source, dest, options)?);
+            return Ok(());
         }
         Command::Temporary(path) => return crate::temporary(path),
         _ => (),
@@ -148,7 +153,11 @@ pub(crate) async fn locked(root: &Path, command: Command) -> Result {
             let text = fetch_page(&url)?;
             return collect(root, page_links(&url, &text)?).await;
         }
-        Command::Grab { input, base } => return grab_file(root, &input, base.as_ref()).await,
+        Command::Grab {
+            input,
+            base,
+            expand,
+        } => return grab_file(root, &input, base.as_ref(), expand).await,
         Command::Links(selection) => {
             let urls = links(root).await?;
             let ids = match selection {
@@ -474,10 +483,24 @@ async fn start(
     Ok(())
 }
 
+fn report_extraction(outcome: &jd_download::archive::Outcome) {
+    match outcome {
+        jd_download::archive::Outcome::Extracted { dest, removed } => {
+            println!("Extracted {}", dest.display());
+            for path in removed {
+                println!("Removed {}", path.display());
+            }
+        }
+        jd_download::archive::Outcome::Skipped(dest) => {
+            println!("Skipped existing {}", dest.display());
+        }
+    }
+}
+
 fn extract_download(id: JobId, path: &Path) -> Option<jd_download::archive::Error> {
-    if jd_download::archive::is_multipart(path) {
+    if jd_download::archive::is_multipart(path) && !jd_download::archive::is_first_volume(path) {
         eprintln!(
-            "job {}: extraction skipped: multipart archives are not supported",
+            "job {}: extraction skipped: not the first volume of a supported split archive",
             id.0
         );
         return None;
@@ -488,6 +511,13 @@ fn extract_download(id: JobId, path: &Path) -> Option<jd_download::archive::Erro
     match jd_download::archive::extract_auto(path) {
         Ok(dest) => {
             println!("{} Extracted {}", id.0, dest.display());
+            None
+        }
+        Err(jd_download::archive::Error::MissingVolume) => {
+            eprintln!(
+                "job {}: extraction deferred: remaining volumes not present",
+                id.0
+            );
             None
         }
         Err(error) => {
@@ -597,7 +627,7 @@ pub fn resolve_page(url: Url) -> Result<Resolved> {
     Ok(direct(url))
 }
 
-async fn grab_file(root: &Path, input: &Path, base: Option<&Url>) -> Result {
+async fn grab_file(root: &Path, input: &Path, base: Option<&Url>, expand: bool) -> Result {
     let source: Box<dyn Read> = if input == Path::new("-") {
         Box::new(io::stdin())
     } else {
@@ -609,7 +639,16 @@ async fn grab_file(root: &Path, input: &Path, base: Option<&Url>) -> Result {
         Some(url) if grab::is_album(url) || grab::is_file_page(url) => page_links(url, &text)?,
         _ => grab::extract(&text, base)?,
     };
-    collect(root, urls).await
+    if !expand {
+        return collect(root, urls).await;
+    }
+    let gathered = crate::unified::gather(urls, |kind, url| match kind {
+        crate::unified::Kind::GoFileShare => Ok(jd_download::gofile::collect(url)?),
+        _ => page_links(url, &fetch_page(url)?),
+    });
+    println!("{}", gathered.summary);
+    collect(root, gathered.urls).await?;
+    gathered.failure.map_or(Ok(()), Err)
 }
 
 async fn collect(root: &Path, urls: Vec<Url>) -> Result {

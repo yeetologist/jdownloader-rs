@@ -120,7 +120,7 @@ fn parses_collection_and_runtime_flags() -> Result<(), Error> {
         matches!(parsed(&["add-link","3","--package","files"])?.command,Command::Add{source:commands::Source::Link(3),package:Some(name),..} if name=="files")
     );
     assert!(
-        matches!(parsed(&["grab","-","--base","https://example.test/"])?.command,Command::Grab{input,base:Some(base)} if input==std::path::Path::new("-") && base.host_str()==Some("example.test"))
+        matches!(parsed(&["grab","-","--base","https://example.test/"])?.command,Command::Grab{input,base:Some(base),expand:false} if input==std::path::Path::new("-") && base.host_str()==Some("example.test"))
     );
     assert!(
         matches!(parsed(&["add-package","docs","--priority","-4"])?.command,Command::Package{name,folder,priority:-4} if name=="docs" && folder==std::path::Path::new("."))
@@ -158,6 +158,26 @@ fn only_explicit_supported_pages_enable_remote_collection() -> Result<(), Error>
     assert!(parsed(&["grab", "https://gofile.io/d/Example/file/id/name"]).is_err());
     assert!(parsed(&["grab", "https://other.test/a/Example"]).is_err());
     assert!(parsed(&["grab", "https://bunkr.cr/a/Example?token=x"]).is_err());
+    assert!(matches!(
+        parsed(&["grab", "-", "--expand", "--base", "https://example.test/"])?.command,
+        Command::Grab {
+            expand: true,
+            base: Some(_),
+            ..
+        }
+    ));
+    assert!(parsed(&["grab", "-", "--expand", "--expand"]).is_err());
+    assert!(
+        parsed(&[
+            "grab",
+            "-",
+            "--base",
+            "https://a.test/",
+            "--base",
+            "https://b.test/"
+        ])
+        .is_err()
+    );
     Ok(())
 }
 
@@ -212,8 +232,33 @@ fn passes_resource_and_selection_arguments_intact() -> Result<(), Error> {
         Command::Unbind(5)
     ));
     assert!(
-        matches!(parsed(&["extract","data.zip","folder"])?.command,Command::Extract{source,dest} if source==Path::new("data.zip") && dest==Path::new("folder"))
+        matches!(parsed(&["extract","data.zip","folder"])?.command,Command::Extract{source,dest,options} if source==Path::new("data.zip") && dest==Path::new("folder") && options==jd_download::archive::Options::default())
     );
+    assert!(
+        matches!(parsed(&["extract","a.7z.001","out","--password","x","--password","y","--existing","rename","--delete-archive"])?.command,Command::Extract{options,..} if options.passwords==["x","y"] && options.existing==jd_download::archive::Existing::Rename && options.cleanup==jd_download::archive::Cleanup::DeleteArchive)
+    );
+    for bad in [
+        &["extract", "a.zip", "out", "--existing", "overwrite"][..],
+        &["extract", "a.zip", "out", "--password", ""],
+        &[
+            "extract",
+            "a.zip",
+            "out",
+            "--existing",
+            "skip",
+            "--existing",
+            "skip",
+        ],
+        &[
+            "extract",
+            "a.zip",
+            "out",
+            "--delete-archive",
+            "--delete-archive",
+        ],
+    ] {
+        assert!(parsed(bad).is_err());
+    }
     assert!(
         matches!(parsed(&["download-temporary","--output","new.bin"])?.command,Command::Temporary(path) if path==Path::new("new.bin"))
     );

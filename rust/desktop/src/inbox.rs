@@ -487,7 +487,7 @@ fn entry(m: &Model, previewing: bool) -> Element<'_, Message> {
             Msg::Preview
         ),
         run(m, "Collect", Command::Grab),
-        run(m, "Fetch Bunkr / GoFile", Command::Fetch).style(button::secondary)
+        run(m, "Grab all", Command::Fetch).style(button::secondary)
     ]
     .spacing(8)
     .align_y(Center)
@@ -500,7 +500,7 @@ impl App {
         let state = &self.inbox;
         let mut body = column![
             entry(m, state.preview.is_some()),
-            text("Preview, filters and naming are local. Check, Fetch Bunkr / GoFile and queueing file pages can contact sites.").size(14)
+            text("Preview, filters and naming are local. Collect stays local. Grab all detects direct, Bunkr and GoFile links, deduplicates them and expands albums and shares online. Check and queueing file pages can contact sites.").size(14)
         ].spacing(8);
         if let Some(info) = &state.preview {
             body = body.push(text(info).size(14));

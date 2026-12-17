@@ -8,7 +8,7 @@ use url::Url;
 
 pub const USAGE: &str =
     "Usage: jd-cli [--state DIR] add URL [--output PATH] [--sha256 HEX] [--package NAME]
-       jd-cli [--state DIR] grab FILE|- [--base URL]
+       jd-cli [--state DIR] grab FILE|- [--base URL] [--expand]
        jd-cli [--state DIR] grab BUNKR_OR_GOFILE_URL
        jd-cli [--state DIR] links [SELECTION]
        jd-cli [--state DIR] check ID
@@ -19,7 +19,7 @@ pub const USAGE: &str =
        jd-cli [--state DIR] unbind JOB_ID
        jd-cli [--state DIR] daemon|daemon-stop|daemon-status
        jd-cli [--state DIR] serve PORT [--start]
-       jd-cli extract ARCHIVE DEST
+       jd-cli extract ARCHIVE DEST [--password TEXT]... [--existing fail|skip|rename] [--delete-archive]
        jd-cli download-temporary --output PATH < URL_FILE
        jd-cli [--state DIR] add-link ID [--output PATH] [--sha256 HEX] [--package NAME]
        jd-cli [--state DIR] add-package NAME [--folder DIR] [--priority INTEGER]
@@ -57,6 +57,7 @@ pub enum Command {
     Grab {
         input: PathBuf,
         base: Option<Url>,
+        expand: bool,
     },
     Links(Option<String>),
     Check(u64),
@@ -83,6 +84,7 @@ pub enum Command {
     Extract {
         source: PathBuf,
         dest: PathBuf,
+        options: jd_download::archive::Options,
     },
     Temporary(PathBuf),
     Package {
@@ -158,15 +160,7 @@ pub fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Args, Error> {
                 .transpose()?,
         ),
         Some("check") => Command::Check(job_id(args.next().as_deref())?),
-        Some("add-links") => {
-            let selection = text(&mut args)?;
-            let package = match args.next() {
-                None => None,
-                Some(flag) if flag == "--package" => Some(text(&mut args)?),
-                _ => return Err(Error::Usage),
-            };
-            Command::Promote { selection, package }
-        }
+        Some("add-links") => promote(&mut args)?,
         Some("remove-links") => Command::RemoveLinks(text(&mut args)?),
         Some("remove-package") => Command::RemovePackage(text(&mut args)?),
         Some("unbind") => Command::Unbind(job_id(args.next().as_deref())?),
@@ -185,6 +179,7 @@ pub fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Args, Error> {
         Some("extract") => Command::Extract {
             source: path_arg(args.next().ok_or(Error::Usage)?)?,
             dest: path_arg(args.next().ok_or(Error::Usage)?)?,
+            options: extract_options(&mut args)?,
         },
         Some("download-temporary")
             if args.next().as_deref() == Some(std::ffi::OsStr::new("--output")) =>
@@ -214,12 +209,21 @@ pub fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Args, Error> {
                 } else {
                     path_arg(input)?
                 };
-                let base = match args.next() {
-                    None => None,
-                    Some(flag) if flag == "--base" => Some(queued_url(&text(&mut args)?)?),
-                    _ => return Err(Error::Usage),
-                };
-                Command::Grab { input, base }
+                let (mut base, mut expand) = (None, false);
+                while let Some(flag) = args.next() {
+                    match flag.to_str() {
+                        Some("--base") if base.is_none() => {
+                            base = Some(queued_url(&text(&mut args)?)?);
+                        }
+                        Some("--expand") if !expand => expand = true,
+                        _ => return Err(Error::Usage),
+                    }
+                }
+                Command::Grab {
+                    input,
+                    base,
+                    expand,
+                }
             }
         }
         Some("list") => Command::List,
@@ -306,6 +310,40 @@ fn job_id(value: Option<&std::ffi::OsStr>) -> Result<u64, Error> {
         .and_then(number)
         .filter(|&n| i64::try_from(n).is_ok())
         .ok_or(Error::Id)
+}
+
+fn extract_options(
+    args: &mut impl Iterator<Item = OsString>,
+) -> Result<jd_download::archive::Options, Error> {
+    use jd_download::archive::{Cleanup, Existing, Options};
+    let mut options = Options::default();
+    let mut existing = None;
+    while let Some(flag) = args.next() {
+        match flag.to_str() {
+            Some("--password") => {
+                let value = args.next().ok_or(Error::Usage)?;
+                let value = value.into_string().map_err(|_| Error::Usage)?;
+                if value.is_empty() {
+                    return Err(Error::Usage);
+                }
+                options.passwords.push(value);
+            }
+            Some("--existing") if existing.is_none() => {
+                existing = Some(match args.next().as_ref().and_then(|v| v.to_str()) {
+                    Some("fail") => Existing::Fail,
+                    Some("skip") => Existing::Skip,
+                    Some("rename") => Existing::Rename,
+                    _ => return Err(Error::Usage),
+                });
+            }
+            Some("--delete-archive") if options.cleanup == Cleanup::Keep => {
+                options.cleanup = Cleanup::DeleteArchive;
+            }
+            _ => return Err(Error::Usage),
+        }
+    }
+    options.existing = existing.unwrap_or_default();
+    Ok(options)
 }
 
 pub fn start(args: &mut impl Iterator<Item = OsString>) -> Result<Command, Error> {
@@ -539,4 +577,14 @@ impl Meter {
             status.bytes_per_second.unwrap_or_default()
         );
     }
+}
+
+fn promote(args: &mut impl Iterator<Item = OsString>) -> Result<Command, Error> {
+    let selection = text(args)?;
+    let package = match args.next() {
+        None => None,
+        Some(flag) if flag == "--package" => Some(text(args)?),
+        _ => return Err(Error::Usage),
+    };
+    Ok(Command::Promote { selection, package })
 }

@@ -1,5 +1,8 @@
 use flate2::{Compression, write::GzEncoder};
-use jd_download::archive::{Error, extract, extract_auto, is_multipart, is_supported};
+use jd_download::archive::{
+    Cleanup, Error, Existing, Options, Outcome, extract, extract_auto, extract_with,
+    is_first_volume, is_multipart, is_supported,
+};
 use std::{
     fs,
     io::{Cursor, Write},
@@ -568,13 +571,7 @@ fn rejects_password_protected_7z_without_output() -> Result {
 #[test]
 fn rejects_multipart_volumes_before_reading() -> Result {
     let bytes = sevenz(&[("a", Some(b"a"))], None)?;
-    for name in [
-        "set.7z.001",
-        "set.zip.002",
-        "set.z01",
-        "set.part1.rar",
-        "set.r00",
-    ] {
+    for name in ["set.zip.002", "set.z01", "set.part1.rar", "set.r00"] {
         assert!(is_multipart(Path::new(name)));
         assert!(!is_supported(Path::new(name)));
         assert_eq!(rejected_as(name, &bytes)?, Error::Multipart);
@@ -619,5 +616,158 @@ fn rejects_unsafe_corrupt_and_expanding_7z() -> Result {
     let zeros = vec![0; 3 * 1024 * 1024];
     let bytes = sevenz(&[("bomb", Some(&zeros))], None)?;
     assert_eq!(rejected_as("x.7z", &bytes)?, Error::Limit);
+    Ok(())
+}
+
+fn split(dir: &Path, base: &str, bytes: &[u8], parts: usize) -> Result<Vec<std::path::PathBuf>> {
+    let size = bytes.len().div_ceil(parts);
+    let mut paths = Vec::new();
+    for (index, chunk) in bytes.chunks(size).enumerate() {
+        let path = dir.join(format!("{base}.{:03}", index + 1));
+        fs::write(&path, chunk)?;
+        paths.push(path);
+    }
+    Ok(paths)
+}
+
+#[test]
+fn extracts_split_7z_and_zip_volumes_and_keeps_them_by_default() -> Result {
+    let dir = tempfile::tempdir()?;
+    let seven = sevenz(&[("a/b", Some(&[3; 5000][..]))], None)?;
+    let volumes = split(dir.path(), "set.7z", &seven, 3)?;
+    assert!(is_first_volume(&volumes[0]) && is_supported(&volumes[0]));
+    assert!(!is_first_volume(&volumes[1]) && !is_supported(&volumes[1]));
+    assert_eq!(extract_auto(&volumes[1]), Err(Error::Multipart));
+    let dest = extract_auto(&volumes[0])?;
+    assert_eq!(dest, dir.path().join("set"));
+    assert_eq!(fs::read(dest.join("a/b"))?, [3; 5000]);
+    assert!(volumes.iter().all(|v| v.exists()));
+    let zipped = archive(&[("z", b"zip data")])?;
+    let volumes = split(dir.path(), "other.zip", &zipped, 2)?;
+    extract(&volumes[0], &dir.path().join("zipped"))?;
+    assert_eq!(fs::read(dir.path().join("zipped/z"))?, b"zip data");
+    Ok(())
+}
+
+#[test]
+fn incomplete_volume_set_leaves_nothing_behind() -> Result {
+    let dir = tempfile::tempdir()?;
+    let bytes = sevenz(&[("a", Some(b"a"))], None)?;
+    let source = dir.path().join("set.7z.001");
+    fs::write(&source, &bytes)?;
+    assert_eq!(extract_auto(&source), Err(Error::MissingVolume));
+    assert_eq!(fs::read_dir(dir.path())?.count(), 1);
+    let volumes = split(
+        dir.path(),
+        "cut.7z",
+        &sevenz(&[("a", Some(&[1; 4000][..]))], None)?,
+        3,
+    )?;
+    fs::remove_file(&volumes[2])?;
+    assert!(extract(&volumes[0], &dir.path().join("cut")).is_err());
+    assert!(!dir.path().join("cut").exists());
+    assert_eq!(fs::read_dir(dir.path())?.count(), 3);
+    Ok(())
+}
+
+#[test]
+fn tries_passwords_and_reports_wrong_or_missing_ones() -> Result {
+    let dir = tempfile::tempdir()?;
+    let source = dir.path().join("locked.7z");
+    fs::write(
+        &source,
+        sevenz(&[("p", Some(b"private data"))], Some("secret"))?,
+    )?;
+    let dest = dir.path().join("out");
+    assert_eq!(extract(&source, &dest), Err(Error::Encrypted));
+    let wrong = Options {
+        passwords: vec!["nope".into()],
+        ..Options::default()
+    };
+    assert_eq!(
+        extract_with(&source, &dest, &wrong),
+        Err(Error::WrongPassword)
+    );
+    assert_eq!(fs::read_dir(dir.path())?.count(), 1);
+    let right = Options {
+        passwords: vec!["nope".into(), "secret".into()],
+        ..Options::default()
+    };
+    let outcome = extract_with(&source, &dest, &right)?;
+    assert_eq!(
+        outcome,
+        Outcome::Extracted {
+            dest: dest.clone(),
+            removed: Vec::new()
+        }
+    );
+    assert_eq!(fs::read(dest.join("p"))?, b"private data");
+    Ok(())
+}
+
+#[test]
+fn existing_destination_policies_never_overwrite() -> Result {
+    let dir = tempfile::tempdir()?;
+    let source = dir.path().join("in.zip");
+    fs::write(&source, archive(&[("f", b"new")])?)?;
+    let dest = dir.path().join("out");
+    fs::create_dir(&dest)?;
+    fs::write(dest.join("f"), b"old")?;
+    assert_eq!(extract(&source, &dest), Err(Error::Exists));
+    let skip = Options {
+        existing: Existing::Skip,
+        ..Options::default()
+    };
+    assert_eq!(
+        extract_with(&source, &dest, &skip)?,
+        Outcome::Skipped(dest.clone())
+    );
+    let rename = Options {
+        existing: Existing::Rename,
+        ..Options::default()
+    };
+    for suffix in 1..=2 {
+        let target = dir.path().join(format!("out ({suffix})"));
+        assert_eq!(
+            extract_with(&source, &dest, &rename)?,
+            Outcome::Extracted {
+                dest: target.clone(),
+                removed: Vec::new()
+            }
+        );
+        assert_eq!(fs::read(target.join("f"))?, b"new");
+    }
+    assert_eq!(fs::read(dest.join("f"))?, b"old");
+    assert!(source.exists());
+    Ok(())
+}
+
+#[test]
+fn delete_archive_cleanup_runs_only_after_success() -> Result {
+    let dir = tempfile::tempdir()?;
+    let cleanup = Options {
+        cleanup: Cleanup::DeleteArchive,
+        ..Options::default()
+    };
+    let broken = dir.path().join("broken.zip");
+    fs::write(&broken, b"not a zip")?;
+    assert!(extract_with(&broken, &dir.path().join("b"), &cleanup).is_err());
+    assert!(broken.exists());
+    let volumes = split(
+        dir.path(),
+        "set.7z",
+        &sevenz(&[("x", Some(&[9; 3000][..]))], None)?,
+        2,
+    )?;
+    let outcome = extract_with(&volumes[0], &dir.path().join("set"), &cleanup)?;
+    assert_eq!(
+        outcome,
+        Outcome::Extracted {
+            dest: dir.path().join("set"),
+            removed: volumes.clone()
+        }
+    );
+    assert!(volumes.iter().all(|v| !v.exists()));
+    assert_eq!(fs::read(dir.path().join("set/x"))?, [9; 3000]);
     Ok(())
 }

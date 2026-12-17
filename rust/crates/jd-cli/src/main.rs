@@ -4,6 +4,7 @@ mod diagnostics;
 mod history;
 mod queued;
 mod transfer;
+mod unified;
 use http::{HeaderMap, Response, StatusCode, header};
 use jd_download::{
     destination::{self, Reservation, Root},

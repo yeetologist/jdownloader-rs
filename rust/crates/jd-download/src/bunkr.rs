@@ -71,8 +71,26 @@ fn json_failure(bytes: &[u8]) -> Failure {
     }
 }
 
-pub fn check(response: Response) -> Result<Response, Failure> {
+#[must_use]
+pub fn wait(status: http::StatusCode) -> Option<u64> {
+    match status.as_u16() {
+        403 => Some(600),
+        416 => Some(30),
+        429 | 502 => Some(60),
+        503 => Some(120),
+        _ => None,
+    }
+}
+
+pub fn check(mut response: Response) -> Result<Response, Failure> {
     if !response.status().is_success() {
+        if let Some(secs) = wait(response.status())
+            && !response.headers().contains_key(header::RETRY_AFTER)
+        {
+            response
+                .headers_mut()
+                .insert(header::RETRY_AFTER, http::HeaderValue::from(secs));
+        }
         return Ok(response);
     }
     let kind = media_type(response.headers()).unwrap_or_default();
@@ -411,5 +429,41 @@ mod tests {
             data["original"] = json!(name);
             assert_eq!(File::parse(&data).unwrap().name(), "a b.mp4");
         }
+    }
+
+    #[test]
+    fn status_waits_follow_java_handle_responsecode_errors() {
+        for (status, secs) in [
+            (403, Some(600)),
+            (416, Some(30)),
+            (429, Some(60)),
+            (502, Some(60)),
+            (503, Some(120)),
+            (404, None),
+            (500, None),
+        ] {
+            assert_eq!(
+                wait(StatusCode::from_u16(status).unwrap_or(StatusCode::OK)),
+                secs,
+                "{status}"
+            );
+        }
+        let mut busy =
+            crate::probe::Response::new(Box::new(std::io::empty()) as crate::probe::Body);
+        *busy.status_mut() = StatusCode::SERVICE_UNAVAILABLE;
+        let checked = check(busy)
+            .map_err(|_| ())
+            .map(|r| r.headers().get(header::RETRY_AFTER).cloned());
+        assert_eq!(checked, Ok(Some(http::HeaderValue::from(120u64))));
+        let mut hinted =
+            crate::probe::Response::new(Box::new(std::io::empty()) as crate::probe::Body);
+        *hinted.status_mut() = StatusCode::TOO_MANY_REQUESTS;
+        hinted
+            .headers_mut()
+            .insert(header::RETRY_AFTER, http::HeaderValue::from(5u64));
+        let checked = check(hinted)
+            .map_err(|_| ())
+            .map(|r| r.headers().get(header::RETRY_AFTER).cloned());
+        assert_eq!(checked, Ok(Some(http::HeaderValue::from(5u64))));
     }
 }

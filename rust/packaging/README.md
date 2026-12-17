@@ -32,3 +32,11 @@ python3 rust/packaging/bundle.py
 Use `python` on Windows. Both native release builds use their own Cargo lockfiles. For offline builds cache the target dependencies for both workspaces first and set `CARGO_NET_OFFLINE=true`. Archives and sidecar SHA-256 sums go to `rust/target/bundles/` or `--out DIR`. The packer uses fixed timestamps, modes and order for repeatable archives given identical inputs, Python and compression libraries. This does not guarantee bit-identical compiler output across machines.
 
 For an offline smoke check with cached dependencies, build `cargo build --locked --bin jd-cli --manifest-path rust/Cargo.toml` and `cargo build --locked --manifest-path rust/desktop/Cargo.toml`. Copy both debug executables to one temporary directory and pass `--debug-dir DIR` to the packer. Debug archives have a `-debug` suffix. Only the named binaries and explicit documentation are included.
+
+## Nix
+
+From a checkout with flakes enabled: `nix run .#jd-desktop -- --state /private/path/queue` or `nix run .#jd-cli -- --state /private/path/queue list`. `nix build .#jd-desktop` installs both binaries side by side, plus `share/applications/jd-desktop.desktop` and a scalable icon. On Linux the desktop wrapper adds libxkbcommon, Wayland, X11, libglvnd, Vulkan, fontconfig and freetype to `LD_LIBRARY_PATH`. `nix flake check` validates the entry, icon, wrapper and an offline queue command. The flake does not install anything system-wide; for menu integration, add the package to your own profile or configuration.
+
+## Offline checks
+
+`python3 -B rust/packaging/smoke_bundle.py ARCHIVE [--jobs N]` verifies the sidecar checksum, extracts into a temporary directory, checks the documents and desktop argument handling, queues one job and runs the stress harness against the bundled CLI. `python3 -B rust/tools/stress.py PATH/TO/jd-cli [--jobs 1000] [--parallel 16] [--repeat 2] [--seed TEXT]` grabs and drains N synthetic jobs (1 byte–8 KiB, derived from the seed) from a loopback server in fresh temporary state. It prints one JSON line per repeat. The `manifest_sha256` depends only on jobs and seed; timings vary. It exits nonzero unless every job completes byte-exact, no stray files remain and all repeats agree.

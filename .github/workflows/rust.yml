@@ -46,6 +46,50 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /rust/
+            /svn_trunk/ressourcen/license.txt
+            /svn_trunk/ressourcen/licenses/lgplv2.txt
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: rustup update stable --no-self-update
+      - run: rustup default stable
+      - run: python -B rust/packaging/test_bundle.py
+      - run: cargo build --locked --bin jd-cli --manifest-path rust/Cargo.toml
+      - run: cargo build --locked --manifest-path rust/desktop/Cargo.toml
+      - name: Desktop CLI integration
+        working-directory: rust/desktop
+        run: JD_DESKTOP_TEST_CLI="$GITHUB_WORKSPACE/rust/target/debug/jd-cli" cargo test --locked -- --ignored
+      - name: Debug bundle smoke and 1000-job stress
+        run: |
+          pair="$RUNNER_TEMP/pair"
+          mkdir "$pair"
+          cp rust/target/debug/jd-cli rust/desktop/target/debug/jd-desktop "$pair/"
+          python rust/packaging/bundle.py --debug-dir "$pair" --out "$RUNNER_TEMP/bundles"
+          python -B rust/packaging/smoke_bundle.py "$RUNNER_TEMP"/bundles/*.tar.gz --jobs 1000
+  nix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /flake.nix
+            /flake.lock
+            /rust/
+      - uses: cachix/install-nix-action@v31
+      - run: nix flake check -L
   reference:
     runs-on: ubuntu-latest
     timeout-minutes: 60

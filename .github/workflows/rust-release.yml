@@ -29,6 +29,12 @@ jobs:
       - run: rustup default stable
       - run: python -B rust/packaging/test_bundle.py
       - run: python rust/packaging/bundle.py
+      - name: Smoke test bundle offline
+        shell: bash
+        run: |
+          for archive in rust/target/bundles/*.tar.gz rust/target/bundles/*.zip; do
+            if [ -e "$archive" ]; then python -B rust/packaging/smoke_bundle.py "$archive" --jobs 100; fi
+          done
       - uses: actions/upload-artifact@v6
         with:
           name: jdownloader-rs-${{ matrix.os }}-${{ github.sha }}

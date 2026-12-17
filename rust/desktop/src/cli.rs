@@ -527,7 +527,6 @@ mod tests {
     #[test]
     #[ignore = "requires JD_DESKTOP_TEST_CLI pointing at a built jd-cli"]
     fn offline_cli() {
-        use crate::activity::Worker;
         let dir = tempfile::tempdir().unwrap();
         #[cfg(not(unix))]
         let downloads = dir.path().join("download files");
@@ -612,21 +611,25 @@ mod tests {
                     .unwrap();
                 assert!(cli.refresh().await.unwrap().jobs.is_empty());
                 assert!(cli.history().await.unwrap().iter().any(|job| job.id == 1));
-                assert!(cli.worker("daemon-status").await.unwrap() == Worker::Stopped);
-                let (idle, rows) = cli.poll().await.unwrap();
-                assert!(idle == Worker::Stopped && rows.is_empty());
-                let started = cli.worker("daemon").await;
-                assert!(cli.poll().await.unwrap().0 == Worker::Running);
-                let stopping = cli.worker("daemon-stop").await;
-                assert!(started.unwrap() == Worker::Running);
-                assert!(stopping.unwrap() == Worker::Stopping);
-                for _ in 0..60 {
-                    if cli.worker("daemon-status").await.unwrap() == Worker::Stopped {
-                        return;
-                    }
-                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-                }
-                assert!(cli.worker("daemon-status").await.unwrap() == Worker::Stopped);
+                check_worker(&cli).await;
             });
+    }
+    async fn check_worker(cli: &Cli) {
+        use crate::activity::Worker;
+        assert!(cli.worker("daemon-status").await.unwrap() == Worker::Stopped);
+        let (idle, rows) = cli.poll().await.unwrap();
+        assert!(idle == Worker::Stopped && rows.is_empty());
+        let started = cli.worker("daemon").await;
+        assert!(cli.poll().await.unwrap().0 == Worker::Running);
+        let stopping = cli.worker("daemon-stop").await;
+        assert!(started.unwrap() == Worker::Running);
+        assert!(stopping.unwrap() == Worker::Stopping);
+        for _ in 0..60 {
+            if cli.worker("daemon-status").await.unwrap() == Worker::Stopped {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        assert!(cli.worker("daemon-status").await.unwrap() == Worker::Stopped);
     }
 }

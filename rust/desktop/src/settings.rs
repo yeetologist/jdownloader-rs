@@ -12,7 +12,11 @@ use std::{
 };
 
 const FILE: &str = "desktop-settings.json";
-const VERSION: u8 = 2;
+const VERSION: u8 = 3;
+const NETWORK: [u32; 4] = [10, 30, 3, 5];
+fn network_defaults() -> [u32; 4] {
+    NETWORK
+}
 const MAX_BYTES: u64 = 32 * 1024;
 
 #[derive(Debug, thiserror::Error)]
@@ -31,7 +35,9 @@ enum Error {
     Directory,
     #[error("Enter a bandwidth limit such as 0, 512KiB or 5MB. Zero means unlimited.")]
     Bandwidth,
-    #[error("Enter an absolute path to a settings file of at most 32 KiB, without symlinks.")]
+    #[error("Use 1–3600 seconds per timeout, 1–100 attempts and 1–86400 seconds for retries.")]
+    Policy,
+    #[error("Use an absolute path, no symlinks, at most 32 KiB. Export requires a new file.")]
     Backup,
     #[error("Settings saved, but the CLI rejected the bandwidth limit. Save again to retry.")]
     Apply,
@@ -50,6 +56,8 @@ pub struct Defaults {
     directory: String,
     #[serde(default)]
     bandwidth: u64,
+    #[serde(default = "network_defaults")]
+    network: [u32; 4],
 }
 
 impl Default for Defaults {
@@ -63,6 +71,7 @@ impl Default for Defaults {
             connections: 1,
             directory: String::new(),
             bandwidth: 0,
+            network: NETWORK,
         }
     }
 }
@@ -116,6 +125,19 @@ impl Defaults {
             "--connections".into(),
             connections,
         ];
+        if self.network != NETWORK {
+            for (name, value) in [
+                "--connect-timeout",
+                "--stall-timeout",
+                "--retries",
+                "--retry-window",
+            ]
+            .into_iter()
+            .zip(self.network)
+            {
+                args.extend([name.into(), value.to_string()]);
+            }
+        }
         if self.extract {
             args.push("--extract".into());
         }
@@ -145,6 +167,14 @@ impl Defaults {
             || !(1..=16).contains(&self.connections)
         {
             return Err(Error::Limits);
+        }
+        if self
+            .network
+            .into_iter()
+            .zip([3600, 3600, 100, 86400])
+            .any(|(n, max)| !(1..=max).contains(&n))
+        {
+            return Err(Error::Policy);
         }
         if self.jobs * self.connections > 256 {
             return Err(Error::Total);
@@ -230,7 +260,7 @@ impl Defaults {
         let mut file = tempfile::NamedTempFile::new_in(parent).map_err(|_| Error::Backup)?;
         serde_json::to_writer_pretty(&mut file, self).map_err(|_| Error::Backup)?;
         file.as_file().sync_all().map_err(|_| Error::Backup)?;
-        file.persist(path).map_err(|_| Error::Backup)?;
+        file.persist_noclobber(path).map_err(|_| Error::Backup)?;
         Ok(())
     }
 
@@ -273,6 +303,7 @@ pub enum Msg {
     Connections(String),
     Directory(String),
     Bandwidth(String),
+    Network(usize, String),
     Path(String),
     Import,
     Export,
@@ -290,6 +321,7 @@ pub struct Settings {
     connections: String,
     directory: String,
     bandwidth: String,
+    network: [String; 4],
     path: String,
     notice: Option<Result<&'static str, Error>>,
 }
@@ -318,6 +350,7 @@ impl Settings {
             connections,
             directory: defaults.directory.clone(),
             bandwidth: show_rate(defaults.bandwidth),
+            network: defaults.network.map(|n| n.to_string()),
             path: String::new(),
             notice: None,
         }
@@ -340,6 +373,7 @@ impl Settings {
             connections: self.connections.parse().map_err(|_| Error::Limits)?,
             directory: self.directory.clone(),
             bandwidth: rate(&self.bandwidth)?,
+            network: self.network.each_ref().map(|s| s.parse().unwrap_or(0)),
         };
         values.validate()?;
         Ok(values)
@@ -387,6 +421,11 @@ impl App {
                 return Task::perform(async move { cli.limit().await }, |r| {
                     Message::Settings(Msg::Applied(r))
                 });
+            }
+            Msg::Network(i, value) => {
+                if let Some(v) = s.network.get_mut(i) {
+                    *v = value;
+                }
             }
             Msg::Light(light) => s.light = light,
             Msg::Extract(value) => s.extract = value,
@@ -453,8 +492,9 @@ impl App {
             .align_y(Center),
             group("Queue", queue.into(), "Applies to the next queue start. Jobs × connections must not exceed 256."),
             group("Network", network.into(), "Bytes per second, such as 512KiB or 5MB. Zero means unlimited. Saving applies it to the CLI immediately, including running transfers."),
+            group("Timeouts and retries",row![field("Connect (s)",&s.network[0],|v|Msg::Network(0,v)),field("Stall (s)",&s.network[1],|v|Msg::Network(1,v)),field("Attempts",&s.network[2],|v|Msg::Network(2,v)),field("Retry window (s)",&s.network[3],|v|Msg::Network(3,v))].spacing(12).into(),"Applies at the next foreground or background batch."),
             group("Downloads", files.into(), "Default directory: an existing absolute path or blank. Only newly queued, unpackaged links use it."),
-            group("Backup", backup.into(), "Import and reset only fill the form; save to apply. Export writes the last saved settings."),
+            group("Backup", backup.into(), "Import and reset only fill the form; save to apply. Export needs a new file and writes the last saved settings."),
             row![
                 button("Save settings").on_press(Msg::Save),
                 button("Revert")
@@ -473,6 +513,24 @@ impl App {
         }
         Element::from(scrollable(form)).map(Message::Settings)
     }
+}
+
+#[cfg(test)]
+#[test]
+fn custom_network_limits_reach_queue_and_reject_bad_imports() {
+    let mut defaults = Defaults {
+        network: [15, 45, 4, 90],
+        ..Defaults::default()
+    };
+    assert!(defaults.validate().is_ok());
+    assert!(
+        defaults
+            .start_args()
+            .join(" ")
+            .ends_with("--connect-timeout 15 --stall-timeout 45 --retries 4 --retry-window 90")
+    );
+    defaults.network[2] = 101;
+    assert!(defaults.validate().is_err());
 }
 
 #[cfg(test)]
@@ -689,6 +747,16 @@ mod tests {
         assert_eq!(app.cli.defaults.bandwidth, 2 << 20);
         assert_eq!(app.cli.defaults.limit_args(), ["limit", "2097152"]);
         let backup = root.join("backup.json");
+        app.cli
+            .defaults
+            .export(&root.join("existing.json"))
+            .unwrap();
+        assert!(
+            app.cli
+                .defaults
+                .export(&root.join("existing.json"))
+                .is_err()
+        );
         let _ = app.update_settings(Msg::Path(backup.display().to_string()));
         let _ = app.update_settings(Msg::Export);
         assert!(matches!(app.settings.notice, Some(Ok(_))));

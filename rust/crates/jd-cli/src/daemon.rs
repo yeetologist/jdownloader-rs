@@ -95,6 +95,7 @@ struct Settings {
     connections: u16,
     #[serde(default)]
     extract: bool,
+    network: Option<[u32; 4]>,
 }
 
 fn defaults(root: &Path) -> Result<commands::Command, Error> {
@@ -111,7 +112,7 @@ fn defaults(root: &Path) -> Result<commands::Command, Error> {
     let mut bytes = Vec::new();
     File::open(path)?.take(MAX + 1).read_to_end(&mut bytes)?;
     let saved: Settings = serde_json::from_slice(&bytes).map_err(|_| Error::DaemonSettings)?;
-    if !matches!(saved.version, 1 | 2) || bytes.len() as u64 > MAX {
+    if !matches!(saved.version, 1..=3) || bytes.len() as u64 > MAX {
         return Err(Error::DaemonSettings);
     }
     let mut args = vec![
@@ -122,6 +123,19 @@ fn defaults(root: &Path) -> Result<commands::Command, Error> {
         "--connections".into(),
         saved.connections.to_string(),
     ];
+    if let Some(network) = saved.network {
+        for (name, value) in [
+            "--connect-timeout",
+            "--stall-timeout",
+            "--retries",
+            "--retry-window",
+        ]
+        .into_iter()
+        .zip(network)
+        {
+            args.extend([name.into(), value.to_string()]);
+        }
+    }
     if saved.extract {
         args.push("--extract".into());
     }
@@ -158,6 +172,15 @@ mod tests {
                 ..
             }
         ));
+        fs::write(
+            &path,
+            valid
+                .replace(":1", ":3")
+                .replace('{', "{\"network\":[15,45,4,90],"),
+        )?;
+        assert!(
+            matches!(defaults(root)?,Start {timeouts,retry,..} if timeouts.stall.as_secs()==45 && retry.max_attempts==4)
+        );
         fs::write(&path, valid)?;
         assert!(matches!(
             defaults(root)?,

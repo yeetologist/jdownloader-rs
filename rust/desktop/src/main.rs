@@ -4,6 +4,8 @@ mod desktop;
 mod folders;
 mod inbox;
 mod layout;
+#[allow(dead_code)]
+mod legacy_import;
 mod logs;
 mod model;
 mod monitor;

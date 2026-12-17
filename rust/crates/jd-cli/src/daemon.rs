@@ -79,6 +79,7 @@ pub async fn drain_live_commands(
         .await
         .map_err(|err| Error::from(io::Error::other(err.to_string())))?;
     crate::schedule_watch::release_on_start(root, &store).await?;
+    crate::activation::register(&store, &catalog, &packages).await?;
     let mut coordinator = QueueCoordinator::new(root, &catalog, &packages, &store, global);
     let report = coordinator
         .drain_pending(64)

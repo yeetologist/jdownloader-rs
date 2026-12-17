@@ -43,7 +43,8 @@ impl App {
                     self.integration(),
                     self.settings(),
                     self.media_tools_panel(),
-                    self.automation_panel()
+                    self.automation_panel(),
+                    self.legacy_panel()
                 ]
                 .spacing(16),
             )

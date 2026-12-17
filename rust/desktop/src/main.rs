@@ -5,6 +5,7 @@ mod desktop;
 mod folders;
 mod inbox;
 mod layout;
+mod legacy_import;
 mod logs;
 mod media;
 mod model;
@@ -61,6 +62,7 @@ struct App {
     logs: logs::Logs,
     media: media::State,
     automation: automation::AutomationEditorState,
+    legacy: legacy_import::Wizard,
     settings: settings::Settings,
     shell: shell::Shell,
     table: table::Table,
@@ -77,6 +79,7 @@ enum Message {
     Inbox(inbox::Msg),
     Logs(logs::Msg),
     Automation(automation::Msg),
+    Legacy(legacy_import::Msg),
     Media(media::Msg),
     Settings(settings::Msg),
     Shell(shell::Msg),
@@ -111,6 +114,7 @@ impl App {
             logs: logs::Logs::default(),
             media: media::State::default(),
             automation: automation::AutomationEditorState::default(),
+            legacy: legacy_import::Wizard::default(),
             table: table::Table::default(),
             cli,
             model: Model::default(),
@@ -219,6 +223,7 @@ impl App {
             Message::Inbox(msg) => return self.update_inbox(msg),
             Message::Logs(msg) => return self.update_logs(msg),
             Message::Automation(msg) => return self.update_automation(msg),
+            Message::Legacy(msg) => return self.update_legacy(msg),
             Message::Media(msg) => return self.update_media(msg),
             Message::Settings(msg) => return self.update_settings(msg),
             Message::Shell(msg) => return self.shell_update(msg),

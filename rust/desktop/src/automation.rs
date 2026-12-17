@@ -576,60 +576,6 @@ impl AutomationEditorState {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn draft_validation_and_cli_args_reject_unsafe_inputs() {
-        let mut state = AutomationEditorState {
-            draft_id: String::from("move-1"),
-            draft_name: String::from("Move safely"),
-            draft_action: ActionDraft::MoveApproved {
-                alias: String::from("vault"),
-                subpath: String::from("../escape"),
-            },
-            ..AutomationEditorState::default()
-        };
-        assert!(state.build_create_cli_args().is_err());
-
-        state.draft_action = ActionDraft::MoveApproved {
-            alias: String::from("vault"),
-            subpath: String::from("sorted"),
-        };
-        let args = state.build_create_cli_args();
-        assert!(args.is_ok());
-    }
-
-    #[test]
-    fn power_consent_defaults_off_and_countdown_is_cancellable() {
-        let mut state = AutomationEditorState::default();
-        assert!(!state.power_consent_enabled);
-        assert_eq!(
-            state.build_power_consent_cli_args(PowerChoice::Standby),
-            Ok(vec![
-                String::from("rules"),
-                String::from("power-consent"),
-                String::from("revoke"),
-            ])
-        );
-
-        state.update(AutomationMessage::PowerConsentChanged(true));
-        state.update(AutomationMessage::PowerCountdownChanged(String::from("15")));
-        assert!(
-            state
-                .build_power_consent_cli_args(PowerChoice::Standby)
-                .is_ok()
-        );
-
-        state.start_countdown(PowerChoice::Standby, 5);
-        assert!(!state.tick_countdown());
-        state.update(AutomationMessage::CancelPowerCountdown);
-        assert!(!state.tick_countdown());
-        assert!(state.active_countdown.as_ref().is_some_and(|b| b.cancelled));
-    }
-}
-
 #[derive(Clone, Debug)]
 pub enum Msg {
     Edit(AutomationMessage),
@@ -744,5 +690,59 @@ impl crate::App {
         self.automation
             .view()
             .map(|m| crate::Message::Automation(Msg::Edit(m)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn draft_validation_and_cli_args_reject_unsafe_inputs() {
+        let mut state = AutomationEditorState {
+            draft_id: String::from("move-1"),
+            draft_name: String::from("Move safely"),
+            draft_action: ActionDraft::MoveApproved {
+                alias: String::from("vault"),
+                subpath: String::from("../escape"),
+            },
+            ..AutomationEditorState::default()
+        };
+        assert!(state.build_create_cli_args().is_err());
+
+        state.draft_action = ActionDraft::MoveApproved {
+            alias: String::from("vault"),
+            subpath: String::from("sorted"),
+        };
+        let args = state.build_create_cli_args();
+        assert!(args.is_ok());
+    }
+
+    #[test]
+    fn power_consent_defaults_off_and_countdown_is_cancellable() {
+        let mut state = AutomationEditorState::default();
+        assert!(!state.power_consent_enabled);
+        assert_eq!(
+            state.build_power_consent_cli_args(PowerChoice::Standby),
+            Ok(vec![
+                String::from("rules"),
+                String::from("power-consent"),
+                String::from("revoke"),
+            ])
+        );
+
+        state.update(AutomationMessage::PowerConsentChanged(true));
+        state.update(AutomationMessage::PowerCountdownChanged(String::from("15")));
+        assert!(
+            state
+                .build_power_consent_cli_args(PowerChoice::Standby)
+                .is_ok()
+        );
+
+        state.start_countdown(PowerChoice::Standby, 5);
+        assert!(!state.tick_countdown());
+        state.update(AutomationMessage::CancelPowerCountdown);
+        assert!(!state.tick_countdown());
+        assert!(state.active_countdown.as_ref().is_some_and(|b| b.cancelled));
     }
 }

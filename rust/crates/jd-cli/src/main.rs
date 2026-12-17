@@ -5,6 +5,7 @@ mod commands;
 mod daemon;
 mod diagnostics;
 mod history;
+mod legacy_import;
 mod live_queue;
 mod media;
 mod mirrors;
@@ -98,6 +99,10 @@ enum Error {
     Io(#[from] io::Error),
     #[error(transparent)]
     GoFile(#[from] jd_download::gofile::Error),
+    #[error(transparent)]
+    LegacyImport(#[from] jd_download::legacy_import::Error),
+    #[error("{0}")]
+    LegacyImportUsage(String),
     #[error("could not request Bunkr page: {0}")]
     PageRequest(io::Error),
     #[error("GET failed: {0}")]
@@ -296,6 +301,10 @@ fn run() -> Result<(), Error> {
             .block_on(live_queue::run_command(&root, cmd));
     }
     let mut args = raw_args.into_iter().peekable();
+    if args.peek().is_some_and(|s| s == "legacy-import") {
+        let _ = args.next();
+        return legacy_import::run(args);
+    }
     if args
         .peek()
         .is_some_and(|s| s != "download" && s != "--help" && s != "-h")

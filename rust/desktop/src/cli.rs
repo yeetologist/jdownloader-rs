@@ -385,6 +385,10 @@ impl Cli {
         self.call(&refs, None, Error::Control).await
     }
 
+    pub fn binary(&self) -> PathBuf {
+        self.path.clone()
+    }
+
     pub async fn rules(&self, args: &[String]) -> Result<String, Error> {
         let refs: Vec<&str> = args.iter().map(String::as_str).collect();
         self.call(&refs, None, Error::Control).await

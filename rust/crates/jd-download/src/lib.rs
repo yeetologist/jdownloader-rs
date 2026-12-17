@@ -20,6 +20,7 @@ pub mod folderwatch;
 pub mod gofile;
 pub mod grab;
 pub mod integrity;
+pub mod legacy_import;
 pub mod lifecycle;
 pub mod live_queue;
 pub mod local;

@@ -16,6 +16,7 @@ use std::{
 };
 
 const FORCED: &str = "forced_jobs";
+pub(crate) const VARIOUS: &str = "Various files";
 const FORCED_PRIORITY: i32 = 10;
 
 fn store_error(error: live_queue::Error) -> Error {
@@ -28,6 +29,7 @@ struct View {
     mark: StopMark,
     forced: HashSet<JobId>,
     attempted: HashSet<JobId>,
+    waiting: HashSet<JobId>,
 }
 
 pub(crate) struct Live {
@@ -114,6 +116,7 @@ impl Live {
             .map(|job| job.id)
             .collect();
         crate::schedule_watch::release_on_start(root, &store).await?;
+        register(&store, catalog, packages).await?;
         let mut global = *control.lock().unwrap_or_else(PoisonError::into_inner);
         let mut coordinator = QueueCoordinator::new(root, catalog, packages, &store, &mut global);
         coordinator.active_jobs = active;
@@ -136,8 +139,36 @@ impl Live {
     }
 
     pub(crate) fn arrange(&self, jobs: &mut [Job]) {
-        let view = self.view();
+        let mut view = self.view();
         jobs.sort_by_key(|job| view.order.get(&job.id).map_or(usize::MAX, |(i, _)| *i));
+        view.waiting = jobs
+            .iter()
+            .filter(|job| job.state == State::Queued)
+            .map(|job| job.id)
+            .collect();
+    }
+
+    fn outranked(view: &View, job: JobId, bindings: &HashMap<JobId, Package>) -> bool {
+        let rank = |id: JobId| {
+            if view.forced.contains(&id) {
+                return FORCED_PRIORITY;
+            }
+            let package = Priority::from_signed(bindings.get(&id).map_or(0, |p| p.priority));
+            let link = view
+                .order
+                .get(&id)
+                .map_or(Priority::Default, |(_, entry)| entry.priority);
+            live_queue::effective_priority(link, package).as_signed()
+        };
+        let own = rank(job);
+        view.waiting.iter().any(|other| {
+            *other != job
+                && rank(*other) > own
+                && view
+                    .order
+                    .get(other)
+                    .is_none_or(|(_, e)| e.enabled && !e.skipped)
+        })
     }
 
     pub(crate) fn priority(&self, job: JobId, bindings: &HashMap<JobId, Package>) -> i32 {
@@ -161,6 +192,7 @@ impl Live {
     ) -> bool {
         let global = self.global();
         let mut view = self.view();
+        view.waiting.remove(&job);
         let forced = view.forced.contains(&job);
         let entry = view.order.get(&job).map(|(_, e)| e);
         if entry.is_some_and(|e| e.skipped || (!e.enabled && !forced)) {
@@ -178,7 +210,8 @@ impl Live {
             StopMark::Hidden => true,
             _ => jobs().is_none_or(|jobs| reached(&view, &jobs, bindings)),
         };
-        let allowed = global.map_or(!reached, |g| g.allows_normal_dispatch(reached));
+        let allowed = global.map_or(!reached, |g| g.allows_normal_dispatch(reached))
+            && !Self::outranked(&view, job, bindings);
         if allowed {
             view.attempted.insert(job);
         }
@@ -307,4 +340,30 @@ fn reached(view: &View, jobs: &[Job], bindings: &HashMap<JobId, Package>) -> boo
         (!states.is_empty()).then_some(states)
     };
     view.mark.is_reached(state, members)
+}
+
+pub(crate) async fn register(
+    store: &LiveQueueStore,
+    catalog: &Catalog,
+    packages: &Packages,
+) -> Result<(), Error> {
+    let known: std::collections::HashSet<JobId> = store
+        .list_jobs()
+        .await
+        .map_err(store_error)?
+        .into_iter()
+        .map(|entry| entry.job)
+        .collect();
+    let bindings = packages.assignments().await?;
+    for job in catalog.list().await? {
+        if known.contains(&job.id) {
+            continue;
+        }
+        let package = bindings.get(&job.id).map_or(VARIOUS, |p| p.name.as_str());
+        store
+            .ensure_job(job.id, package, Priority::Default)
+            .await
+            .map_err(store_error)?;
+    }
+    Ok(())
 }

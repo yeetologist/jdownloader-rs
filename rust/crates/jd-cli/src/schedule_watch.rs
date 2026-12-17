@@ -379,7 +379,9 @@ impl JobImporter for CatalogImporter {
 
         let mut imported_count = 0_usize;
         let mut skipped_duplicates = 0_usize;
-        let rules = crate::collection::Rules::load(&self.root).map_err(|e| e.to_string())?;
+        let rules = crate::collection::Rules::load(&self.root)
+            .await
+            .map_err(|e| e.to_string())?;
         let mut filtered = crate::collection::filtered(&self.root).map_err(|e| e.to_string())?;
         let before = filtered.len();
 

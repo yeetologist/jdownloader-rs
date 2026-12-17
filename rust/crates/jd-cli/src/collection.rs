@@ -13,6 +13,7 @@ use std::{
 use url::Url;
 
 const RULES: &str = "collection-rules.json";
+const LEGACY: &str = "legacy-import.db";
 const FILTERED: &str = "filtered-links.json";
 const RULES_VERSION: u32 = 1;
 const MAX_FILTERED: usize = 2_000;
@@ -63,7 +64,10 @@ pub(crate) struct Filtered {
     pub(crate) rule_name: String,
 }
 
-pub(crate) struct Rules(Option<RuleEngine>);
+pub(crate) struct Rules {
+    engine: Option<RuleEngine>,
+    accept: Option<RuleEngine>,
+}
 
 pub(crate) enum Verdict {
     Allowed,
@@ -173,22 +177,45 @@ fn link(url: &Url) -> Result<CollectedLink, Error> {
 }
 
 impl Rules {
-    pub(crate) fn load(root: &Path) -> Result<Self, Error> {
-        let Some(bytes) = read_bounded(&root.join(RULES))? else {
-            return Ok(Self(None));
+    pub(crate) async fn load(root: &Path) -> Result<Self, Error> {
+        let mut set = match read_bounded(&root.join(RULES))? {
+            Some(bytes) => convert(serde_json::from_slice(&bytes).map_err(invalid)?)?,
+            None => RuleSet::default(),
         };
-        let bundle: Bundle = serde_json::from_slice(&bytes).map_err(invalid)?;
-        let mut set = convert(bundle)?;
+        let mut accept = RuleSet::default();
+        if root.join(LEGACY).exists() {
+            let stored = jd_download::legacy_import::list_rules(root)
+                .await
+                .map_err(|e| io::Error::other(format!("{e:?}")))?;
+            for rule in stored.into_iter().filter(|r| r.enabled) {
+                imported(&rule, &mut set, &mut accept)?;
+            }
+        }
         set.deny_filters.retain(|rule| rule.enabled);
         set.packagizer.retain(|rule| rule.enabled);
-        Ok(Self(Some(RuleEngine::compile(&set).map_err(invalid)?)))
+        let compile = |set: &RuleSet| -> Result<Option<RuleEngine>, Error> {
+            if set.deny_filters.is_empty() && set.packagizer.is_empty() {
+                return Ok(None);
+            }
+            RuleEngine::compile(set).map(Some).map_err(invalid)
+        };
+        Ok(Self {
+            engine: compile(&set)?,
+            accept: compile(&accept)?,
+        })
     }
 
     pub(crate) fn filter(&self, url: &Url) -> Result<Verdict, Error> {
-        let Some(engine) = &self.0 else {
+        let Some(engine) = &self.engine else {
             return Ok(Verdict::Allowed);
         };
-        Ok(match engine.drop_by_url(&link(url)?) {
+        let link = link(url)?;
+        if let Some(accept) = &self.accept
+            && matches!(accept.drop_by_url(&link), FilterDecision::Filtered { .. })
+        {
+            return Ok(Verdict::Allowed);
+        }
+        Ok(match engine.drop_by_url(&link) {
             FilterDecision::Allowed => Verdict::Allowed,
             FilterDecision::RejectedMandatory { reason } => Verdict::Rejected(reason),
             FilterDecision::Filtered {
@@ -204,7 +231,7 @@ impl Rules {
     pub(crate) fn place(&self, url: &Url) -> Result<Placement, Error> {
         let mut link = link(url)?;
         let filename = link.filename.clone();
-        if let Some(engine) = &self.0 {
+        if let Some(engine) = &self.engine {
             engine.run_by_url(&mut link);
         }
         Ok(Placement {
@@ -233,5 +260,90 @@ pub(crate) fn save_filtered(root: &Path, entries: &[Filtered]) -> Result<(), Err
     let staged = root.join(format!("{FILTERED}.tmp"));
     fs::write(&staged, bytes)?;
     fs::rename(staged, path)?;
+    Ok(())
+}
+
+#[derive(Deserialize)]
+struct ImportedCondition {
+    pattern: String,
+    regex: bool,
+    #[serde(rename = "match")]
+    kind: String,
+}
+
+#[derive(Deserialize)]
+struct ImportedRule {
+    #[serde(default)]
+    accept: bool,
+    #[serde(default)]
+    stop_after: bool,
+    filename: Option<ImportedCondition>,
+    host: Option<ImportedCondition>,
+    source: Option<ImportedCondition>,
+    package_name: Option<String>,
+    priority: Option<i32>,
+}
+
+fn java_condition(condition: Option<ImportedCondition>) -> Option<TextCondition> {
+    let c = condition?;
+    let equals = c.kind.starts_with("equals");
+    let expr = if c.regex {
+        if equals {
+            format!("^(?:{})$", c.pattern)
+        } else {
+            c.pattern
+        }
+    } else {
+        jd_download::collection::conditions::wildcard_to_regex(&c.pattern, equals)
+    };
+    let mut text = TextCondition::new(TextOp::Regex, expr);
+    text.negate = c.kind.ends_with("_not");
+    Some(text)
+}
+
+fn imported(
+    stored: &jd_download::legacy_import::StoredRule,
+    set: &mut RuleSet,
+    accept: &mut RuleSet,
+) -> Result<(), Error> {
+    let rule: ImportedRule = serde_json::from_str(&stored.rule_json).map_err(invalid)?;
+    let conditions = RuleConditions {
+        filename: java_condition(rule.filename),
+        host: java_condition(rule.host),
+        source_url: java_condition(rule.source),
+        ..RuleConditions::default()
+    };
+    if conditions.filename.is_none() && conditions.host.is_none() && conditions.source_url.is_none()
+    {
+        return Ok(());
+    }
+    let id = format!("legacy-{}", stored.id);
+    match stored.rule_kind.as_str() {
+        "filter" => {
+            let filter = DenyFilterRule {
+                id,
+                name: stored.name.clone(),
+                enabled: true,
+                conditions,
+            };
+            if rule.accept {
+                accept.deny_filters.push(filter);
+            } else {
+                set.deny_filters.push(filter);
+            }
+        }
+        _ => set.packagizer.push(PackagizerRule {
+            id,
+            name: stored.name.clone(),
+            enabled: true,
+            stop_after_this_rule: rule.stop_after,
+            conditions,
+            action: PackagizerAction {
+                package_name: rule.package_name.filter(|n| !n.trim().is_empty()),
+                priority: rule.priority.filter(|p| *p != 0).map(Priority::from_i32),
+                ..PackagizerAction::default()
+            },
+        }),
+    }
     Ok(())
 }

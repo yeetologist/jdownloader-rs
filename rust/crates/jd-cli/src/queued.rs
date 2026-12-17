@@ -915,7 +915,7 @@ fn shared(url: &Url) -> Result<Vec<Collected>> {
 
 async fn collect(root: &Path, items: Vec<Collected>) -> Result {
     let registry = commands::registry()?;
-    let rules = collection::Rules::load(root)?;
+    let rules = collection::Rules::load(root).await?;
     let mut filtered = collection::filtered(root)?;
     let before = filtered.len();
     let inbox = Inbox::open(&root.join("links.db")).await?;
@@ -1001,7 +1001,7 @@ async fn enqueue(
     let placement = if explicit || package.is_some() {
         None
     } else {
-        Some(collection::Rules::load(root)?.place(&url)?)
+        Some(collection::Rules::load(root).await?.place(&url)?)
     };
     let (package, folder, renamed) = placed(root, placement.as_ref(), package, folder).await?;
     let page = stored_page(&url);
@@ -1057,7 +1057,9 @@ async fn enqueue(
         let store = jd_download::live_queue::LiveQueueStore::open(&root.join("live_queue.db"))
             .await
             .map_err(io::Error::other)?;
-        let name = package_name(root, job.id).await?;
+        let name = package_name(root, job.id)
+            .await?
+            .unwrap_or_else(|| crate::activation::VARIOUS.to_owned());
         store
             .ensure_job(
                 job.id,
@@ -1070,14 +1072,13 @@ async fn enqueue(
     Ok(job)
 }
 
-async fn package_name(root: &Path, job: JobId) -> Result<String> {
+async fn package_name(root: &Path, job: JobId) -> Result<Option<String>> {
     Ok(Packages::open(&root.join("packages.db"))
         .await?
         .assignments()
         .await?
         .remove(&job)
-        .map(|p| p.name)
-        .unwrap_or_default())
+        .map(|p| p.name))
 }
 
 async fn placed(

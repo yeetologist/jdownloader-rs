@@ -265,3 +265,27 @@ fn daemon_applies_graceful_stop_and_stop_marks_during_an_active_batch() -> TestR
     assert!(wait(|| daemon.0.try_wait())?.success());
     Ok(())
 }
+
+#[test]
+fn daemon_applies_priority_to_ordinary_jobs_while_a_transfer_runs() -> TestResult {
+    let (dir, server) = setup()?;
+    let root = dir.path();
+    fs::write(
+        root.join("state/desktop-settings.json"),
+        r#"{"version":4,"light":false,"jobs":1,"per_host":1,"connections":1,"directory":""}"#,
+    )?;
+    add(root, &server, "slow-a.bin")?;
+    add(root, &server, "b.bin")?;
+    let third = add(root, &server, "c.bin")?;
+    let daemon = Process(cli(root, &["daemon"]).spawn()?);
+    wait(|| Ok((server.first_requests().len() == 1).then_some(())))?;
+    run(root, &["queue", "priority", &third.to_string(), "3"])?;
+    thread::sleep(Duration::from_millis(2500));
+    server.gate.store(true, Ordering::Relaxed);
+    wait(|| Ok((done(root, "b.bin") && done(root, "c.bin")).then_some(())))?;
+    assert_eq!(server.first_requests(), ["/slow-a.bin", "/c.bin", "/b.bin"]);
+    assert_eq!(run(root, &["daemon-stop"])?, "stopping");
+    let mut daemon = daemon;
+    assert!(wait(|| daemon.0.try_wait())?.success());
+    Ok(())
+}

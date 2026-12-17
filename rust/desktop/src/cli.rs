@@ -32,12 +32,59 @@ pub enum Error {
         "Could not queue every link. Check filenames, existing destinations and page availability."
     )]
     Promote,
+    #[error(
+        "Bunkr needs a dynamically generated download link. This version only supports static links."
+    )]
+    Dynamic,
+    #[error(
+        "No supported direct file link found on the Bunkr page. Try a direct file URL instead."
+    )]
+    NoMedia,
+    #[error("No supported file pages found in this Bunkr album.")]
+    NoFiles,
+    #[error(
+        "Another job already uses this filename. Check Downloads or choose a different output name."
+    )]
+    Reserved,
+    #[error("The destination already exists. Choose a different output name or folder.")]
+    Exists,
+    #[error("Select the link and enter a valid output filename before queueing.")]
+    Filename,
+    #[error("Queue busy. Wait for the active batch to finish and try again.")]
+    Busy,
+    #[error("Bunkr reports this page is missing or removed.")]
+    Missing,
+    #[error("Bunkr returned an HTTP error. Check the page in your browser before retrying.")]
+    Http,
+    #[error("Could not reach the Bunkr page. Check connectivity and redirects.")]
+    Request,
     #[error("Check the default download directory in Settings before queueing.")]
     Directory,
     #[error("Could not clear the inbox. Check the CLI version and queue lock.")]
     Clear,
     #[error("Job control failed. Refresh and check the job state.")]
     Control,
+}
+
+impl Error {
+    fn diagnostic(self, code: Option<i32>) -> Self {
+        if !matches!(self, Self::Grab | Self::Promote | Self::Control) {
+            return self;
+        }
+        match code {
+            Some(20) => Self::Dynamic,
+            Some(21) => Self::NoMedia,
+            Some(22) => Self::NoFiles,
+            Some(23) => Self::Reserved,
+            Some(24) => Self::Exists,
+            Some(25) => Self::Filename,
+            Some(26) => Self::Busy,
+            Some(27) => Self::Missing,
+            Some(28) => Self::Http,
+            Some(29) => Self::Request,
+            _ => self,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -84,6 +131,7 @@ impl Cli {
         let mut child = Process::new(&self.path);
         child
             .current_dir(&self.cwd)
+            .env("JD_DESKTOP_ERRORS", "1")
             .arg("--state")
             .arg(&self.state)
             .args(args)
@@ -114,7 +162,7 @@ impl Cli {
         }
         let output = child.wait_with_output().await.map_err(|_| Error::Pipe)?;
         if !output.status.success() {
-            return Err(failure);
+            return Err(failure.diagnostic(output.status.code()));
         }
         String::from_utf8(output.stdout).map_err(|_| Error::Format)
     }
@@ -256,6 +304,17 @@ mod tests {
     use crate::settings::Msg;
 
     #[test]
+    fn page_failures_are_distinct_from_local_problems() {
+        for action in [Error::Grab, Error::Promote, Error::Control] {
+            assert_eq!(action.diagnostic(Some(20)), Error::Dynamic);
+            assert_eq!(action.diagnostic(Some(21)), Error::NoMedia);
+            assert_eq!(action.diagnostic(Some(29)), Error::Request);
+            assert_eq!(action.diagnostic(Some(1)), action);
+            assert_eq!(action.diagnostic(None), action);
+        }
+    }
+
+    #[test]
     fn only_state_is_accepted() {
         let parse = |args: &[&str]| state_dir(args.iter().map(OsString::from));
         assert_eq!(parse(&[]).unwrap(), PathBuf::from(".jd-state"));
@@ -333,6 +392,15 @@ mod tests {
                 cli.run(Command::Promote(data.links[0].id), String::new())
                     .await
                     .unwrap();
+                for cmd in [Command::Promote(1), Command::PromoteAll] {
+                    assert_eq!(cli.run(cmd, String::new()).await, Err(Error::Reserved));
+                }
+                cli.run(Command::Control(2, Action::Cancel), String::new())
+                    .await
+                    .unwrap();
+                cli.call(&["forget", "2"], None, Error::Control)
+                    .await
+                    .unwrap();
                 let jobs = cli.refresh().await.unwrap().jobs;
                 assert_eq!(jobs[&1].state, "Queued");
                 let expected = downloads.canonicalize().unwrap().join("a.bin");
@@ -358,7 +426,7 @@ mod tests {
                     .await
                     .unwrap();
                 assert!(cli.refresh().await.unwrap().jobs.is_empty());
-                assert_eq!(cli.history().await.unwrap()[0].id, 1);
+                assert!(cli.history().await.unwrap().iter().any(|job| job.id == 1));
                 assert!(cli.worker("daemon-status").await.unwrap() == Worker::Stopped);
                 let started = cli.worker("daemon").await;
                 let stopping = cli.worker("daemon-stop").await;

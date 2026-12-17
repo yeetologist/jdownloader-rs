@@ -57,7 +57,7 @@ enum Error {
     #[error(transparent)]
     Metadata(#[from] jd_download::metadata::Error),
     #[error("one or more selected links could not be queued")]
-    Promotion,
+    Promotion(u8),
     #[error("daemon already running")]
     DaemonRunning,
     #[error("queue busy")]
@@ -74,6 +74,8 @@ enum Error {
     Destination(#[from] destination::Error),
     #[error(transparent)]
     Io(#[from] io::Error),
+    #[error("could not request Bunkr page: {0}")]
+    PageRequest(io::Error),
     #[error("GET failed: {0}")]
     Get(io::ErrorKind),
     #[error("expected HTTP 200, received {0}")]
@@ -256,12 +258,57 @@ fn run() -> Result<(), Error> {
         .block_on(download(job))
 }
 
+impl Error {
+    fn desktop_code(&self) -> u8 {
+        use jd_download::grab::Error as Grab;
+        match self {
+            Self::Promotion(code) => *code,
+            Self::Grab(Grab::DynamicOnly) => 20,
+            Self::Grab(Grab::NoMedia | Grab::InvalidIntermediate) => 21,
+            Self::Grab(Grab::NoFiles) => 22,
+            Self::Catalog(jd_download::catalog::Error::Duplicate) => 23,
+            Self::Destination(destination::Error::Occupied { .. }) => 24,
+            Self::Command(commands::Error::Filename)
+            | Self::Destination(destination::Error::InvalidName(_)) => 25,
+            Self::QueueBusy => 26,
+            Self::Status(StatusCode::NOT_FOUND | StatusCode::GONE) => 27,
+            Self::Status(_) => 28,
+            Self::PageRequest(_) => 29,
+            _ => 1,
+        }
+    }
+}
+
 fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("jd-cli: {error}");
-            ExitCode::FAILURE
+            if env::var_os("JD_DESKTOP_ERRORS").as_deref() == Some(std::ffi::OsStr::new("1")) {
+                ExitCode::from(error.desktop_code())
+            } else {
+                ExitCode::FAILURE
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod desktop_tests {
+    use super::*;
+    use jd_download::grab::Error as Grab;
+
+    #[test]
+    fn classify_page_failures_for_single_and_bulk_queueing() {
+        for (error, code) in [
+            (Grab::DynamicOnly, 20),
+            (Grab::NoMedia, 21),
+            (Grab::InvalidIntermediate, 21),
+            (Grab::NoFiles, 22),
+        ] {
+            let single = Error::Grab(error).desktop_code();
+            assert_eq!(single, code);
+            assert_eq!(Error::Promotion(single).desktop_code(), code);
         }
     }
 }

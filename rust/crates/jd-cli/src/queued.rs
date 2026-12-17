@@ -268,7 +268,7 @@ async fn dispatch(root: &Path, command: Command) -> Result {
         Command::Promote { selection, package } => {
             let urls = links(root).await?;
             let ids = bulk::select(&urls, &selection)?;
-            let mut failed = false;
+            let mut first_failure = None;
             for id in ids {
                 let source = Source::Url(link(&urls, id)?.clone());
                 match enqueue(root, &catalog, source, None, None, package.clone()).await {
@@ -277,13 +277,13 @@ async fn dispatch(root: &Path, command: Command) -> Result {
                         println!("{} Queued {}", job.id.0, job.output.display());
                     }
                     Err(error) => {
-                        failed = true;
+                        first_failure.get_or_insert_with(|| error.desktop_code());
                         eprintln!("link {id}: {error}");
                     }
                 }
             }
-            if failed {
-                return Err(Error::Promotion);
+            if let Some(code) = first_failure {
+                return Err(Error::Promotion(code));
             }
         }
         Command::List => {
@@ -479,8 +479,9 @@ fn snapshot(monitor: &Monitor, id: JobId, state: State, output: &Path) {
 }
 
 fn fetch_page(url: &Url) -> Result<String> {
-    let response =
-        jd_download::session::Session::new()?.get(url.as_str(), &http::HeaderMap::new())?;
+    let response = jd_download::session::Session::new()
+        .and_then(|mut session| session.get(url.as_str(), &http::HeaderMap::new()))
+        .map_err(Error::PageRequest)?;
     if response.status() != http::StatusCode::OK {
         return Err(Error::Status(response.status()));
     }

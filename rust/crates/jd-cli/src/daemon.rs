@@ -68,7 +68,7 @@ pub async fn drain_live_commands(
     root: &Path,
     global: &mut GlobalControl,
 ) -> Result<(ApplyReport, StopMark), Error> {
-    let store = LiveQueueStore::open(&root.join("live_queue.db"))
+    let (store, _live_lock) = LiveQueueStore::open_exclusive(&root.join("live_queue.db"))
         .await
         .map_err(|err| Error::from(io::Error::other(err.to_string())))?;
     let catalog = Catalog::open(&root.join("catalog.db"))

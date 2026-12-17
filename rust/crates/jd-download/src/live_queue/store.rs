@@ -44,7 +44,6 @@ const KEY_STOP_MARK: &str = "stop_mark";
 #[derive(Clone)]
 pub struct LiveQueueStore {
     db: Database,
-    lock_path: PathBuf,
 }
 
 impl LiveQueueStore {
@@ -57,7 +56,7 @@ impl LiveQueueStore {
         let lock_path = PathBuf::from(format!("{name}.lock"));
         let _guard = lock_file(&lock_path)?;
         let db = Builder::new_local(name).build().await?;
-        let store = Self { db, lock_path };
+        let store = Self { db };
         store.write_locked(initialize).await?;
         Ok(store)
     }
@@ -69,7 +68,6 @@ impl LiveQueueStore {
     }
 
     async fn write<T>(&self, apply: impl AsyncFnOnce(&Connection) -> Result<T>) -> Result<T> {
-        let _guard = lock_file(&self.lock_path)?;
         self.write_locked(apply).await
     }
 
@@ -427,6 +425,20 @@ impl LiveQueueStore {
         Ok(Some(row.get::<String>(0)?))
     }
 
+    pub async fn open_exclusive(path: &Path) -> Result<(Self, File)> {
+        let name = path.to_str().ok_or(Error::InvalidPath)?;
+        if name.is_empty() || name == ":memory:" || name.starts_with("file:") || name.contains('\0')
+        {
+            return Err(Error::InvalidPath);
+        }
+        let lock_path = PathBuf::from(format!("{name}.lock"));
+        let guard = lock_file(&lock_path)?;
+        let db = Builder::new_local(name).build().await?;
+        let store = Self { db };
+        store.write_locked(initialize).await?;
+        Ok((store, guard))
+    }
+
     pub async fn submit(path: &Path, command: &QueueCommand) -> Result<i64> {
         let name = path.to_str().ok_or(Error::InvalidPath)?;
         if name.is_empty() || name == ":memory:" || name.starts_with("file:") || name.contains('\0')
@@ -436,7 +448,7 @@ impl LiveQueueStore {
         let lock_path = PathBuf::from(format!("{name}.lock"));
         let _guard = lock_file(&lock_path)?;
         let db = Builder::new_local(name).build().await?;
-        let store = Self { db, lock_path };
+        let store = Self { db };
         store.write_locked(initialize).await?;
         let payload = serde_json::to_string(command).map_err(|_| Error::Serialization)?;
         let kind = command.kind_name();

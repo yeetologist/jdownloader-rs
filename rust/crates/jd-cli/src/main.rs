@@ -3,6 +3,8 @@ mod daemon;
 mod diagnostics;
 mod history;
 mod queued;
+mod schedule_watch;
+mod schedule_watch_cli;
 mod transfer;
 mod unified;
 use http::{HeaderMap, Response, StatusCode, header};
@@ -58,6 +60,10 @@ enum Error {
     Archive(#[from] jd_download::archive::Error),
     #[error(transparent)]
     Metadata(#[from] jd_download::metadata::Error),
+    #[error(transparent)]
+    Schedule(#[from] jd_download::schedule::Error),
+    #[error(transparent)]
+    Watch(#[from] jd_download::folderwatch::Error),
     #[error("one or more selected links could not be queued")]
     Promotion(u8),
     #[error("daemon already running")]

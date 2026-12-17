@@ -63,12 +63,24 @@ pub async fn run(root: &Path) -> Result<(), Error> {
     let _instance = claim(root)?.ok_or(Error::DaemonRunning)?;
     control.set_len(0)?;
     control.unlock()?;
+    let boot_id = format!(
+        "boot-{}-{}",
+        std::process::id(),
+        chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
+    );
     let mut previous = None;
     let mut checked = Instant::now();
     while control.metadata()?.len() == 0 {
-        if let Some(db) = stamp(&root.join("catalog.db"))? {
+        let step = crate::schedule_watch::step(root, &jd_download::schedule::SystemClock, &boot_id)
+            .await?;
+        if !step.queue_paused
+            && let Some(db) = stamp(&root.join("catalog.db"))?
+        {
             let revision = (db, stamp(&root.join("catalog.db-wal"))?);
-            if previous != Some(revision) || checked.elapsed() >= Duration::from_secs(30) {
+            if step.start_requested
+                || previous != Some(revision)
+                || checked.elapsed() >= Duration::from_secs(30)
+            {
                 let command = defaults(root)?;
                 match queued::locked(root, command).await {
                     Ok(()) | Err(Error::Failed) => {

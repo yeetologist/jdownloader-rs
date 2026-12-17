@@ -90,6 +90,8 @@ pub async fn run(args: Args) -> Result {
         Command::Events => print!("{}", monitor::events(&root)?),
         Command::Logs(job) => crate::diagnostics::print(&root, *job)?,
         Command::Limit { job, rate } => throttle::set(&root, job.map(JobId), *rate)?,
+        Command::Schedule(sub) => return crate::schedule_watch_cli::run_schedule(&root, sub).await,
+        Command::Watch(sub) => return crate::schedule_watch_cli::run_watch(&root, sub).await,
         _ => return locked(&root, args.command).await,
     }
     Ok(())

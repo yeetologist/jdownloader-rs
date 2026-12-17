@@ -34,7 +34,9 @@ pub const USAGE: &str =
        jd-cli [--state DIR] forget ID
        jd-cli [--state DIR] pause ID
        jd-cli [--state DIR] resume ID
-       jd-cli [--state DIR] cancel ID";
+       jd-cli [--state DIR] cancel ID
+       jd-cli [--state DIR] schedule add|list|enable|disable|remove|runs|notifications|tick [...]
+       jd-cli [--state DIR] watch add|list|enable|disable|remove|scan|status [...]";
 
 pub struct Args {
     pub root: PathBuf,
@@ -114,6 +116,8 @@ pub enum Command {
     Pause(u64),
     Resume(u64),
     Cancel(u64),
+    Schedule(Vec<OsString>),
+    Watch(Vec<OsString>),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -167,6 +171,8 @@ pub fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Args, Error> {
         Some("daemon") => Command::Daemon,
         Some("daemon-stop") => Command::DaemonStop,
         Some("daemon-status") => Command::DaemonStatus,
+        Some("schedule") => Command::Schedule(args.by_ref().collect()),
+        Some("watch") => Command::Watch(args.by_ref().collect()),
         Some("serve") => {
             let port = text(&mut args)?.parse().map_err(|_| Error::Usage)?;
             let start = match args.next() {

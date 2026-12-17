@@ -337,3 +337,12 @@ fn logs_accepts_an_optional_job_filter() -> Result<(), Error> {
     assert!(parsed(&["logs", "1", "2"]).is_err());
     Ok(())
 }
+
+#[test]
+fn parses_schedule_and_watch_subcommands() -> Result<(), Error> {
+    let s = parsed(&["schedule", "list"])?;
+    assert!(matches!(s.command, Command::Schedule(ref v) if v.len() == 1));
+    let w = parsed(&["watch", "list"])?;
+    assert!(matches!(w.command, Command::Watch(ref v) if v.len() == 1));
+    Ok(())
+}

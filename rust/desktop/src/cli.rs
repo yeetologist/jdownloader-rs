@@ -119,6 +119,44 @@ impl Cli {
         String::from_utf8(output.stdout).map_err(|_| Error::Format)
     }
 
+    pub async fn history(&self) -> Result<Vec<Job>, Error> {
+        self.call(&["history"], None, Error::Read)
+            .await?
+            .lines()
+            .map(|line| Job::parse(line, false))
+            .collect()
+    }
+
+    pub async fn worker(&self, verb: &str) -> Result<crate::activity::Worker, Error> {
+        use crate::activity::Worker;
+        if verb != "daemon" {
+            return Worker::parse(&self.call(&[verb], None, Error::Control).await?);
+        }
+        let mut child = self
+            .process(&["daemon"], false)
+            .stdout(Stdio::null())
+            .spawn()
+            .map_err(|_| Error::Launch)?;
+        for _ in 0..40 {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            if child.try_wait().map_err(|_| Error::Pipe)?.is_some() {
+                return Err(Error::Control);
+            }
+            if self
+                .call(&["daemon-status"], None, Error::Control)
+                .await?
+                .trim()
+                == "running"
+            {
+                tokio::spawn(async move {
+                    let _ = child.wait().await;
+                });
+                return Ok(Worker::Running);
+            }
+        }
+        Err(Error::Control)
+    }
+
     pub async fn refresh(&self) -> Result<Data, Error> {
         let mut data = Data::default();
         for line in self.call(&["list"], None, Error::Read).await?.lines() {
@@ -253,6 +291,7 @@ mod tests {
     #[test]
     #[ignore = "requires JD_DESKTOP_TEST_CLI pointing at a built jd-cli"]
     fn offline_cli() {
+        use crate::activity::Worker;
         let dir = tempfile::tempdir().unwrap();
         #[cfg(not(unix))]
         let downloads = dir.path().join("download files");
@@ -314,6 +353,24 @@ mod tests {
                         .unwrap();
                     assert_eq!(cli.status().await.unwrap()[0].state, state);
                 }
+                assert_eq!(cli.history().await.unwrap()[0].state, "Cancelled");
+                cli.call(&["forget", "1"], None, Error::Control)
+                    .await
+                    .unwrap();
+                assert!(cli.refresh().await.unwrap().jobs.is_empty());
+                assert_eq!(cli.history().await.unwrap()[0].id, 1);
+                assert!(cli.worker("daemon-status").await.unwrap() == Worker::Stopped);
+                let started = cli.worker("daemon").await;
+                let stopping = cli.worker("daemon-stop").await;
+                assert!(started.unwrap() == Worker::Running);
+                assert!(stopping.unwrap() == Worker::Stopping);
+                for _ in 0..60 {
+                    if cli.worker("daemon-status").await.unwrap() == Worker::Stopped {
+                        return;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                }
+                assert!(cli.worker("daemon-status").await.unwrap() == Worker::Stopped);
             });
     }
 }

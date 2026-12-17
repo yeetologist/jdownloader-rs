@@ -9,6 +9,7 @@ pub enum Tab {
     Links,
     Packages,
     Settings,
+    Activity,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

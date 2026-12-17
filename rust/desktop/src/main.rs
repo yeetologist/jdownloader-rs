@@ -1,3 +1,4 @@
+mod activity;
 mod cli;
 mod folders;
 mod inbox;
@@ -38,6 +39,7 @@ fn main() -> ExitCode {
 }
 
 struct App {
+    activity: activity::Activity,
     cli: Cli,
     folders: folders::State,
     inbox: inbox::State,
@@ -48,6 +50,7 @@ struct App {
 
 #[derive(Clone)]
 enum Message {
+    Activity(activity::Msg),
     Folders(folders::Msg),
     Inbox(inbox::Msg),
     Settings(settings::Msg),
@@ -72,6 +75,7 @@ impl std::fmt::Debug for Message {
 impl App {
     fn boot(mut cli: Cli) -> (Self, Task<Message>) {
         let mut app = Self {
+            activity: activity::Activity::default(),
             settings: settings::Settings::load(&mut cli),
             folders: folders::State::default(),
             inbox: inbox::State::default(),
@@ -105,15 +109,20 @@ impl App {
     fn update(&mut self, message: Message) -> Task<Message> {
         let model = &mut self.model;
         match message {
+            Message::Activity(msg) => return self.activity_update(msg),
             Message::Folders(msg) => return self.update_folders(msg),
             Message::Inbox(msg) => return self.update_inbox(msg),
             Message::Settings(msg) => self.update_settings(msg),
             Message::Table(msg) => return self.update_table(msg),
             Message::Select(tab) => {
+                self.activity.confirm = None;
                 self.folders.cancel_confirmation();
                 self.inbox.dismiss();
                 model.tab = tab;
                 model.confirm_clear = false;
+                if tab == Tab::Activity && model.idle() {
+                    return self.activity_update(activity::Msg::Check);
+                }
             }
             Message::Input(value) if model.idle() => {
                 self.inbox.dismiss();

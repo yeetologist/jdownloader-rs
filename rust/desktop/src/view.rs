@@ -16,6 +16,10 @@ impl App {
             tab(m, Tab::Downloads, "Downloads", m.data.jobs.len()),
             tab(m, Tab::Links, "LinkGrabber", m.data.links.len()),
             tab(m, Tab::Packages, "Packages", m.data.packages.len()),
+            button(text("Activity").size(15).font(BOLD))
+                .padding([9, 14])
+                .style(move |theme, status| style::tab(theme, status, m.tab == Tab::Activity))
+                .on_press(Message::Select(Tab::Activity)),
             button(text("Settings").size(15).font(BOLD))
                 .padding([9, 14])
                 .style(move |theme, status| style::tab(theme, status, m.tab == Tab::Settings))
@@ -29,6 +33,7 @@ impl App {
             Tab::Links => self.inbox(),
             Tab::Packages => self.packages(),
             Tab::Settings => self.settings(),
+            Tab::Activity => self.activity(),
         };
         let mut layout = column![
             header(m),

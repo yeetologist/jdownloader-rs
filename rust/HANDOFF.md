@@ -1,6 +1,8 @@
-# Checkpoint — 2026-12-16
+# Checkpoint — 2026-12-17
 
-[Java-first audit at `2d09ed41`](evidence/java-first-audit.md): open GoFile safety and full-response integrity gaps, direct-download reproductions, Bunkr identity loss and queue differences. Review before tuning. No runtime fixes or new gates.
+[Java-first remediation](evidence/java-first-audit.md#remediation-status) since `2d09ed41`: G1, G2, D1, D2, G5, B1, B2, Q1, Q2 and Q3 fixed for the tested paths (`edbb7240` … `d100c202`). `bash rust/tools/javafirst.sh` replays the unmodified GoFile, DirectHTTP, Bunkr and HTTPDownloader sources against synthetic loopback fixtures and compares with [`fixtures/javafirst.txt`](fixtures/javafirst.txt). Custom comparison, not a rust-anything gate. Remaining IDs and deliberate differences are listed per row.
+
+Original audit baseline: `2d09ed41`.
 
 Provider transfer policy: fresh desktop settings now use one connection per file (`GeneralSettings.getMaxChunksPerFile`). GoFile entries cap at three and Bunkr file pages at one. Media requests carry the GoFile homepage or validated Bunkr file page as Referer. Bunkr now streams the remaining range without a supplied digest; GoFile verifies available MD5 on this path too. Offline checks only; the earlier timings below do not measure this change.
 

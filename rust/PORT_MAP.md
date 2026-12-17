@@ -1,8 +1,10 @@
 # JDownloader migration checkpoint
 
-[Java-first audit at `2d09ed41`](evidence/java-first-audit.md): open GoFile safety and full-response integrity gaps, direct-download reproductions, Bunkr identity loss and queue differences. Review before tuning. No runtime fixes or new gates.
+[Java-first remediation](evidence/java-first-audit.md#remediation-status) since `2d09ed41`: G1, G2, D1, D2, G5, B1, B2, Q1, Q2 and Q3 fixed for the tested paths (`edbb7240` … `d100c202`). `bash rust/tools/javafirst.sh` replays the unmodified GoFile, DirectHTTP, Bunkr and HTTPDownloader sources against synthetic loopback fixtures and compares with [`fixtures/javafirst.txt`](fixtures/javafirst.txt). Custom comparison, not a rust-anything gate. Remaining IDs and deliberate differences are listed per row.
 
-Recognized GoFile entries and Bunkr file pages use Java plugin chunk caps and scoped media referrers. Static Bunkr media stored as direct URLs can lose that policy. Offline Rust tests are not Java gates or live performance measurements. See [transfer modes](crates/jd-cli/README.md#transfer-modes).
+Original audit baseline: `2d09ed41`.
+
+Recognized GoFile entries and Bunkr file pages use Java plugin chunk caps and scoped media referrers. Bunkr jobs now keep the file page as identity, so the policy survives restart. Offline Rust tests are not Java gates or live performance measurements. See [transfer modes](crates/jd-cli/README.md#transfer-modes).
 
 GoFile conditional parallel transfers and provider checksum verification are native additions, not new Java gates. See [full download timings](HANDOFF.md).
 

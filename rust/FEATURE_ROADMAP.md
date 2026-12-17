@@ -9,7 +9,7 @@ Status: **Planned** = approved, not started; **In progress** = active implementa
 | Workflow | Status | Owner branch and acceptance criteria |
 | --- | --- | --- |
 | Native direct HTTP, GoFile and Bunkr | Partial | `rust-migration`: preserve working transfers, fix [publication and provider gaps](evidence/java-first-audit.md). |
-| Java-first remediation | In progress | `rust-migration`: flagged-file refusal `edbb7240`; compare final output, integrity, provider decisions, queue activation and restart against the originals. |
+| Java-first remediation | In progress | `rust-migration`: essential tier fixed for tested paths (G1 `edbb7240`, G2/D1/D2 `5e3c1f9b`, G5 `b22bc271`, B1 `547131d1`, B2 `73ac1e2d`, Q1 `eaab2c41`, Q2 `7c9a4da6`, Q3 `d100c202`); see [status](evidence/java-first-audit.md#remediation-status). |
 | Media | In progress | `feature/media-yt-dlp-ffmpeg`: `567d0565` CLI checkpoint. Desktop preview → format selection → persistent download → merge → verify → publish → history. Exercise interrupted processing. |
 | Smart collection | In progress | `feature/daily-collection`: optional clipboard monitoring, mixed links, duplicate suppression, bounded asynchronous analysis and provider-aware grouping. Manual paste and offline collection stay available. |
 | Packagizer and LinkGrabber | In progress | `feature/daily-collection`: ordered Java rule passes, recoverable filtering, safe actions, rule preview/editor, persistent edits, hierarchical selection and optional confirmation. |

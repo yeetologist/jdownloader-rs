@@ -96,6 +96,22 @@ impl Session {
         file.get(&self.client, headers)
     }
 
+    pub fn get_pixeldrain(
+        &self,
+        file: &crate::pixeldrain::File,
+        headers: &HeaderMap,
+    ) -> io::Result<crate::probe::Response> {
+        file.get(&self.client, headers)
+    }
+
+    pub fn get_filester(
+        &self,
+        file: &crate::filester::File,
+        headers: &HeaderMap,
+    ) -> io::Result<crate::probe::Response> {
+        file.get(&self.client, headers)
+    }
+
     pub fn get(
         &mut self,
         url: &str,

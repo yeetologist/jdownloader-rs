@@ -4,7 +4,7 @@ pub mod engine;
 pub mod rules;
 pub mod store;
 
-use crate::{gofile, grab, publish::validate_name};
+use crate::{filester, gofile, grab, pixeldrain, publish::validate_name};
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -59,6 +59,8 @@ pub enum ProviderKind {
     Direct,
     GoFile,
     Bunkr,
+    Pixeldrain,
+    Filester,
     Media,
 }
 
@@ -70,6 +72,12 @@ impl ProviderKind {
         }
         if grab::is_album(url) || grab::is_file_page(url) {
             return Self::Bunkr;
+        }
+        if pixeldrain::parse_target(url).is_some() {
+            return Self::Pixeldrain;
+        }
+        if filester::is_file(url) || filester::is_folder(url) {
+            return Self::Filester;
         }
         if is_media_handoff_url(url) {
             return Self::Media;
@@ -498,6 +506,10 @@ pub fn extract_provider_id(url: &Url, provider: ProviderKind) -> Option<String> 
     match provider {
         ProviderKind::GoFile => segments.last().map(|s| format!("gofile:{s}")),
         ProviderKind::Bunkr => segments.last().map(|s| format!("bunkr:{s}")),
+        ProviderKind::Pixeldrain => pixeldrain::link_id(url),
+        ProviderKind::Filester => {
+            filester::link_id(url).or_else(|| segments.last().map(|s| format!("filester:{s}")))
+        }
         ProviderKind::Media => {
             for (k, v) in url.query_pairs() {
                 if k == "v" && !v.is_empty() {

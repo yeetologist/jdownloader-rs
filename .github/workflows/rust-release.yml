@@ -1,0 +1,38 @@
+name: Rust portable artifacts
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /rust/
+            /svn_trunk/ressourcen/license.txt
+            /svn_trunk/ressourcen/licenses/lgplv2.txt
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: rustup update stable --no-self-update
+      - run: rustup default stable
+      - run: python -B rust/packaging/test_bundle.py
+      - run: python rust/packaging/bundle.py
+      - uses: actions/upload-artifact@v6
+        with:
+          name: jdownloader-rs-${{ matrix.os }}-${{ github.sha }}
+          path: rust/target/bundles/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

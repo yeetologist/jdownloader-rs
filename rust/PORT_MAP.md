@@ -1,5 +1,7 @@
 # JDownloader migration checkpoint
 
+GoFile conditional parallel transfers and provider checksum verification are native additions, not new Java gates. See [full download timings](HANDOFF.md).
+
 Batch 7: [standalone reliability checks](evidence/e2e.md) exercise large files, fault handling and restart. Provider renewal, mixed imports, split archives and desktop monitoring are native behavior, not new Java gates or recordings.
 
 [GoFile streaming resume](crates/jd-download/tests/probe.rs) checks interrupted bodies and conditional suffix requests independently of Java. GoFile public shares are a standalone Rust feature based on `GoFileIoCrawler` and `GofileIo`. Synthetic checks and live import, metadata and queue promotion, not a Java gate or recording.

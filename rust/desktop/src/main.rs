@@ -3,6 +3,7 @@ mod cli;
 mod desktop;
 mod folders;
 mod inbox;
+mod launch;
 mod layout;
 mod logs;
 mod model;

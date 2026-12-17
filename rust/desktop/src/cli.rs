@@ -167,17 +167,8 @@ impl Cli {
             fs::create_dir_all(&downloads).map_err(|_| Error::State)?;
             (state, downloads)
         };
-        let path = if let Some(path) = env::var_os("JD_CLI") {
-            let path = PathBuf::from(path);
-            if !path.is_absolute() {
-                return Err(Error::Launch);
-            }
-            path
-        } else {
-            env::current_exe()
-                .map_err(|_| Error::Launch)?
-                .with_file_name(format!("jd-cli{}", env::consts::EXE_SUFFIX))
-        };
+        let exe = env::current_exe().map_err(|_| Error::Launch)?;
+        let path = crate::launch::resolve_cli(&exe, env::var_os("JD_CLI"))?;
         Ok(Self {
             path,
             state: std::path::absolute(state).map_err(|_| Error::Usage)?,

@@ -1,6 +1,7 @@
 use crate::{
     Error,
     activation::Live,
+    collection,
     commands::{self, Args, Command, Source},
     reserve, transfer,
 };
@@ -174,6 +175,9 @@ pub(crate) async fn locked_with(root: &Path, command: Command, global: Control) 
                 println!("{id} {}", link(&urls, id)?);
             }
             return Ok(());
+        }
+        command @ (Command::Filtered | Command::RestoreFiltered(_) | Command::ClearFiltered) => {
+            return filtered(root, command).await;
         }
         Command::RemoveLinks(spec) => {
             let inbox = Inbox::open(&root.join("links.db")).await?;
@@ -853,13 +857,68 @@ fn shared(url: &Url) -> Result<Vec<Collected>> {
 
 async fn collect(root: &Path, items: Vec<Collected>) -> Result {
     let registry = commands::registry()?;
+    let rules = collection::Rules::load(root)?;
+    let mut filtered = collection::filtered(root)?;
+    let before = filtered.len();
     let inbox = Inbox::open(&root.join("links.db")).await?;
     let mut count = 0;
     for item in items {
         let plan = registry.resolve(&item.url, &CancelToken::default())?;
+        match rules.filter(&plan.url)? {
+            collection::Verdict::Allowed => (),
+            collection::Verdict::Filtered(entry) => {
+                if !filtered.contains(&entry) {
+                    filtered.push(entry);
+                }
+                continue;
+            }
+            collection::Verdict::Rejected(reason) => {
+                eprintln!("rejected {}: {reason}", plan.url);
+                continue;
+            }
+        }
         count += usize::from(inbox.insert_in(&plan.url, item.folder.as_deref()).await?);
     }
     println!("Collected {count} new links");
+    if filtered.len() != before {
+        collection::save_filtered(root, &filtered)?;
+        println!("Filtered {} links", filtered.len() - before);
+    }
+    Ok(())
+}
+
+async fn filtered(root: &Path, command: Command) -> Result {
+    let mut entries = collection::filtered(root)?;
+    match command {
+        Command::RestoreFiltered(spec) => {
+            let urls = entries
+                .iter()
+                .map(|entry| Url::parse(&entry.url).map_err(|_| Error::Url))
+                .collect::<Result<Vec<_>>>()?;
+            let ids = bulk::select(&urls, &spec)?;
+            let inbox = Inbox::open(&root.join("links.db")).await?;
+            let mut restored = 0;
+            for id in &ids {
+                restored += usize::from(inbox.insert(link(&urls, *id)?).await?);
+            }
+            let mut index = 0u64;
+            entries.retain(|_| {
+                index += 1;
+                !ids.contains(&index)
+            });
+            collection::save_filtered(root, &entries)?;
+            println!("Restored {restored} links");
+        }
+        Command::ClearFiltered => {
+            collection::save_filtered(root, &[])?;
+            println!("Cleared {} filtered links", entries.len());
+        }
+        _ => {
+            for (id, entry) in entries.iter().enumerate() {
+                println!("{} {} {}", id + 1, entry.url, entry.rule_name);
+            }
+        }
+    }
     Ok(())
 }
 
@@ -881,10 +940,17 @@ async fn enqueue(
             (link(&inbox.list().await?, id)?.clone(), folder)
         }
     };
+    let placement = if explicit || package.is_some() {
+        None
+    } else {
+        Some(collection::Rules::load(root)?.place(&url)?)
+    };
+    let (package, folder, renamed) = placed(root, placement.as_ref(), package, folder).await?;
     let page = stored_page(&url);
     let url = resolve_page(url)?;
     let plan = commands::registry()?.resolve(&url.stored, &CancelToken::default())?;
     let mut output = output
+        .or(renamed)
         .or_else(|| url.dynamic.as_ref().map(|file| PathBuf::from(file.name())))
         .or_else(|| plan.filename.map(PathBuf::from))
         .or_else(|| jd_download::bunkr::name(&url.stored).map(PathBuf::from))
@@ -892,6 +958,7 @@ async fn enqueue(
         .ok_or(commands::Error::Filename)?;
     let folder = folder.filter(|_| !explicit).unwrap_or_default();
     let url = page.unwrap_or(plan.url);
+    let priority = placement.as_ref().map_or(0, |p| p.priority);
     let binding = if let Some(name) = package {
         if output.file_name() != Some(output.as_os_str()) {
             return Err(Error::Path);
@@ -928,7 +995,70 @@ async fn enqueue(
             .await?;
         return Err(error.into());
     }
+    if priority != 0 {
+        let store = jd_download::live_queue::LiveQueueStore::open(&root.join("live_queue.db"))
+            .await
+            .map_err(io::Error::other)?;
+        let name = package_name(root, job.id).await?;
+        store
+            .ensure_job(
+                job.id,
+                &name,
+                jd_download::live_queue::Priority::from_signed(priority),
+            )
+            .await
+            .map_err(io::Error::other)?;
+    }
     Ok(job)
+}
+
+async fn package_name(root: &Path, job: JobId) -> Result<String> {
+    Ok(Packages::open(&root.join("packages.db"))
+        .await?
+        .assignments()
+        .await?
+        .remove(&job)
+        .map(|p| p.name)
+        .unwrap_or_default())
+}
+
+async fn placed(
+    root: &Path,
+    placement: Option<&collection::Placement>,
+    package: Option<String>,
+    folder: Option<PathBuf>,
+) -> Result<(Option<String>, Option<PathBuf>, Option<PathBuf>)> {
+    let Some(placement) = placement else {
+        return Ok((package, folder, None));
+    };
+    let renamed = placement
+        .filename
+        .clone()
+        .filter(|name| name.file_name() == Some(name.as_os_str()));
+    let Some(name) = placement.package.clone() else {
+        let folder = match (&placement.folder, folder) {
+            (Some(base), Some(sub)) => Some(base.join(sub)),
+            (Some(base), None) => Some(base.clone()),
+            (None, sub) => sub,
+        };
+        return Ok((None, folder, renamed));
+    };
+    let packages = Packages::open(&root.join("packages.db")).await?;
+    let exists = packages.list().await?.iter().any(|p| p.name == name);
+    if !exists {
+        let Some(base) = placement.folder.clone().filter(|f| f.is_absolute()) else {
+            eprintln!("packagizer: package {name} does not exist and has no absolute folder");
+            return Ok((None, folder, renamed));
+        };
+        packages
+            .add(&Package {
+                name: name.clone(),
+                folder: base,
+                priority: 0,
+            })
+            .await?;
+    }
+    Ok((Some(name), folder, renamed))
 }
 
 #[cfg(test)]

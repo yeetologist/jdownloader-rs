@@ -235,6 +235,14 @@ fn passes_resource_and_selection_arguments_intact() -> Result<(), Error> {
     assert!(
         matches!(parsed(&["remove-package","My files"])?.command,Command::RemovePackage(name) if name=="My files")
     );
+    assert!(
+        matches!(parsed(&["restore-filtered","1,3"])?.command,Command::RestoreFiltered(spec) if spec=="1,3")
+    );
+    assert!(matches!(parsed(&["filtered"])?.command, Command::Filtered));
+    assert!(matches!(
+        parsed(&["clear-filtered"])?.command,
+        Command::ClearFiltered
+    ));
     assert!(matches!(
         parsed(&["unbind", "5"])?.command,
         Command::Unbind(5)

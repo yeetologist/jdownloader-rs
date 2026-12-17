@@ -21,6 +21,7 @@ use jd_download::{
 use jd_form::cancel::CancelToken;
 use std::{
     collections::HashMap,
+    env,
     fs::{self, File, TryLockError},
     io::{self, Read},
     path::{Path, PathBuf},
@@ -145,13 +146,13 @@ pub(crate) async fn locked(root: &Path, command: Command) -> Result {
     match command {
         Command::RemotePage(url) => {
             if jd_download::gofile::is_share(&url) {
-                return collect(root, jd_download::gofile::collect(&url)?).await;
+                return collect(root, shared(&url)?).await;
             }
             if grab::is_file_page(&url) {
-                return collect(root, vec![resolve_page(url)?.stored]).await;
+                return collect(root, vec![resolve_page(url)?.stored.into()]).await;
             }
             let text = fetch_page(&url)?;
-            return collect(root, page_links(&url, &text)?).await;
+            return collect(root, plain(page_links(&url, &text)?)).await;
         }
         Command::Grab {
             input,
@@ -296,7 +297,7 @@ async fn dispatch(root: &Path, command: Command) -> Result {
             let ids = bulk::select(&urls, &selection)?;
             let mut first_failure = None;
             for id in ids {
-                let source = Source::Url(link(&urls, id)?.clone());
+                let source = Source::Link(id);
                 match enqueue(root, &catalog, source, None, None, package.clone()).await {
                     Ok(job) => {
                         snapshot(&monitor, job.id, job.state, &job.output);
@@ -640,24 +641,55 @@ async fn grab_file(root: &Path, input: &Path, base: Option<&Url>, expand: bool) 
         _ => grab::extract(&text, base)?,
     };
     if !expand {
-        return collect(root, urls).await;
+        return collect(root, plain(urls)).await;
     }
     let gathered = crate::unified::gather(urls, |kind, url| match kind {
-        crate::unified::Kind::GoFileShare => Ok(jd_download::gofile::collect(url)?),
-        _ => page_links(url, &fetch_page(url)?),
+        crate::unified::Kind::GoFileShare => shared(url),
+        _ => Ok(plain(page_links(url, &fetch_page(url)?)?)),
     });
     println!("{}", gathered.summary);
     collect(root, gathered.urls).await?;
     gathered.failure.map_or(Ok(()), Err)
 }
 
-async fn collect(root: &Path, urls: Vec<Url>) -> Result {
+pub(crate) struct Collected {
+    url: Url,
+    folder: Option<String>,
+}
+
+impl From<Url> for Collected {
+    fn from(url: Url) -> Self {
+        Self { url, folder: None }
+    }
+}
+
+impl crate::unified::Item for Collected {
+    fn url(&self) -> &Url {
+        &self.url
+    }
+}
+
+fn plain(urls: Vec<Url>) -> Vec<Collected> {
+    urls.into_iter().map(Collected::from).collect()
+}
+
+fn shared(url: &Url) -> Result<Vec<Collected>> {
+    Ok(jd_download::gofile::collect(url)?
+        .into_iter()
+        .map(|entry| Collected {
+            folder: (!entry.folder.is_empty()).then(|| entry.folder.join("/")),
+            url: entry.stored,
+        })
+        .collect())
+}
+
+async fn collect(root: &Path, items: Vec<Collected>) -> Result {
     let registry = commands::registry()?;
     let inbox = Inbox::open(&root.join("links.db")).await?;
     let mut count = 0;
-    for url in urls {
-        let plan = registry.resolve(&url, &CancelToken::default())?;
-        count += usize::from(inbox.insert(&plan.url).await?);
+    for item in items {
+        let plan = registry.resolve(&item.url, &CancelToken::default())?;
+        count += usize::from(inbox.insert_in(&plan.url, item.folder.as_deref()).await?);
     }
     println!("Collected {count} new links");
     Ok(())
@@ -671,9 +703,15 @@ async fn enqueue(
     digest: Option<Digest>,
     package: Option<String>,
 ) -> Result<Job> {
-    let url = match source {
-        Source::Url(url) => url,
-        Source::Link(id) => link(&links(root).await?, id)?.clone(),
+    let explicit = output.is_some();
+    let (url, folder) = match source {
+        Source::Url(url) => (url, None),
+        Source::Link(id) => {
+            let inbox = Inbox::open(&root.join("links.db")).await?;
+            let index = usize::try_from(id.saturating_sub(1)).map_err(|_| commands::Error::Id)?;
+            let folder = inbox.folders().await?.get(index).cloned().flatten();
+            (link(&inbox.list().await?, id)?.clone(), folder)
+        }
     };
     let url = resolve_page(url)?;
     let plan = commands::registry()?.resolve(&url.stored, &CancelToken::default())?;
@@ -682,6 +720,7 @@ async fn enqueue(
         .or_else(|| plan.filename.map(PathBuf::from))
         .or_else(|| jd_download::bunkr::name(&url.stored).map(PathBuf::from))
         .ok_or(commands::Error::Filename)?;
+    let folder = folder.filter(|_| !explicit).unwrap_or_default();
     let url = plan.url;
     let binding = if let Some(name) = package {
         if output.file_name() != Some(output.as_os_str()) {
@@ -694,11 +733,17 @@ async fn enqueue(
             .into_iter()
             .find(|p| p.name == name)
             .ok_or(jd_download::packages::Error::Missing)?;
-        output = package.folder.join(output);
+        output = package.folder.join(&folder).join(output);
         Some((packages, name))
     } else {
+        output = folder.join(output);
         None
     };
+    if !folder.as_os_str().is_empty()
+        && let Some(parent) = output.parent()
+    {
+        fs::create_dir_all(env::current_dir()?.join(parent))?;
+    }
     let slot = reserve(&output)?;
     if slot.path().starts_with(root.canonicalize()?) {
         return Err(Error::Path);

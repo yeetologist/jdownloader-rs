@@ -32,6 +32,13 @@ DownloaderCases content-md5-wrong-nolength status=16384 msg=[MD5] CRC FAILED pub
 DownloaderCases content-md5-wrong-streaming ok=true status=2 published=abc part=false hash=- result=- requests=[-]
 DownloaderCases content-md5-wrong-provider-md5 status=16384 msg=[MD5] CRC FAILED published=- part=true hash=MD5 result=false requests=[-]
 DownloaderCases goog-md5-correct-user-sha256-wrong ok=true status=2 published=abc part=false hash=MD5 result=true requests=[-]
+GofileCrawlCases Loose parent=null /?c=Loose#file=l1 name=solo.bin path=null package=- comment=only file
+GofileCrawlCases Root parent=null /?c=Root#file=r1 name=a.bin path=Album package=Album|root notes comment=null
+GofileCrawlCases Root parent=null /d/SubA name=SubA path=Album package=Album|root notes comment=null
+GofileCrawlCases Root parent=null /d/SubB name=SubB path=Album package=Album|root notes comment=null
+GofileCrawlCases SubA parent=Album /?c=SubA#file=a1 name=track.bin path=Album/Disc 1 package=Album/Disc 1|null comment=null
+GofileCrawlCases Single parent=null /d/Inner name=Inner path=Single package=Single|null comment=null
+GofileCrawlCases Inner parent=Single /?c=Inner#file=i1 name=x.bin path=Single/Inner package=Single/Inner|null comment=null
 GofileFlagCases viruses=missing flag=false requests=[HEAD] outcome=proceeded-to-openDownload
 GofileFlagCases viruses=[] flag=false requests=[HEAD] outcome=proceeded-to-openDownload
 GofileFlagCases viruses=[{name=synthetic}] flag=true requests=[HEAD] outcome=status=131072 msg=This file was flagged as to contain malicious software! You can allow download of such files in the plugin settings. Once allowed, reset this item once and you will be able to download it.

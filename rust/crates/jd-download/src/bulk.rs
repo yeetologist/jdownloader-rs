@@ -180,10 +180,14 @@ async fn remove_positions(conn: &Connection, positions: &[u64]) -> Result<(), Er
     }
     drop(rows);
     let mut delete = conn.prepare("DELETE FROM inbox_links WHERE id = ?").await?;
+    let mut folder = conn
+        .prepare("DELETE FROM inbox_folders WHERE link = ?")
+        .await?;
     for key in keys {
         if delete.execute([key]).await? != 1 {
             return Err(Error::UnknownLink);
         }
+        folder.execute([key]).await?;
     }
     Ok(())
 }

@@ -474,13 +474,29 @@ fn level(
     Ok((files, nested))
 }
 
+fn folder_name(data: &Value, code: &str) -> String {
+    data["name"]
+        .as_str()
+        .filter(|n| safe_name(n))
+        .unwrap_or(code)
+        .to_owned()
+}
+
 fn walk<A: Api>(ctx: &Context<'_, A>, root: &str) -> Result<Vec<Entry>, Error> {
     let mut files = Vec::new();
     let mut seen = HashSet::from([root.to_owned()]);
-    let mut queue = VecDeque::from([(root.to_owned(), Vec::new())]);
+    let mut queue = VecDeque::from([(root.to_owned(), None::<Vec<String>>)]);
     while let Some((code, folder)) = queue.pop_front() {
         let (data, _) = ctx.contents(&code)?;
-        let (found, nested) = level(&code, &data, &folder)?;
+        let folder = match folder {
+            Some(folder) => folder,
+            None if data["type"] == "folder" => vec![folder_name(&data, &code)],
+            None => Vec::new(),
+        };
+        let (mut found, nested) = level(&code, &data, &folder)?;
+        if code == root && nested.is_empty() && found.len() == 1 {
+            found[0].folder.clear();
+        }
         files.extend(found);
         if files.len() > MAX_FILES {
             return Err(Error::Limit);
@@ -492,7 +508,7 @@ fn walk<A: Api>(ctx: &Context<'_, A>, root: &str) -> Result<Vec<Entry>, Error> {
             if sub.len() > MAX_DEPTH || seen.len() > MAX_FOLDERS {
                 return Err(Error::Limit);
             }
-            queue.push_back((child, sub));
+            queue.push_back((child, Some(sub)));
         }
     }
     if files.is_empty() {
@@ -514,11 +530,8 @@ pub fn collect_entries(url: &Url, password: Option<&Password>) -> Result<Vec<Ent
     walk(&ctx, path(url).ok_or(Error::Page)?.trim_end_matches('/'))
 }
 
-pub fn collect(url: &Url) -> Result<Vec<Url>, Error> {
-    Ok(collect_entries(url, Password::from_env().as_ref())?
-        .into_iter()
-        .map(|e| e.stored)
-        .collect())
+pub fn collect(url: &Url) -> Result<Vec<Entry>, Error> {
+    collect_entries(url, Password::from_env().as_ref())
 }
 
 fn find<A: Api>(ctx: &Context<'_, A>, url: &Url) -> Result<(Entry, HeaderValue), Error> {
@@ -795,12 +808,12 @@ mod tests {
         )?;
         files.sort_by(|a, b| a.stored.as_str().cmp(b.stored.as_str()));
         assert_eq!(files.len(), 2);
-        assert_eq!(files[0].folder, Vec::<String>::new());
+        assert_eq!(files[0].folder, vec!["Root".to_owned()]);
         assert_eq!(
             files[1].stored.as_str(),
             "https://gofile.io/d/Sub/file/b/deep.bin"
         );
-        assert_eq!(files[1].folder, vec!["Inner".to_owned()]);
+        assert_eq!(files[1].folder, vec!["Root".to_owned(), "Inner".to_owned()]);
         assert_eq!(files[1].size, Some(3));
         assert_eq!(
             files[1].md5.as_deref(),
@@ -1092,6 +1105,90 @@ mod tests {
             .and_then(|e| e.downcast::<Error>().ok());
         assert_eq!(error.as_deref(), Some(&Error::Flagged));
         assert_eq!(api.downloads.borrow().len(), 1);
+        Ok(())
+    }
+
+    fn named(name: &str, children: &Value) -> Value {
+        json!({"status":"ok","data":{"type":"folder","canAccess":true,"name":name,"children":children}})
+    }
+
+    fn paths(api: &Fake, root: &str) -> Result<Vec<(String, String)>, Error> {
+        let guest = Guest::new();
+        let ctx = Context {
+            api,
+            guest: &guest,
+            password: None,
+        };
+        let mut found: Vec<_> = walk(&ctx, root)?
+            .into_iter()
+            .map(|e| (e.stored.path().to_owned(), e.folder.join("/")))
+            .collect();
+        found.sort();
+        Ok(found)
+    }
+
+    #[test]
+    fn hierarchy_matches_java_crawler_paths() -> Result<(), Error> {
+        let loose = fake(vec![reply(&named(
+            "Loose",
+            &json!({"l1": file("l1", "solo.bin")}),
+        ))]);
+        assert_eq!(
+            paths(&loose, "Loose")?,
+            [("/d/Loose/file/l1/solo.bin".to_owned(), String::new())]
+        );
+        let tree = fake(vec![
+            reply(&named(
+                "Album",
+                &json!({"r1": file("r1", "a.bin"),
+                "SubA": {"type":"folder","code":"SubA","name":"Disc 1"},
+                "SubB": {"type":"folder","code":"SubB","name":"Disc 2"}}),
+            )),
+            reply(&named("Disc 1", &json!({"a1": file("a1", "track.bin")}))),
+            reply(&named(
+                "Disc 2",
+                &json!({"b1": file("b1", "track.bin"),
+                "Root": {"type":"folder","code":"Root","name":"Album"}}),
+            )),
+        ]);
+        assert_eq!(
+            paths(&tree, "Root")?,
+            [
+                ("/d/Root/file/r1/a.bin".to_owned(), "Album".to_owned()),
+                (
+                    "/d/SubA/file/a1/track.bin".to_owned(),
+                    "Album/Disc 1".to_owned()
+                ),
+                (
+                    "/d/SubB/file/b1/track.bin".to_owned(),
+                    "Album/Disc 2".to_owned()
+                ),
+            ]
+        );
+        let nested = fake(vec![
+            reply(&named(
+                "Single",
+                &json!({"Inner": {"type":"folder","code":"Inner","name":"Inner"}}),
+            )),
+            reply(&named("Inner", &json!({"i1": file("i1", "x.bin")}))),
+        ]);
+        assert_eq!(
+            paths(&nested, "Single")?,
+            [(
+                "/d/Inner/file/i1/x.bin".to_owned(),
+                "Single/Inner".to_owned()
+            )]
+        );
+        let unsafe_name = fake(vec![reply(&named(
+            "../up",
+            &json!({
+            "a": file("a", "one.bin"), "b": file("b", "two.bin")}),
+        ))]);
+        assert!(
+            paths(&unsafe_name, "Code")?
+                .iter()
+                .all(|(_, f)| f == "Code")
+        );
         Ok(())
     }
 }

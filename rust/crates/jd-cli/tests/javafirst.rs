@@ -149,3 +149,56 @@ fn google_hash_match_and_untrusted_zero_publish() -> io::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn collected_folder_places_promoted_output() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let state = dir.path().join("state");
+    let work = dir.path().join("work");
+    fs::create_dir_all(&state)?;
+    fs::create_dir_all(&work)?;
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    listener.set_nonblocking(true)?;
+    let base = format!("http://{}", listener.local_addr()?);
+    let runtime = tokio::runtime::Builder::new_current_thread().build()?;
+    runtime.block_on(async {
+        let inbox = jd_download::direct::Inbox::open(&state.join("links.db"))
+            .await
+            .map_err(io::Error::other)?;
+        for (name, folder) in [
+            ("a.bin", Some("Album/Disc 1")),
+            ("b.bin", Some("Album/Disc 2")),
+            ("c.bin", None),
+        ] {
+            let url = url::Url::parse(&format!("{base}/{name}")).map_err(io::Error::other)?;
+            inbox
+                .insert_in(&url, folder)
+                .await
+                .map_err(io::Error::other)?;
+        }
+        Ok::<_, io::Error>(())
+    })?;
+    let promote = Command::new(env!("CARGO_BIN_EXE_jd-cli"))
+        .current_dir(&work)
+        .arg("--state")
+        .arg(&state)
+        .args(["add-links", "all"])
+        .output()?;
+    assert!(
+        promote.status.success(),
+        "{}",
+        String::from_utf8_lossy(&promote.stderr)
+    );
+    let listed = String::from_utf8_lossy(&promote.stdout).into_owned();
+    assert!(listed.contains("Album/Disc 1/a.bin"), "{listed}");
+    assert!(listed.contains("Album/Disc 2/b.bin"), "{listed}");
+    assert!(work.join("Album/Disc 1").is_dir());
+    assert!(!work.join("Album/Disc 1/a.bin").exists());
+    assert!(
+        listed
+            .lines()
+            .any(|l| l.ends_with("/c.bin") && !l.contains("Album")),
+        "{listed}"
+    );
+    Ok(())
+}

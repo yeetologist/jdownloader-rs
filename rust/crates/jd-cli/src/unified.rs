@@ -69,16 +69,26 @@ impl fmt::Display for Summary {
     }
 }
 
-pub struct Gathered<E> {
-    pub urls: Vec<Url>,
+pub struct Gathered<E, T = Url> {
+    pub urls: Vec<T>,
     pub summary: Summary,
     pub failure: Option<E>,
 }
 
-pub fn gather<E>(
+pub trait Item: From<Url> {
+    fn url(&self) -> &Url;
+}
+
+impl Item for Url {
+    fn url(&self) -> &Url {
+        self
+    }
+}
+
+pub fn gather<E, T: Item>(
     urls: Vec<Url>,
-    mut expand: impl FnMut(Kind, &Url) -> Result<Vec<Url>, E>,
-) -> Gathered<E> {
+    mut expand: impl FnMut(Kind, &Url) -> Result<Vec<T>, E>,
+) -> Gathered<E, T> {
     let mut seen = BTreeSet::new();
     let mut out = Gathered {
         urls: Vec::new(),
@@ -93,15 +103,15 @@ pub fn gather<E>(
         let found = kind(&url);
         if !matches!(found, Kind::BunkrAlbum | Kind::GoFileShare) {
             out.summary.count(found);
-            out.urls.push(url);
+            out.urls.push(T::from(url));
             continue;
         }
         match expand(found, &url) {
             Ok(items) => {
                 out.summary.pages += 1;
                 for item in items {
-                    if seen.insert(key(&item)) {
-                        out.summary.count(kind(&item));
+                    if seen.insert(key(item.url())) {
+                        out.summary.count(kind(item.url()));
                         out.urls.push(item);
                     } else {
                         out.summary.duplicates += 1;
@@ -180,7 +190,7 @@ mod tests {
             url("https://example.test/b.bin"),
             url("https://bunkr.cr/a/Missing"),
         ];
-        let result = gather(input, |kind, _| Err(kind));
+        let result = gather::<_, Url>(input, |kind, _| Err(kind));
         assert_eq!(result.urls, [url("https://example.test/b.bin")]);
         assert_eq!(result.failure, Some(Kind::GoFileShare));
         assert_eq!(result.summary.failed, 2);
@@ -200,7 +210,7 @@ mod tests {
         let mut called = false;
         let result = gather(vec![url("https://bunkr.cr/a/Album?token=x")], |_, _| {
             called = true;
-            Ok::<_, ()>(Vec::new())
+            Ok::<_, ()>(Vec::<Url>::new())
         });
         assert!(!called);
         assert_eq!(result.summary.direct, 1);

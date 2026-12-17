@@ -4,7 +4,11 @@ use crate::{
 };
 use jd_form::{cancel::CancelToken, destination::validate};
 use reqwest::Url;
-use std::{fmt, fs, io, path::Path, time::Duration};
+use std::{
+    fmt, fs, io,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 use turso::{Builder, Connection, Database, transaction::TransactionBehavior};
 
 pub struct Direct;
@@ -65,6 +69,7 @@ pub enum InboxError {
     InvalidUrl,
     Corrupt,
     Database,
+    InvalidFolder,
 }
 
 impl fmt::Display for InboxError {
@@ -75,6 +80,7 @@ impl fmt::Display for InboxError {
             Self::InvalidUrl => "expected HTTP(S) URL without credentials, query or fragment",
             Self::Corrupt => "invalid stored inbox link",
             Self::Database => "inbox database operation failed",
+            Self::InvalidFolder => "expected a relative folder of safe names",
         })
     }
 }
@@ -90,6 +96,8 @@ impl From<turso::Error> for InboxError {
 const LINKS: &str = "CREATE TABLE inbox_links (id INTEGER PRIMARY KEY CHECK (id > 0), \
     url TEXT NOT NULL) STRICT";
 const UNIQUE_URL: &str = "CREATE UNIQUE INDEX inbox_url ON inbox_links (url)";
+const FOLDERS: &str = "CREATE TABLE inbox_folders (link INTEGER PRIMARY KEY, \
+    folder TEXT NOT NULL) STRICT";
 
 pub struct Inbox(Database);
 
@@ -116,17 +124,51 @@ impl Inbox {
     }
 
     pub async fn insert(&self, url: &Url) -> Result<bool, InboxError> {
+        self.insert_in(url, None).await
+    }
+
+    pub async fn insert_in(&self, url: &Url, folder: Option<&str>) -> Result<bool, InboxError> {
         if !Direct.matches(url) {
             return Err(InboxError::InvalidUrl);
         }
-        let changed = self
-            .connect()?
+        if folder.is_some_and(|f| relative_folder(f).is_none()) {
+            return Err(InboxError::InvalidFolder);
+        }
+        let conn = self.connect()?;
+        let changed = conn
             .execute(
                 "INSERT INTO inbox_links (url) VALUES (?) ON CONFLICT(url) DO NOTHING",
                 [url.as_str()],
             )
             .await?;
+        if changed == 1
+            && let Some(folder) = folder
+        {
+            conn.execute(
+                "INSERT INTO inbox_folders (link, folder) SELECT id, ? FROM inbox_links WHERE url = ?",
+                (folder, url.as_str()),
+            )
+            .await?;
+        }
         Ok(changed == 1)
+    }
+
+    pub async fn folders(&self) -> Result<Vec<Option<PathBuf>>, InboxError> {
+        let conn = self.connect()?;
+        let mut rows = conn
+            .query(
+                "SELECT f.folder FROM inbox_links l LEFT JOIN inbox_folders f ON f.link = l.id ORDER BY l.id",
+                (),
+            )
+            .await?;
+        let mut folders = Vec::new();
+        while let Some(row) = rows.next().await? {
+            folders.push(match row.get::<Option<String>>(0)? {
+                Some(raw) => Some(relative_folder(&raw).ok_or(InboxError::Corrupt)?),
+                None => None,
+            });
+        }
+        Ok(folders)
     }
 
     pub async fn list(&self) -> Result<Vec<Url>, InboxError> {
@@ -145,6 +187,16 @@ impl Inbox {
         }
         Ok(urls)
     }
+}
+
+#[must_use]
+pub fn relative_folder(raw: &str) -> Option<PathBuf> {
+    let parts: Vec<&str> = raw.split('/').collect();
+    let safe = |name: &&str| {
+        !name.starts_with(['.', '-']) && !name.contains(['%', '\\']) && validate_name(name).is_ok()
+    };
+    (!parts.is_empty() && parts.len() <= 16 && parts.iter().all(safe))
+        .then(|| parts.iter().collect())
 }
 
 fn local_name(path: &Path) -> Result<&str, InboxError> {
@@ -189,10 +241,25 @@ async fn initialize(conn: &Connection) -> Result<(), InboxError> {
             drop(schema);
             conn.execute(LINKS, ()).await?;
             conn.execute(UNIQUE_URL, ()).await?;
-            conn.execute("PRAGMA user_version = 1", ()).await?;
+            conn.execute(FOLDERS, ()).await?;
+            conn.execute("PRAGMA user_version = 2", ()).await?;
         }
         1 => {
             for expected in [LINKS, UNIQUE_URL] {
+                let row = schema.next().await?.ok_or(InboxError::InvalidSchema)?;
+                if row.get::<String>(0)? != expected {
+                    return Err(InboxError::InvalidSchema);
+                }
+            }
+            if schema.next().await?.is_some() {
+                return Err(InboxError::InvalidSchema);
+            }
+            drop(schema);
+            conn.execute(FOLDERS, ()).await?;
+            conn.execute("PRAGMA user_version = 2", ()).await?;
+        }
+        2 => {
+            for expected in [FOLDERS, LINKS, UNIQUE_URL] {
                 let row = schema.next().await?.ok_or(InboxError::InvalidSchema)?;
                 if row.get::<String>(0)? != expected {
                     return Err(InboxError::InvalidSchema);

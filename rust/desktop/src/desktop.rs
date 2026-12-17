@@ -37,6 +37,8 @@ pub struct Prefs {
     version: u32,
     pub notify: bool,
     pub tray: bool,
+    #[serde(default)]
+    pub close_to_tray: bool,
 }
 
 impl Prefs {
@@ -81,6 +83,7 @@ impl Prefs {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TrayAction {
     Show,
+    Hide,
     Start,
     Quit,
 }
@@ -89,6 +92,7 @@ pub enum TrayAction {
 pub enum Msg {
     Notify(bool),
     Tray(bool),
+    CloseToTray(bool),
     Reveal(u64),
     Opened(Result<(), Error>),
     Delivered(Result<(), Error>),
@@ -331,6 +335,7 @@ mod tray {
         fn menu(&self) -> Vec<MenuItem<Self>> {
             [
                 ("Show JDownloader", TrayAction::Show),
+                ("Hide to tray", TrayAction::Hide),
                 ("Start queue", TrayAction::Start),
                 ("Quit", TrayAction::Quit),
             ]
@@ -396,6 +401,10 @@ impl App {
                 tray: tray && Desktop::tray_supported(),
                 ..desktop.prefs
             }),
+            Msg::CloseToTray(close_to_tray) => desktop.set(Prefs {
+                close_to_tray,
+                ..desktop.prefs
+            }),
             Msg::Reveal(id) => {
                 desktop.status = None;
                 let cli = self.cli.clone();
@@ -407,16 +416,16 @@ impl App {
             Msg::TrayFailed => {
                 desktop.status = Some(Error::Tray);
                 desktop.prefs.tray = false;
+                if self.shell.hidden {
+                    return self.show();
+                }
             }
-            Msg::TrayEvent(TrayAction::Show) => {
-                return iced::window::latest().and_then(iced::window::gain_focus);
-            }
+            Msg::TrayEvent(TrayAction::Show) => return self.show(),
+            Msg::TrayEvent(TrayAction::Hide) => return self.hide(),
             Msg::TrayEvent(TrayAction::Start) => {
                 return Task::done(Message::Run(crate::model::Command::Start));
             }
-            Msg::TrayEvent(TrayAction::Quit) => {
-                return iced::window::latest().and_then(|id| Task::done(Message::Close(id)));
-            }
+            Msg::TrayEvent(TrayAction::Quit) => return self.quit(),
         }
         Task::none()
     }
@@ -443,6 +452,22 @@ impl App {
             .spacing(24),
         ]
         .spacing(8);
+        if Desktop::tray_supported() {
+            let close =
+                checkbox(prefs.close_to_tray).label("Closing the window hides it to the tray");
+            panel = panel.push(if prefs.tray {
+                close.on_toggle(|value| Message::Desktop(Msg::CloseToTray(value)))
+            } else {
+                close
+            });
+        }
+        panel = panel.push(
+            text(
+                "Ctrl+1–6 tabs · Ctrl+R/F5 refresh · Ctrl+S start queue · Ctrl+Shift+L paste · \
+                 Ctrl+G collect · Ctrl+H hide · Ctrl+Q quit · drop text, HTML or .url files",
+            )
+            .size(12),
+        );
         if let Some(error) = self.desktop.status {
             panel = panel.push(text(error.to_string()).size(13));
         }

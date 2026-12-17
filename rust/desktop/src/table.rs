@@ -88,6 +88,7 @@ pub struct Table {
     anchor: Option<u64>,
     detail_hidden: bool,
     modifiers: Modifiers,
+    pub widths: crate::layout::Widths,
 }
 
 struct Head {

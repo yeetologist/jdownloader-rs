@@ -12,10 +12,6 @@ use iced::{
     },
 };
 
-const ID: u32 = 64;
-const STATE: u32 = 102;
-const PROGRESS: u32 = 150;
-const CONTROLS: u32 = 192;
 const DETAIL: u32 = 280;
 const COLUMNS: [(Column, &str); 4] = [
     (Column::Id, "ID"),
@@ -185,7 +181,7 @@ impl Table {
             text("↑↓ move · Shift extend · Space select · Ctrl+A all · P/R/Del act · I details · Esc")
                 .size(12),
         );
-        container(bar)
+        container(column![bar, crate::shell::widths(self.widths)].spacing(6))
             .padding([6, 10])
             .style(container::bordered_box)
             .into()
@@ -217,17 +213,33 @@ impl Table {
             tooltip(select, "Select page", tooltip::Position::Top).style(container::bordered_box)
         ];
         if self.shows(Column::Id) {
-            cells = cells.push(sort(super::Key::Id, "ID", ID.into()));
+            cells = cells.push(sort(
+                super::Key::Id,
+                "ID",
+                self.widths.get(Column::Id).into(),
+            ));
         }
         cells = cells.push(sort(super::Key::File, "File", Fill));
         if self.shows(Column::State) {
-            cells = cells.push(sort(super::Key::State, "State", STATE.into()));
+            cells = cells.push(sort(
+                super::Key::State,
+                "State",
+                self.widths.get(Column::State).into(),
+            ));
         }
         if self.shows(Column::Progress) {
-            cells = cells.push(sort(super::Key::Progress, "Progress", PROGRESS.into()));
+            cells = cells.push(sort(
+                super::Key::Progress,
+                "Progress",
+                self.widths.get(Column::Progress).into(),
+            ));
         }
         if self.shows(Column::Actions) {
-            cells = cells.push(text("Actions").size(13).width(CONTROLS));
+            cells = cells.push(
+                text("Actions")
+                    .size(13)
+                    .width(self.widths.get(Column::Actions)),
+            );
         }
         container(cells.spacing(9).align_y(Center))
             .padding(iced::Padding::from([2, 8]).right(22))
@@ -259,12 +271,18 @@ impl Table {
             container(text(label).size(14).wrapping(text::Wrapping::None))
                 .width(Fill)
                 .clip(true),
-            text(format!("{count} files")).size(12).width(STATE),
+            text(format!("{count} files"))
+                .size(12)
+                .width(self.widths.get(Column::State)),
         ]
         .spacing(9)
         .align_y(Center);
         if self.shows(Column::Progress) {
-            cells = cells.push(meter(head.progress, false));
+            cells = cells.push(meter(
+                head.progress,
+                false,
+                self.widths.get(Column::Progress),
+            ));
         }
         let surface = container(cells)
             .padding([5, 8])
@@ -301,7 +319,7 @@ fn footer(page: &Page<'_>) -> Element<'static, Message> {
     .into()
 }
 
-fn badge(state: &str) -> Element<'_, Message> {
+fn badge(state: &str, width: u32) -> Element<'_, Message> {
     let label =
         container(text(state).size(12))
             .padding([3, 8])
@@ -318,12 +336,12 @@ fn badge(state: &str) -> Element<'_, Message> {
                     .background(pair.color)
                     .color(pair.text)
             });
-    container(label).width(STATE).into()
+    container(label).width(width).into()
 }
 
-fn meter(value: Option<u16>, done: bool) -> Element<'static, Message> {
+fn meter(value: Option<u16>, done: bool, width: u32) -> Element<'static, Message> {
     let Some(value) = value else {
-        return text("—").size(14).width(PROGRESS).into();
+        return text("—").size(14).width(width).into();
     };
     row![
         progress_bar(0.0..=1000.0, f32::from(value))
@@ -340,7 +358,7 @@ fn meter(value: Option<u16>, done: bool) -> Element<'static, Message> {
     ]
     .align_y(Center)
     .spacing(6)
-    .width(PROGRESS)
+    .width(width)
     .into()
 }
 
@@ -392,7 +410,7 @@ impl App {
                 .style(button::subtle)
                 .on_press(msg(Msg::Menu(id))),
             )
-            .width(CONTROLS)
+            .width(self.table.widths.get(Column::Actions))
             .into()
     }
 
@@ -423,16 +441,20 @@ impl App {
                         .size(13)
                         .wrapping(text::Wrapping::None),
                 )
-                .width(ID)
+                .width(table.widths.get(Column::Id))
                 .clip(true),
             );
         }
         cells = cells.push(file);
         if table.shows(Column::State) {
-            cells = cells.push(badge(&job.state));
+            cells = cells.push(badge(&job.state, table.widths.get(Column::State)));
         }
         if table.shows(Column::Progress) {
-            cells = cells.push(meter(permille(job), job.state == "Completed"));
+            cells = cells.push(meter(
+                permille(job),
+                job.state == "Completed",
+                table.widths.get(Column::Progress),
+            ));
         }
         if table.shows(Column::Actions) {
             cells = cells.push(self.controls(job, open));
@@ -540,8 +562,15 @@ impl App {
             if !job.detail.is_empty() {
                 info = info.push(field("Transfer", job.detail.clone()));
             }
-            info.push(meter(permille(job), job.state == "Completed"))
-                .push(self.context_column(job))
+            info = info.push(meter(
+                permille(job),
+                job.state == "Completed",
+                self.table.widths.get(Column::Progress),
+            ));
+            if let Some(live) = self.job_monitor(job.id) {
+                info = info.push(live);
+            }
+            info.push(self.context_column(job))
         } else {
             let mut states = std::collections::BTreeMap::<&str, usize>::new();
             for job in jobs.values() {

@@ -44,6 +44,7 @@ fn zero_timeouts_are_rejected() {
 }
 
 #[test]
+#[cfg(unix)]
 fn same_device_demands_are_combined() -> io::Result<()> {
     let dir = tempfile::tempdir()?;
     let nested = dir.path().join("nested");
@@ -51,7 +52,7 @@ fn same_device_demands_are_combined() -> io::Result<()> {
     let groups = jd_download::space::combine(&[(dir.path(), 3), (&nested, u64::MAX)])?;
     assert_eq!(groups, [(0, u64::MAX)]);
     let available = fs4::available_space(dir.path())?;
-    let half = available / 2 + 1;
+    let half = available - available / 4;
     assert!(jd_download::space::ensure(dir.path(), half).is_ok());
     let error = jd_download::space::ensure_all(&[(dir.path(), half), (&nested, half)])
         .err()

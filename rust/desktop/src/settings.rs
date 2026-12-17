@@ -110,6 +110,10 @@ fn show_rate(bytes: u64) -> String {
 }
 
 impl Defaults {
+    pub fn connections(&self) -> u16 {
+        self.connections
+    }
+
     fn limits(&self) -> [String; 3] {
         [self.jobs, self.per_host, self.connections].map(|n| n.to_string())
     }

@@ -3,9 +3,12 @@ mod cli;
 mod desktop;
 mod folders;
 mod inbox;
+mod layout;
 mod logs;
 mod model;
+mod monitor;
 mod settings;
+mod shell;
 mod style;
 mod table;
 mod view;
@@ -30,14 +33,13 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let cli_state = cli.state.clone();
     let app = iced::application(move || App::boot(cli.clone()), App::update, App::view)
         .title("JDownloader")
         .theme(|app: &App| style::theme(app.settings.light))
         .window(window::Settings {
-            size: iced::Size::new(1120., 740.),
-            min_size: Some(iced::Size::new(900., 600.)),
             icon: style::icon(),
-            ..window::Settings::default()
+            ..layout::Layout::load(&cli_state).window()
         })
         .exit_on_close_request(false)
         .subscription(App::subscription);
@@ -56,8 +58,10 @@ struct App {
     inbox: inbox::State,
     logs: logs::Logs,
     settings: settings::Settings,
+    shell: shell::Shell,
     table: table::Table,
     model: Model,
+    monitor: monitor::Monitor,
     closing: bool,
 }
 
@@ -69,6 +73,7 @@ enum Message {
     Inbox(inbox::Msg),
     Logs(logs::Msg),
     Settings(settings::Msg),
+    Shell(shell::Msg),
     Table(table::Msg),
     Select(Tab),
     Input(String),
@@ -94,14 +99,17 @@ impl App {
             activity: activity::Activity::default(),
             desktop: desktop::Desktop::load(&cli.state),
             settings: settings::Settings::load(&mut cli),
+            shell: shell::Shell::load(&cli.state),
             folders: folders::State::default(),
             inbox: inbox::State::default(),
             logs: logs::Logs::default(),
             table: table::Table::default(),
             cli,
             model: Model::default(),
+            monitor: monitor::Monitor::default(),
             closing: false,
         };
+        app.table.widths = app.shell.layout.columns;
         let load = app.refresh();
         let cli = app.cli.clone();
         let attach = Task::perform(async move { cli.poll().await }, |r| {
@@ -119,6 +127,7 @@ impl App {
         };
         Subscription::batch([
             table::listen(),
+            shell::listen(),
             self.desktop.subscription(),
             close,
             tick,
@@ -127,6 +136,10 @@ impl App {
     }
 
     fn close(&mut self, id: window::Id) -> Task<Message> {
+        if !self.shell.quitting && self.tray_ready() && self.desktop.prefs.close_to_tray {
+            return self.hide();
+        }
+        self.shell.quitting = false;
         let busy = self.model.running || self.model.work == Work::Sending;
         if busy && !self.closing {
             self.closing = true;
@@ -137,6 +150,7 @@ impl App {
             };
             return Task::none();
         }
+        self.save_layout();
         window::close(id)
     }
 
@@ -152,6 +166,20 @@ impl App {
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
+        let live = matches!(
+            message,
+            Message::Snapshot(_) | Message::Activity(activity::Msg::Polled(_))
+        );
+        let task = self.notify(message);
+        if live {
+            let connections = self.cli.defaults.connections();
+            self.monitor
+                .record(&self.model.data.jobs, &self.cli.state, connections);
+        }
+        task
+    }
+
+    fn notify(&mut self, message: Message) -> Task<Message> {
         if self.desktop.prefs.notify
             && matches!(
                 message,
@@ -176,6 +204,7 @@ impl App {
             Message::Inbox(msg) => return self.update_inbox(msg),
             Message::Logs(msg) => return self.update_logs(msg),
             Message::Settings(msg) => return self.update_settings(msg),
+            Message::Shell(msg) => return self.shell_update(msg),
             Message::Table(msg) => return self.update_table(msg),
             Message::Close(id) => return self.close(id),
             Message::Select(tab) => {

@@ -242,6 +242,7 @@ impl App {
         }
         column![
             controls,
+            self.monitor_panel(),
             text("Background mode runs queued jobs with saved limits and extraction settings and continues after the window closes. Stop waits for the current batch.").size(14),
             text("History").size(20),
             text("Removing a job clears partial data but keeps the history and published file.").size(14),

@@ -55,6 +55,14 @@ impl App {
                     .width(Fill),
             );
         }
+        if let Some(notice) = self.shell_notice() {
+            layout = layout.push(
+                container(text(notice).size(14))
+                    .style(container::bordered_box)
+                    .padding([8, 20])
+                    .width(Fill),
+            );
+        }
         let totals = metrics(m);
         layout
             .push(responsive(move |size| footer(m, &totals, size.width < 1040.)).height(Shrink))

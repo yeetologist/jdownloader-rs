@@ -42,6 +42,11 @@ def check_wrapper(desktop):
         assert result.returncode != 0 and b'Panicked' not in result.stderr, result
 
 
+def check_media_wrapper(pkg, binary):
+    wrapper = (pkg / 'bin' / binary).read_text(errors='replace')
+    assert 'yt-dlp' in wrapper and 'ffmpeg' in wrapper, wrapper
+
+
 def check_cli(cli):
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -57,11 +62,20 @@ def check_cli(cli):
 
 
 def main():
-    desktop, cli = map(Path, sys.argv[1:3])
+    args = [Path(p) for p in sys.argv[1:]]
+    desktop, cli = args[0], args[1]
     check_assets(desktop / 'share')
     check_wrapper(desktop)
     check_cli(cli / 'bin/jd-cli')
     check_cli(desktop / 'bin/jd-cli')
+    if len(args) >= 4:
+        desktop_media, cli_media = args[2], args[3]
+        check_assets(desktop_media / 'share')
+        check_media_wrapper(desktop_media, 'jd-desktop')
+        check_media_wrapper(desktop_media, 'jd-cli')
+        check_media_wrapper(cli_media, 'jd-cli')
+        check_cli(cli_media / 'bin/jd-cli')
+        check_cli(desktop_media / 'bin/jd-cli')
     print('nix package checks passed')
 
 

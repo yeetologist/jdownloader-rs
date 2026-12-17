@@ -212,3 +212,17 @@ fn passes_resource_and_selection_arguments_intact() -> Result<(), Error> {
     );
     Ok(())
 }
+
+#[test]
+fn history_and_forget_have_strict_arguments() -> Result<(), Error> {
+    assert!(matches!(parsed(&["history"])?.command, Command::History));
+    assert!(matches!(
+        parsed(&["forget", "7"])?.command,
+        Command::Forget(7)
+    ));
+    assert!(parsed(&["history", "7"]).is_err());
+    assert!(parsed(&["forget"]).is_err());
+    assert!(parsed(&["forget", "0"]).is_err());
+    assert!(parsed(&["forget", "1", "2"]).is_err());
+    Ok(())
+}

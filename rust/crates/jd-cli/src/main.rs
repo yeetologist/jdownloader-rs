@@ -1,5 +1,6 @@
 mod commands;
 mod daemon;
+mod history;
 mod queued;
 mod transfer;
 use http::{HeaderMap, Response, StatusCode, header};

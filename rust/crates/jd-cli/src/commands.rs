@@ -27,6 +27,8 @@ pub const USAGE: &str =
        jd-cli [--state DIR] limit RATE [--job ID]
        jd-cli [--state DIR] list
        jd-cli [--state DIR] start [--jobs N] [--per-host N] [--connections N] [--extract]
+       jd-cli [--state DIR] history
+       jd-cli [--state DIR] forget ID
        jd-cli [--state DIR] pause ID
        jd-cli [--state DIR] resume ID
        jd-cli [--state DIR] cancel ID";
@@ -93,6 +95,8 @@ pub enum Command {
         job: Option<u64>,
     },
     List,
+    History,
+    Forget(u64),
     Start {
         jobs: usize,
         per_host: usize,
@@ -213,6 +217,8 @@ pub fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Args, Error> {
             }
         }
         Some("list") => Command::List,
+        Some("history") => Command::History,
+        Some("forget") => Command::Forget(job_id(args.next().as_deref())?),
         Some("start") => start(&mut args)?,
         Some("pause") => Command::Pause(job_id(args.next().as_deref())?),
         Some("resume") => Command::Resume(job_id(args.next().as_deref())?),

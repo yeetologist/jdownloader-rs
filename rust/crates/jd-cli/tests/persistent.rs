@@ -547,3 +547,117 @@ fn extraction_is_opt_in_and_failure_keeps_published_archive() -> io::Result<()> 
     assert_eq!(list(&state)?.matches("Completed").count(), 3);
     Ok(())
 }
+
+#[test]
+fn forget_unbinds_and_preserves_history_events_and_output() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let state = temp.path().join("state");
+    let folder = temp.path().join("published");
+    let output = folder.join("file.bin");
+    let listener = listener()?;
+    let address = url(&listener, "/file.bin")?;
+    successful(
+        &state,
+        &[
+            "add-package",
+            "docs",
+            "--folder",
+            folder.to_str().ok_or(io::ErrorKind::InvalidInput)?,
+        ],
+    )?;
+    successful(&state, &["add", &address, "--package", "docs"])?;
+    assert!(!run(&state, &["forget", "1"])?.status.success());
+    assert!(!run(&state, &["remove-package", "docs"])?.status.success());
+    assert_eq!(successful(&state, &["history"])?, "");
+    let server = serve(listener, vec![response("200 OK", "abc", None)]);
+    successful(&state, &["start"])?;
+    server.join().map_err(|_| io::ErrorKind::Other)??;
+    let history = successful(&state, &["history"])?;
+    let events = successful(&state, &["events"])?;
+    assert!(history.starts_with("1 Completed "));
+    assert!(!history.contains(&address));
+    successful(&state, &["forget", "1"])?;
+    assert_eq!(successful(&state, &["list"])?, "");
+    assert_eq!(successful(&state, &["status"])?, "");
+    assert_eq!(successful(&state, &["events"])?, events);
+    assert_eq!(successful(&state, &["history"])?, history);
+    successful(&state, &["remove-package", "docs"])?;
+    assert_eq!(fs::read(output)?, b"abc");
+    Ok(())
+}
+
+#[test]
+fn forget_cleans_only_known_cancelled_job_files() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let state = temp.path().join("state");
+    let output = temp.path().join("target");
+    let address = "https://example.test/item";
+    assert!(add(&state, address, &output)?.status.success());
+    successful(&state, &["cancel", "1"])?;
+    let dir = state.join("1");
+    fs::create_dir(dir.join("range"))?;
+    fs::create_dir(dir.join("segments"))?;
+    let partials = [
+        "range/payload.part",
+        "range/binding",
+        "range/checkpoint.db",
+        "sequential.part",
+        "sequential.checkpoint",
+        "segments/0000000000000000.chunk",
+    ];
+    for name in partials {
+        fs::write(dir.join(name), b"partial")?;
+    }
+    let others = ["other.part", "range/other", "segments/other.chunk"];
+    for name in others {
+        fs::write(dir.join(name), b"preserve")?;
+    }
+    let lock = fs::File::open(state.join("queue.lock"))?;
+    lock.lock()?;
+    assert!(!run(&state, &["forget", "1"])?.status.success());
+    drop(lock);
+    successful(&state, &["forget", "1"])?;
+    assert!(!run(&state, &["forget", "1"])?.status.success());
+    for name in partials {
+        assert!(!dir.join(name).try_exists()?);
+    }
+    for name in others {
+        assert_eq!(fs::read(dir.join(name))?, b"preserve");
+    }
+    assert!(add(&state, address, &output)?.status.success());
+    assert!(list(&state)?.starts_with("2 Queued "));
+    assert!(successful(&state, &["history"])?.starts_with("1 Cancelled "));
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn forget_refuses_links_and_keeps_reservation_for_retry() -> io::Result<()> {
+    use std::os::unix::fs::symlink;
+    let temp = tempfile::tempdir()?;
+    let state = temp.path().join("state");
+    let output = temp.path().join("payload.part");
+    assert!(
+        add(&state, "https://example.test/item", &output)?
+            .status
+            .success()
+    );
+    successful(&state, &["cancel", "1"])?;
+    fs::write(&output, b"preserve")?;
+    let dir = state.join("1");
+    let range = dir.join("range");
+    symlink(temp.path(), &range)?;
+    assert!(!run(&state, &["forget", "1"])?.status.success());
+    fs::remove_file(range)?;
+    let part = dir.join("sequential.part");
+    symlink(&output, &part)?;
+    assert!(!run(&state, &["forget", "1"])?.status.success());
+    fs::remove_file(&part)?;
+    fs::hard_link(&output, &part)?;
+    assert!(!run(&state, &["forget", "1"])?.status.success());
+    fs::remove_file(part)?;
+    assert!(list(&state)?.starts_with("1 Cancelled "));
+    successful(&state, &["forget", "1"])?;
+    assert_eq!(fs::read(output)?, b"preserve");
+    Ok(())
+}

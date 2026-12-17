@@ -239,6 +239,11 @@ async fn packages(root: &Path, command: Command) -> Result {
 
 async fn dispatch(root: &Path, command: Command) -> Result {
     let catalog = Catalog::open(&root.join("catalog.db")).await?;
+    match command {
+        Command::History => return crate::history::list(&catalog).await,
+        Command::Forget(id) => return crate::history::forget(root, &catalog, JobId(id)).await,
+        _ => (),
+    }
     let monitor = Monitor::open(root)?;
     let mut jobs = catalog.list().await?;
     for job in &mut jobs {

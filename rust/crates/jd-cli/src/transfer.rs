@@ -159,7 +159,7 @@ impl Runtime {
         let connections = transfer.connections();
         let probe = probe::probe(|headers| transfer.get(headers))?;
         transfer.inspect(&probe)?;
-        transfer.reserve_space(&probe, &slot)?;
+        let _space = transfer.reserve_space(&probe, &slot)?;
         match probe {
             Probe::Full(response) if !response.headers().contains_key(header::CONTENT_LENGTH) => {
                 transfer.stream(&slot, response.into_body())
@@ -241,12 +241,12 @@ impl Transfer<'_> {
         Ok(self.limited(response))
     }
 
-    fn reserve_space(&self, probe: &Probe, slot: &Reservation) -> Result {
+    fn reserve_space(&self, probe: &Probe, slot: &Reservation) -> Result<space::Held> {
         let parent = slot.path().parent().ok_or(Error::Path)?;
         let total = match probe {
             Probe::Full(response) => match response.headers().get(header::CONTENT_LENGTH) {
                 Some(_) => length(response)?,
-                None => return Ok(()),
+                None => 0,
             },
             Probe::Ranges { total, .. } => {
                 std::fs::create_dir_all(self.dir)?;
@@ -255,12 +255,10 @@ impl Transfer<'_> {
                 } else {
                     total.saturating_sub(space::used(self.dir)?)
                 };
-                space::ensure_all(&[(self.dir, needed), (parent, *total)])?;
-                return Ok(());
+                return Ok(space::reserve_all(&[(self.dir, needed), (parent, *total)])?);
             }
         };
-        space::ensure(parent, total)?;
-        Ok(())
+        Ok(space::reserve_all(&[(parent, total)])?)
     }
 
     fn limited(&self, response: Response) -> Response {

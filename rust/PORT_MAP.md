@@ -1,6 +1,8 @@
 # JDownloader migration checkpoint
 
-Native queue policy follows the Java plugin chunk limits for GoFile and Bunkr, with scoped media referrers. Offline Rust tests are not Java gates or live performance measurements. See [transfer modes](crates/jd-cli/README.md#transfer-modes).
+[Java-first audit at `2d09ed41`](evidence/java-first-audit.md): open GoFile safety and full-response integrity gaps, direct-download reproductions, Bunkr identity loss and queue differences. Review before tuning. No runtime fixes or new gates.
+
+Recognized GoFile entries and Bunkr file pages use Java plugin chunk caps and scoped media referrers. Static Bunkr media stored as direct URLs can lose that policy. Offline Rust tests are not Java gates or live performance measurements. See [transfer modes](crates/jd-cli/README.md#transfer-modes).
 
 GoFile conditional parallel transfers and provider checksum verification are native additions, not new Java gates. See [full download timings](HANDOFF.md).
 

@@ -1,5 +1,7 @@
 # Checkpoint — 2026-12-16
 
+[Java-first audit at `2d09ed41`](evidence/java-first-audit.md): open GoFile safety and full-response integrity gaps, direct-download reproductions, Bunkr identity loss and queue differences. Review before tuning. No runtime fixes or new gates.
+
 Provider transfer policy: fresh desktop settings now use one connection per file (`GeneralSettings.getMaxChunksPerFile`). GoFile entries cap at three and Bunkr file pages at one. Media requests carry the GoFile homepage or validated Bunkr file page as Referer. Bunkr now streams the remaining range without a supplied digest; GoFile verifies available MD5 on this path too. Offline checks only; the earlier timings below do not measure this change.
 
 GoFile full-file follow-up: a 262,840,948-byte archive completed in 48.47 s via the prior one-connection CLI. Two isolated desktop runs with 10 connections took 131.27 and 159.26 s from Start queue through publication. Both passed gzip validation and byte comparison against a browser copy. Runs were not simultaneous or controlled for CDN load. A separate single-connection desktop run failed with a network error after 10 MiB. Restarting the desktop with the ten-connection build and manually resuming started at 10,485,760 bytes, completed in another 135.34 s and matched the browser copy. See [transfer modes](crates/jd-cli/README.md#transfer-modes). Browser speed parity remains unresolved; the earlier CLI time is not a controlled baseline.

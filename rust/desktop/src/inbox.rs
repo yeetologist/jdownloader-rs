@@ -1,37 +1,61 @@
+mod check;
+mod naming;
+mod sift;
+
 use crate::{
     App, Message,
     cli::Error,
     model::{Command, Link, Model, Work},
 };
+use check::{Checks, Status};
 use iced::{
     Alignment::Center,
     Element, Fill, Task,
-    widget::{Button, button, checkbox, column, container, row, scrollable, text, text_input},
+    widget::{
+        Button, button, checkbox, column, container, pick_list, row, scrollable, text, text_input,
+    },
 };
-use std::collections::BTreeSet;
+use sift::{ALL_HOSTS, Availability, Kind};
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Default)]
 pub(crate) struct State {
     search: String,
+    host: Option<String>,
+    kind: Kind,
+    availability: Availability,
+    duplicates: bool,
     selected: BTreeSet<u64>,
     output: String,
     package: String,
-    metadata: Option<String>,
+    pattern: String,
+    plan: Option<String>,
     removing: bool,
     preview: Option<String>,
+    checks: Checks,
 }
 
 #[derive(Clone)]
 pub(crate) enum Msg {
     Preview,
     Search(String),
+    Host(String),
+    Kind(Kind),
+    Availability(Availability),
+    Duplicates(bool),
+    SelectDuplicates,
     Toggle(u64, bool),
     SelectShown,
     Deselect,
     Output(String),
     Package(String),
+    Pattern(String),
+    Plan,
     Request(Operation),
     Done(Operation, Result<String, Error>),
+    Checked(u64, String, Result<String, Error>),
+    Finished(u64),
+    Cancel,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -43,8 +67,15 @@ pub(crate) enum Operation {
 
 impl State {
     pub(crate) fn reset(&mut self) {
+        let checks = std::mem::take(&mut self.checks);
         *self = Self {
             search: std::mem::take(&mut self.search),
+            host: self.host.take(),
+            kind: self.kind,
+            availability: self.availability,
+            duplicates: self.duplicates,
+            pattern: std::mem::take(&mut self.pattern),
+            checks,
             ..Self::default()
         };
     }
@@ -68,6 +99,30 @@ impl State {
                 self.search = query;
                 self.select(BTreeSet::new());
             }
+            Msg::Host(host) => {
+                self.host = (host != ALL_HOSTS).then_some(host);
+                self.select(BTreeSet::new());
+            }
+            Msg::Kind(kind) => {
+                self.kind = kind;
+                self.select(BTreeSet::new());
+            }
+            Msg::Availability(value) => {
+                self.availability = value;
+                self.select(BTreeSet::new());
+            }
+            Msg::Duplicates(only) => {
+                self.duplicates = only;
+                self.select(BTreeSet::new());
+            }
+            Msg::SelectDuplicates => {
+                let dups = sift::duplicates(&m.data.links);
+                self.select(
+                    self.shown(&m.data.links, &dups)
+                        .filter(|id| dups.contains_key(id))
+                        .collect(),
+                );
+            }
             Msg::Toggle(id, checked) if m.enabled(Command::Promote(id)) => {
                 let mut ids = std::mem::take(&mut self.selected);
                 if checked {
@@ -77,17 +132,23 @@ impl State {
                 }
                 self.select(ids);
             }
-            Msg::SelectShown => self.select(
-                m.data
-                    .links
-                    .iter()
-                    .filter(|l| self.matches(l))
-                    .map(|l| l.id)
-                    .collect(),
-            ),
+            Msg::SelectShown => {
+                let dups = sift::duplicates(&m.data.links);
+                self.select(self.shown(&m.data.links, &dups).collect());
+            }
             Msg::Deselect => self.select(BTreeSet::new()),
             Msg::Output(value) if self.single().is_some() => self.output = value,
-            Msg::Package(value) if self.single().is_some() => self.package = value,
+            Msg::Package(value) if !self.selected.is_empty() => {
+                self.package = value;
+                self.plan = None;
+            }
+            Msg::Pattern(value) => {
+                self.pattern = value;
+                self.plan = None;
+            }
+            Msg::Plan => {
+                self.plan = self.plan.is_none().then(|| self.describe(&m.data.links));
+            }
             Msg::Request(Operation::Remove) if !self.removing => {
                 self.removing = !self.selected.is_empty();
             }
@@ -97,20 +158,53 @@ impl State {
         None
     }
 
-    fn matches(&self, link: &Link) -> bool {
-        let query = self.search.trim();
-        query.is_empty()
-            || link
-                .name
-                .to_ascii_lowercase()
-                .contains(&query.to_ascii_lowercase())
+    fn describe(&self, links: &[Link]) -> String {
+        if self.pattern.trim().is_empty() {
+            return format!(
+                "{} files keep their derived names → {}",
+                self.selected.len(),
+                if self.package.trim().is_empty() {
+                    "default folder".to_owned()
+                } else {
+                    format!("package {}", self.package.trim())
+                }
+            );
+        }
+        naming::plan(links, &self.selected, &self.pattern)
+            .map_or_else(|e| e, |plan| naming::describe(&plan, &self.package))
+    }
+
+    fn shown<'a>(
+        &'a self,
+        links: &'a [Link],
+        dups: &'a BTreeMap<u64, sift::Duplicate>,
+    ) -> impl Iterator<Item = u64> + 'a {
+        links.iter().filter(|l| self.matches(l, dups)).map(|l| l.id)
+    }
+
+    fn matches(&self, link: &Link, dups: &BTreeMap<u64, sift::Duplicate>) -> bool {
+        let query = self.search.trim().to_ascii_lowercase();
+        let status = self.checks.results.get(&link.name);
+        (query.is_empty() || link.name.to_ascii_lowercase().contains(&query))
+            && self
+                .host
+                .as_deref()
+                .is_none_or(|h| sift::host(&link.name) == h)
+            && (self.kind == Kind::All || Kind::of(&link.name) == self.kind)
+            && (!self.duplicates || dups.contains_key(&link.id))
+            && match self.availability {
+                Availability::All => true,
+                Availability::Available => matches!(status, Some(Status::Available(_))),
+                Availability::Unavailable => matches!(status, Some(Status::Unavailable(_))),
+                Availability::Unchecked => matches!(status, None | Some(Status::Pending)),
+            }
     }
 
     fn select(&mut self, ids: BTreeSet<u64>) {
         self.selected = ids;
         self.output.clear();
         self.package.clear();
-        self.metadata = None;
+        self.plan = None;
         self.removing = false;
     }
 
@@ -121,12 +215,26 @@ impl State {
             .filter(|_| self.selected.len() == 1)
     }
 
-    fn arguments(&self, operation: Operation) -> Option<Vec<String>> {
-        if self.selected.is_empty() {
-            return None;
+    fn queue_batches(&self, links: &[Link]) -> Result<Vec<Vec<String>>, String> {
+        if self.pattern.trim().is_empty() || self.selected.is_empty() {
+            return Ok(self.arguments(Operation::Queue).into_iter().collect());
         }
-        if operation == Operation::Check {
-            return Some(vec!["check".into(), self.single()?.to_string()]);
+        let plan = naming::plan(links, &self.selected, &self.pattern)?;
+        Ok(plan
+            .into_iter()
+            .map(|(id, name)| {
+                let mut args = vec!["add-link".into(), id.to_string(), "--output".into(), name];
+                if !self.package.trim().is_empty() {
+                    args.extend(["--package".into(), self.package.clone()]);
+                }
+                args
+            })
+            .collect())
+    }
+
+    fn arguments(&self, operation: Operation) -> Option<Vec<String>> {
+        if self.selected.is_empty() || operation == Operation::Check {
+            return None;
         }
         if operation == Operation::Queue
             && let Some(id) = self.single()
@@ -139,12 +247,14 @@ impl State {
             }
             return Some(args);
         }
-        let verb = if operation == Operation::Queue {
-            "add-links"
-        } else {
-            "remove-links"
-        };
-        Some(vec![verb.into(), positions(&self.selected)])
+        if operation == Operation::Queue {
+            let mut args = vec!["add-links".into(), positions(&self.selected)];
+            if !self.package.trim().is_empty() {
+                args.extend(["--package".into(), self.package.clone()]);
+            }
+            return Some(args);
+        }
+        Some(vec!["remove-links".into(), positions(&self.selected)])
     }
 }
 
@@ -203,102 +313,126 @@ fn shortened(value: &str, limit: usize) -> String {
     format!("{start}…{}", end.chars().rev().collect::<String>())
 }
 
-fn metadata(id: u64, report: &str) -> Result<String, Error> {
-    let report = report
-        .strip_prefix(&format!("{id} status="))
-        .ok_or(Error::Format)?;
-    let (status, rest) = report.split_once(" available=").ok_or(Error::Format)?;
-    let status = status.parse::<u16>().map_err(|_| Error::Format)?;
-    let (available, rest) = rest.split_once(" type=").ok_or(Error::Format)?;
-    let state = match available {
-        "true" => "Available",
-        "false" => "Unavailable",
-        _ => return Err(Error::Format),
-    };
-    let (_, rest) = rest.split_once(" length=").ok_or(Error::Format)?;
-    let (length, _) = rest.split_once(" filename=").ok_or(Error::Format)?;
-    let size = if length == "unknown" {
-        "Size unknown".to_owned()
-    } else {
-        format!(
-            "{} bytes",
-            length.parse::<u64>().map_err(|_| Error::Format)?
-        )
-    };
-    Ok(format!("{state}   /   HTTP {status}   /   {size}"))
-}
-
 impl App {
     pub(crate) fn update_inbox(&mut self, msg: Msg) -> Task<Message> {
         let m = &mut self.model;
         let state = &mut self.inbox;
-        if let Msg::Done(operation, result) = msg {
-            m.work = Work::Idle;
-            if operation == Operation::Check {
-                match result {
-                    Ok(info) => state.metadata = Some(info),
-                    Err(Error::Control) => {
-                        state.metadata = Some("Check failed. Verify the link or try again.".into());
-                    }
-                    Err(error) => m.error = Some(error),
+        match msg {
+            Msg::Checked(generation, name, result) => {
+                state.checks.record(generation, name, result);
+                return Task::none();
+            }
+            Msg::Finished(generation) => {
+                if state.checks.finish(generation) {
+                    m.notice = "Availability checks finished.";
                 }
                 return Task::none();
             }
-            match result {
-                Ok(_) if operation == Operation::Queue => {
-                    m.notice = "Added to Downloads. Choose Start to transfer.";
+            Msg::Cancel => {
+                if state.checks.cancel() {
+                    m.notice = "Availability checks cancelled.";
                 }
-                Ok(_) => m.notice = "Selection removed from the inbox.",
-                Err(Error::Clear) => {
-                    m.notice = "Removal failed. Check the CLI version and queue lock.";
-                }
-                Err(error) => m.error = Some(error),
+                return Task::none();
             }
-            return self.refresh();
-        }
-        if let Some(op) = state.handle(m, msg) {
-            return self.send_inbox(op);
+            Msg::Request(Operation::Check) if m.idle() => return self.check_selected(),
+            Msg::Request(Operation::Queue | Operation::Remove) if state.checks.running() => {
+                m.notice = "Wait for availability checks or cancel them first.";
+                return Task::none();
+            }
+            Msg::Done(operation, result) => {
+                m.work = Work::Idle;
+                match result {
+                    Ok(_) if operation == Operation::Queue => {
+                        m.notice = "Added to Downloads. Choose Start to transfer.";
+                    }
+                    Ok(_) => m.notice = "Selection removed from the inbox.",
+                    Err(Error::Clear) => {
+                        m.notice = "Removal failed. Check the CLI version and queue lock.";
+                    }
+                    Err(error) => m.error = Some(error),
+                }
+                return self.refresh();
+            }
+            msg => {
+                if let Some(op) = state.handle(m, msg) {
+                    return self.send_inbox(op);
+                }
+            }
         }
         Task::none()
     }
 
+    fn check_selected(&mut self) -> Task<Message> {
+        let state = &mut self.inbox;
+        let jobs: Vec<(u64, String)> = self
+            .model
+            .data
+            .links
+            .iter()
+            .filter(|l| state.selected.contains(&l.id))
+            .map(|l| (l.id, l.name.clone()))
+            .collect();
+        if jobs.is_empty() {
+            return Task::none();
+        }
+        let generation = state
+            .checks
+            .begin(jobs.iter().map(|(_, name)| name.clone()));
+        self.model.notice = "";
+        let stream = check::run(self.cli.clone(), jobs);
+        let (task, handle) = Task::stream(stream)
+            .map(move |(name, result)| Message::Inbox(Msg::Checked(generation, name, result)))
+            .chain(Task::done(Message::Inbox(Msg::Finished(generation))))
+            .abortable();
+        state.checks.attach(handle);
+        task
+    }
+
     fn send_inbox(&mut self, op: Operation) -> Task<Message> {
         let state = &mut self.inbox;
-        let Some(args) = state.arguments(op) else {
-            return Task::none();
+        let batches = if op == Operation::Queue {
+            match state.queue_batches(&self.model.data.links) {
+                Ok(batches) => batches,
+                Err(reason) => {
+                    state.plan = Some(reason);
+                    return Task::none();
+                }
+            }
+        } else {
+            state.arguments(op).into_iter().collect()
         };
-        if state.selected.len() > 65_536 || args.get(1).is_some_and(|ids| ids.len() > 8192) {
+        if batches.is_empty() {
+            return Task::none();
+        }
+        if state.selected.len() > 65_536
+            || batches
+                .iter()
+                .any(|args| args.get(1).is_some_and(|ids| ids.len() > 8192))
+        {
             self.model.notice = "Selection too large. Try fewer links.";
             return Task::none();
         }
         state.removing = false;
-        state.metadata = None;
+        state.plan = None;
         self.model.error = None;
         self.model.notice = "";
         self.model.work = Work::Sending;
-        let failure = match op {
-            Operation::Check => Error::Control,
-            Operation::Queue => Error::Promote,
-            Operation::Remove => Error::Clear,
-        };
-        let id = state.single();
+        let named = !state.pattern.trim().is_empty();
         let cli = self.cli.clone();
         Task::perform(
             async move {
-                let refs = args.iter().map(String::as_str).collect::<Vec<_>>();
-                let result = if op == Operation::Queue
-                    && !refs.contains(&"--package")
-                    && !refs.contains(&"--output")
-                {
-                    cli.promote(&refs).await?
-                } else {
-                    cli.call(&refs, None, failure).await?
-                };
-                if op == Operation::Check {
-                    metadata(id.ok_or(Error::Format)?, &result)
-                } else {
-                    Ok(String::new())
+                for args in batches {
+                    let refs = args.iter().map(String::as_str).collect::<Vec<_>>();
+                    if op == Operation::Remove {
+                        cli.call(&refs, None, Error::Clear).await?;
+                    } else if refs.contains(&"--package") || (!named && refs.contains(&"--output"))
+                    {
+                        cli.call(&refs, None, Error::Promote).await?;
+                    } else {
+                        cli.promote(&refs).await?;
+                    }
                 }
+                Ok(String::new())
             },
             move |result| Message::Inbox(Msg::Done(op, result)),
         )
@@ -366,42 +500,42 @@ impl App {
         let state = &self.inbox;
         let mut body = column![
             entry(m, state.preview.is_some()),
-            text("Preview and Collect are local. Check, Fetch Bunkr and queueing file pages can contact sites.").size(14)
+            text("Preview, filters and naming are local. Check, Fetch Bunkr and queueing file pages can contact sites.").size(14)
         ].spacing(8);
         if let Some(info) = &state.preview {
             body = body.push(text(info).size(14));
         }
+        let dups = sift::duplicates(&m.data.links);
         let mut shown = 0;
         let mut links = column![].spacing(6).padding([0, 12]);
-        for link in m.data.links.iter().filter(|link| state.matches(link)) {
+        for link in m
+            .data
+            .links
+            .iter()
+            .filter(|link| state.matches(link, &dups))
+        {
             shown += 1;
-            let id = link.id;
-            let selected = state.selected.contains(&id);
-            let select = checkbox(selected)
-                .label(format!("#{id}    {}", link.name))
-                .width(Fill)
-                .on_toggle_maybe(
-                    m.idle()
-                        .then_some(move |checked| Message::Inbox(Msg::Toggle(id, checked))),
-                );
-            let mut card = row![select].spacing(10).align_y(Center);
-            if state.selected.is_empty() {
-                card = card.push(run(m, "Queue", Command::Promote(id)).style(button::secondary));
-            } else {
-                card = card.push(iced::widget::Space::new().height(31));
-            }
-            links = links.push(container(card).width(Fill).padding(10).style(if selected {
-                container::bordered_box
-            } else {
-                container::rounded_box
-            }));
+            links = links.push(card(m, state, link, dups.get(&link.id)));
         }
-        body = body.push(self.inbox_toolbar(shown));
+        body = body
+            .push(self.inbox_toolbar(shown))
+            .push(self.inbox_filters(&dups));
+        if let Some(summary) = state.checks.summary() {
+            let mut line = row![text(summary).size(14).width(Fill)].align_y(Center);
+            if state.checks.running() {
+                line = line.push(
+                    button("Cancel checks")
+                        .style(button::danger)
+                        .on_press(Message::Inbox(Msg::Cancel)),
+                );
+            }
+            body = body.push(line);
+        }
         if shown == 0 {
             let hint = if m.data.links.is_empty() {
                 "Collect links to review them here."
             } else {
-                "No matches. Try another host or filename."
+                "No matches. Try another host, type or filter."
             };
             return body.push(container(text(hint)).center(Fill)).into();
         }
@@ -410,6 +544,38 @@ impl App {
             body = body.push(self.selection_actions());
         }
         body.into()
+    }
+
+    fn inbox_filters(&self, dups: &BTreeMap<u64, sift::Duplicate>) -> Element<'_, Message> {
+        let m = &self.model;
+        let state = &self.inbox;
+        let idle = m.idle();
+        let host = state.host.clone().unwrap_or_else(|| ALL_HOSTS.to_owned());
+        row![
+            pick_list(sift::hosts(&m.data.links), Some(host), |h| Message::Inbox(
+                Msg::Host(h)
+            ))
+            .padding(6),
+            pick_list(Kind::ALL, Some(state.kind), |k| Message::Inbox(Msg::Kind(
+                k
+            )))
+            .padding(6),
+            pick_list(Availability::ALL, Some(state.availability), |a| {
+                Message::Inbox(Msg::Availability(a))
+            })
+            .padding(6),
+            checkbox(state.duplicates)
+                .label(format!("Duplicates only ({})", dups.len()))
+                .on_toggle_maybe(idle.then_some(|v| Message::Inbox(Msg::Duplicates(v)))),
+            action(
+                "Select duplicates",
+                idle && !dups.is_empty(),
+                Msg::SelectDuplicates
+            )
+        ]
+        .spacing(8)
+        .align_y(Center)
+        .into()
     }
 
     fn inbox_toolbar(&self, shown: usize) -> Element<'_, Message> {
@@ -454,34 +620,59 @@ impl App {
             || format!("{} selected", state.selected.len()),
             |id| format!("Selected   #{id}"),
         );
+        let checking = state.checks.running();
         let mut bar = row![
             text(summary).width(Fill),
-            action("Deselect", idle, Msg::Deselect)
+            action("Deselect", idle, Msg::Deselect),
+            action(
+                "Check availability",
+                idle && !checking,
+                Msg::Request(Operation::Check)
+            )
         ]
         .spacing(8)
         .align_y(Center);
-        let mut panel = column![].spacing(6);
+        let mut fields = row![].spacing(8);
         if state.single().is_some() {
-            bar = bar.push(action("Check", idle, Msg::Request(Operation::Check)));
-            panel = panel.push(
-                row![
-                    text_input("Output path (filename only with package)", &state.output)
-                        .on_input_maybe(idle.then_some(|s| Message::Inbox(Msg::Output(s))))
-                        .padding(7),
-                    text_input("Existing package (optional)", &state.package)
-                        .on_input_maybe(idle.then_some(|s| Message::Inbox(Msg::Package(s))))
-                        .padding(7)
-                ]
-                .spacing(8),
+            fields = fields.push(
+                text_input("Output path (filename only with package)", &state.output)
+                    .on_input_maybe(idle.then_some(|s| Message::Inbox(Msg::Output(s))))
+                    .padding(7),
             );
-            if let Some(info) = &state.metadata {
-                panel = panel.push(text(info).size(14));
-            }
+        } else {
+            fields = fields.push(
+                text_input("Rename: {n} {name} {ext} {file} {host}", &state.pattern)
+                    .on_input_maybe(idle.then_some(|s| Message::Inbox(Msg::Pattern(s))))
+                    .padding(7),
+            );
+        }
+        fields = fields
+            .push(
+                text_input("Existing package (optional)", &state.package)
+                    .on_input_maybe(idle.then_some(|s| Message::Inbox(Msg::Package(s))))
+                    .padding(7),
+            )
+            .push(action(
+                if state.plan.is_some() {
+                    "Hide plan"
+                } else {
+                    "Preview plan"
+                },
+                idle && state.single().is_none(),
+                Msg::Plan,
+            ));
+        let mut panel = column![fields].spacing(6);
+        if let Some(plan) = &state.plan {
+            panel = panel.push(text(plan).size(14));
         }
         bar = bar
             .push(
-                action("Queue selected", idle, Msg::Request(Operation::Queue))
-                    .style(button::primary),
+                action(
+                    "Queue selected",
+                    idle && !checking,
+                    Msg::Request(Operation::Queue),
+                )
+                .style(button::primary),
             )
             .push(
                 action(
@@ -490,13 +681,58 @@ impl App {
                     } else {
                         "Remove"
                     },
-                    idle,
+                    idle && !checking,
                     Msg::Request(Operation::Remove),
                 )
                 .style(button::danger),
             );
         panel.push(bar).into()
     }
+}
+
+fn card<'a>(
+    m: &'a Model,
+    state: &'a State,
+    link: &'a Link,
+    duplicate: Option<&sift::Duplicate>,
+) -> Element<'a, Message> {
+    let id = link.id;
+    let selected = state.selected.contains(&id);
+    let select = checkbox(selected)
+        .label(format!("#{id}    {}", link.name))
+        .width(Fill)
+        .on_toggle_maybe(
+            m.idle()
+                .then_some(move |checked| Message::Inbox(Msg::Toggle(id, checked))),
+        );
+    let mut card = row![select].spacing(10).align_y(Center);
+    if let Some(duplicate) = duplicate {
+        card = card.push(text(duplicate.to_string()).size(13));
+    }
+    match state.checks.results.get(&link.name) {
+        Some(Status::Pending) => card = card.push(text("Checking…").size(13)),
+        Some(Status::Available(info) | Status::Unavailable(info)) => {
+            card = card.push(text(info.as_str()).size(13));
+        }
+        None => (),
+    }
+    if state.selected.is_empty() {
+        let queue: Element<'a, Message> = run(m, "Queue", Command::Promote(id))
+            .style(button::secondary)
+            .into();
+        card = card.push(queue);
+    } else {
+        card = card.push(iced::widget::Space::new().height(31));
+    }
+    container(card)
+        .width(Fill)
+        .padding(10)
+        .style(if selected {
+            container::bordered_box
+        } else {
+            container::rounded_box
+        })
+        .into()
 }
 
 #[cfg(test)]
@@ -531,25 +767,6 @@ mod tests {
     }
 
     #[test]
-    fn check_only_displays_typed_fields_for_requested_id() {
-        let report = "3 status=206 available=true type=secret length=129 filename=secret\n";
-        assert_eq!(
-            metadata(3, report).unwrap(),
-            "Available   /   HTTP 206   /   129 bytes"
-        );
-        assert_eq!(metadata(1, report), Err(Error::Format));
-        assert_eq!(
-            metadata(3, &report.replace("129", "secret")),
-            Err(Error::Format)
-        );
-        let missing = "3 status=404 available=false type=unknown length=unknown filename=unknown";
-        assert_eq!(
-            metadata(3, missing).unwrap(),
-            "Unavailable   /   HTTP 404   /   Size unknown"
-        );
-    }
-
-    #[test]
     fn selection_uses_original_positions_and_requires_confirmation() {
         let mut m = catalog();
         let mut s = State::default();
@@ -566,6 +783,11 @@ mod tests {
             ["remove-links", "1,3-4"]
         );
         assert!(s.arguments(Operation::Check).is_none());
+        s.handle(&mut m, Msg::Package("Docs".into()));
+        assert_eq!(
+            s.arguments(Operation::Queue).unwrap(),
+            ["add-links", "1,3-4", "--package", "Docs"]
+        );
         let remove = || Msg::Request(Operation::Remove);
         assert!(s.handle(&mut m, remove()).is_none());
         s.handle(&mut m, Msg::Toggle(1, false));
@@ -585,7 +807,6 @@ mod tests {
         s.handle(&mut m, Msg::Toggle(2, true));
         s.handle(&mut m, Msg::Output("new file.zip".into()));
         s.handle(&mut m, Msg::Package("Local files".into()));
-        assert_eq!(s.arguments(Operation::Check).unwrap(), ["check", "2"]);
         assert_eq!(
             s.arguments(Operation::Queue).unwrap(),
             [
@@ -600,9 +821,9 @@ mod tests {
         s.handle(&mut m, Msg::Toggle(1, true));
         s.handle(&mut m, Msg::Toggle(2, false));
         assert_eq!(s.arguments(Operation::Queue).unwrap(), ["add-link", "1"]);
-        s.metadata = Some("Available".into());
+        s.plan = Some("plan".into());
         s.reset();
-        assert!(s.metadata.is_none());
+        assert!(s.plan.is_none());
         assert!(s.arguments(Operation::Queue).is_none());
     }
 
@@ -623,5 +844,81 @@ mod tests {
             assert!(s.handle(&mut m, Msg::Request(Operation::Queue)).is_none());
             assert_eq!(s.arguments(Operation::Queue).unwrap(), ["add-link", "1"]);
         }
+    }
+
+    #[test]
+    fn filters_combine_host_type_duplicates_and_availability() {
+        let mut m = catalog();
+        m.data
+            .links
+            .push(Link::parse("5 https://www.one.test/file.bin").unwrap());
+        m.data
+            .links
+            .push(Link::parse("6 https://mirror.test/x/a.zip").unwrap());
+        let mut s = State::default();
+        let ids = |s: &State, m: &Model| {
+            let dups = sift::duplicates(&m.data.links);
+            s.shown(&m.data.links, &dups).collect::<Vec<_>>()
+        };
+        s.handle(&mut m, Msg::Kind(Kind::Archive));
+        assert_eq!(ids(&s, &m), [2, 6]);
+        s.handle(&mut m, Msg::Kind(Kind::All));
+        s.handle(&mut m, Msg::Host("one.test".into()));
+        assert_eq!(ids(&s, &m), [1, 3, 4]);
+        s.handle(&mut m, Msg::Host(ALL_HOSTS.into()));
+        s.handle(&mut m, Msg::Duplicates(true));
+        assert_eq!(ids(&s, &m), [5, 6]);
+        s.handle(&mut m, Msg::Duplicates(false));
+        s.handle(&mut m, Msg::SelectDuplicates);
+        assert_eq!(
+            s.arguments(Operation::Remove).unwrap(),
+            ["remove-links", "5-6"]
+        );
+        let generation = s.checks.begin(["two.test/a.zip".to_owned()].into_iter());
+        let (_, handle) = Task::<()>::none().abortable();
+        s.checks.attach(handle);
+        s.checks.record(
+            generation,
+            "two.test/a.zip".into(),
+            Ok("status=200 available=true type=x length=3 filename=x".into()),
+        );
+        s.handle(&mut m, Msg::Availability(Availability::Available));
+        assert_eq!(ids(&s, &m), [2]);
+        s.handle(&mut m, Msg::Availability(Availability::Unchecked));
+        assert_eq!(ids(&s, &m), [1, 3, 4, 5, 6]);
+        s.reset();
+        assert_eq!(ids(&s, &m), [1, 3, 4, 5, 6]);
+    }
+
+    #[test]
+    fn bulk_naming_previews_and_builds_one_request_per_link() {
+        let mut m = catalog();
+        let mut s = State::default();
+        s.handle(&mut m, Msg::Search("one.test".into()));
+        s.handle(&mut m, Msg::SelectShown);
+        s.handle(&mut m, Msg::Pattern("{n} {name}.{ext}".into()));
+        s.handle(&mut m, Msg::Package("Set".into()));
+        s.handle(&mut m, Msg::Plan);
+        assert_eq!(
+            s.plan.as_deref().unwrap(),
+            "3 files → package Set\n#1  →  1 file.bin\n#3  →  2 b.bin\n#4  →  3 c.bin"
+        );
+        let batches = s.queue_batches(&m.data.links).unwrap();
+        assert_eq!(batches.len(), 3);
+        assert_eq!(
+            batches[1],
+            ["add-link", "3", "--output", "2 b.bin", "--package", "Set"]
+        );
+        s.handle(&mut m, Msg::Pattern("same".into()));
+        assert!(
+            s.queue_batches(&m.data.links)
+                .unwrap_err()
+                .contains("would share")
+        );
+        s.handle(&mut m, Msg::Pattern(String::new()));
+        assert_eq!(
+            s.queue_batches(&m.data.links).unwrap(),
+            [["add-links", "1,3-4", "--package", "Set"]]
+        );
     }
 }

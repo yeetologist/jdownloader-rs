@@ -119,6 +119,14 @@ impl Cli {
         }
     }
 
+    #[cfg(test)]
+    pub fn built(root: &std::path::Path) -> Option<Self> {
+        Some(Self {
+            path: PathBuf::from(env::var_os("JD_DESKTOP_TEST_CLI")?),
+            ..Self::isolated(root)
+        })
+    }
+
     pub fn new() -> Result<Self, Error> {
         let (state, cwd) = if let Some(state) = state_dir(env::args_os().skip(1))? {
             (state, env::current_dir().map_err(|_| Error::Launch)?)
@@ -188,6 +196,24 @@ impl Cli {
             return Err(failure.diagnostic(output.status.code()));
         }
         String::from_utf8(output.stdout).map_err(|_| Error::Format)
+    }
+
+    pub(crate) async fn check(&self, id: u64) -> Result<String, Error> {
+        let id = id.to_string();
+        for _ in 0..40 {
+            let output = self
+                .process(&["check", &id], false)
+                .kill_on_drop(true)
+                .output()
+                .await
+                .map_err(|_| Error::Launch)?;
+            match output.status.code() {
+                Some(0) => return String::from_utf8(output.stdout).map_err(|_| Error::Format),
+                Some(26) => tokio::time::sleep(std::time::Duration::from_millis(25)).await,
+                code => return Err(Error::Control.diagnostic(code)),
+            }
+        }
+        Err(Error::Busy)
     }
 
     pub async fn history(&self) -> Result<Vec<Job>, Error> {

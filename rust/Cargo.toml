@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/jd-distance", "crates/jd-form", "crates/jd-download", "crates/jd-cli"]
+members = ["crates/jd-distance", "crates/jd-form", "crates/jd-download", "crates/jd-cli", "crates/jd-browser-host"]
 exclude = ["ports"]
 
 [workspace.lints.rust]

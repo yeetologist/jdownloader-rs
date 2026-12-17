@@ -8,6 +8,7 @@ pub enum Tab {
     Downloads,
     Links,
     Packages,
+    Settings,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

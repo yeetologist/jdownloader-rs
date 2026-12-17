@@ -1,14 +1,12 @@
 use crate::{
     App, Message,
-    model::{Action, Command, Job, Model, Tab, Work},
+    model::{Command, Model, Tab, Work},
     style::{self, BOLD},
 };
 use iced::{
     Alignment::Center,
-    Element, Fill, Theme, border, padding,
-    widget::{
-        Button, Space, button, column, container, progress_bar, row, scrollable, text, text_input,
-    },
+    Element, Fill, Shrink, Theme, border, padding,
+    widget::{Button, Space, button, column, container, responsive, row, text},
 };
 
 impl App {
@@ -18,18 +16,23 @@ impl App {
             tab(m, Tab::Downloads, "Downloads", m.data.jobs.len()),
             tab(m, Tab::Links, "LinkGrabber", m.data.links.len()),
             tab(m, Tab::Packages, "Packages", m.data.packages.len()),
+            button(text("Settings").size(15).font(BOLD))
+                .padding([9, 14])
+                .style(move |theme, status| style::tab(theme, status, m.tab == Tab::Settings))
+                .on_press(Message::Select(Tab::Settings)),
         ]
         .spacing(6)
         .align_y(Center)
-        .padding(padding::horizontal(20).top(16));
+        .wrap();
         let body = match m.tab {
-            Tab::Downloads => downloads(m),
-            Tab::Links => inbox(m),
-            Tab::Packages => packages(m),
+            Tab::Downloads => self.downloads(),
+            Tab::Links => self.inbox(),
+            Tab::Packages => self.packages(),
+            Tab::Settings => self.settings(),
         };
         let mut layout = column![
             header(m),
-            tabs,
+            container(tabs).padding(padding::horizontal(20).top(12)),
             container(body).height(Fill).width(Fill).padding([16, 20]),
         ];
         if let Some(error) = m.error {
@@ -40,18 +43,21 @@ impl App {
                     .width(Fill),
             );
         }
-        layout.push(footer(m)).into()
+        let totals = metrics(m);
+        layout
+            .push(responsive(move |size| footer(m, &totals, size.width < 1040.)).height(Shrink))
+            .into()
     }
 }
 
 fn brand() -> Element<'static, Message> {
     let bars = row(style::BARS.into_iter().map(|(top, height)| {
         container(
-            container(Space::new().width(4).height(u32::from(height))).style(|theme: &Theme| {
+            container(Space::new().width(4).height(f32::from(height))).style(|theme: &Theme| {
                 container::background(theme.extended_palette().primary.base.text)
             }),
         )
-        .padding(padding::top(u32::from(top)))
+        .padding(padding::top(f32::from(top)))
         .into()
     }))
     .spacing(2);
@@ -59,7 +65,9 @@ fn brand() -> Element<'static, Message> {
         .width(40)
         .height(40)
         .padding(padding::left(6))
-        .style(|theme| container::background(theme.palette().primary).border(border::rounded(10)))
+        .style(|theme: &Theme| {
+            container::background(theme.palette().primary).border(border::rounded(10))
+        })
         .into()
 }
 
@@ -139,7 +147,54 @@ fn rate(bytes: u64) -> String {
     )
 }
 
-fn footer(m: &Model) -> Element<'static, Message> {
+#[test]
+fn rates_scale_at_binary_boundaries() {
+    for (bytes, expected) in [
+        (0, "0 B/s"),
+        (1023, "1023 B/s"),
+        (1024, "1.0 KiB/s"),
+        (1536, "1.5 KiB/s"),
+        (1 << 20, "1.0 MiB/s"),
+        (1 << 30, "1.0 GiB/s"),
+        (u64::MAX, "15.9 EiB/s"),
+    ] {
+        assert_eq!(rate(bytes), expected);
+    }
+}
+
+#[test]
+fn footer_counts_states_and_only_sums_current_running_rates() -> Result<(), crate::Error> {
+    let mut model = Model {
+        running: true,
+        ..Model::default()
+    };
+    for line in [
+        "1 Running 4/10 bytes (512 B/s, ETA 1s)",
+        "2 Running 2/-- bytes (1024 B/s, ETA --)",
+        "3 Completed 3/3 bytes (20 B/s, ETA 0s)",
+        "4 Paused 1/2 bytes (50 B/s, ETA --)",
+        "5 Queued 0/-- bytes (0 B/s, ETA --)",
+        "6 Running 0/-- bytes (-- B/s, ETA --)",
+    ] {
+        let job = crate::Job::parse(line, true)?;
+        model.data.jobs.insert(job.id, job);
+    }
+    let totals = metrics(&model);
+    assert_eq!((totals.active, totals.queued, totals.completed), (3, 1, 1));
+    assert_eq!(totals.speed, 1536);
+    model.snapshot(Err(crate::Error::Snapshot));
+    assert_eq!(metrics(&model).speed, 0);
+    model.snapshot(Ok(vec![crate::Job::parse(
+        "1 Running 5/10 bytes (18446744073709551615 B/s, ETA 1s)",
+        true,
+    )?]));
+    assert_eq!(metrics(&model).speed, u64::MAX);
+    model.running = false;
+    assert_eq!(metrics(&model).speed, 0);
+    Ok(())
+}
+
+fn footer(m: &Model, totals: &Metrics, compact: bool) -> Element<'static, Message> {
     let status = match m.work {
         Work::Loading => "Refreshing",
         Work::Sending => "Working",
@@ -147,7 +202,6 @@ fn footer(m: &Model) -> Element<'static, Message> {
         Work::Idle => "Idle",
     };
     let live = m.running;
-    let totals = metrics(m);
     let dot = container(Space::new().width(9).height(9)).style(move |theme: &Theme| {
         let colors = theme.extended_palette();
         container::background(if live {
@@ -165,194 +219,49 @@ fn footer(m: &Model) -> Element<'static, Message> {
         .align_y(Center)
         .spacing(5)
     };
-    container(
-        row![
-            row![dot, text(status).size(14).font(BOLD)]
-                .align_y(Center)
-                .spacing(8),
-            text(m.notice).size(14).width(Fill),
-            metric(totals.active, "active"),
-            metric(totals.queued, "queued"),
-            metric(totals.completed, "completed"),
-            text(rate(totals.speed))
-                .size(14)
-                .font(BOLD)
-                .style(text::primary),
-        ]
-        .spacing(20)
-        .align_y(Center),
-    )
-    .style(style::surface)
-    .padding([12, 20])
-    .into()
+    let summary = row![
+        row![dot, text(status).size(14).font(BOLD)]
+            .align_y(Center)
+            .spacing(8),
+        text(if compact { "" } else { m.notice })
+            .size(14)
+            .width(Fill),
+        metric(totals.active, "active"),
+        metric(totals.queued, "queued"),
+        metric(totals.completed, "completed"),
+        text(rate(totals.speed))
+            .size(14)
+            .font(BOLD)
+            .style(text::primary),
+    ]
+    .spacing(if compact { 12 } else { 20 })
+    .align_y(Center);
+    let mut content = column![summary].spacing(6);
+    if compact && !m.notice.is_empty() {
+        content = content.push(text(m.notice).size(14));
+    }
+    container(content)
+        .style(style::surface)
+        .padding([12, 20])
+        .into()
 }
 
-fn tab(m: &Model, tab: Tab, name: &str, count: usize) -> Button<'static, Message> {
+fn tab(m: &Model, tab: Tab, name: &'static str, count: usize) -> Button<'static, Message> {
     let selected = m.tab == tab;
+    let count = if count > 999 {
+        String::from("999+")
+    } else {
+        count.to_string()
+    };
     let badge = container(text(count).size(13).font(BOLD))
         .padding([2, 8])
-        .style(move |theme| style::badge(theme, selected));
+        .style(move |theme: &Theme| style::badge(theme, selected));
     button(
-        row![text(name.to_owned()).size(15).font(BOLD), badge]
-            .spacing(10)
+        row![text(name).size(15).font(BOLD), badge]
+            .spacing(8)
             .align_y(Center),
     )
-    .padding([9, 14])
+    .padding([9, 10])
     .on_press(Message::Select(tab))
     .style(move |theme, status| style::tab(theme, status, selected))
-}
-
-fn run<'a>(m: &Model, name: &'static str, command: Command) -> Button<'a, Message> {
-    button(name).on_press_maybe(m.enabled(command).then_some(Message::Run(command)))
-}
-
-fn downloads(m: &Model) -> Element<'_, Message> {
-    if m.data.jobs.is_empty() {
-        return container(
-            column![
-                text("No downloads yet").size(22),
-                text("Collect links, then queue the files you want."),
-                button("Open LinkGrabber").on_press(Message::Select(Tab::Links))
-            ]
-            .spacing(12)
-            .align_x(Center),
-        )
-        .center(Fill)
-        .into();
-    }
-    scrollable(
-        column(m.data.jobs.values().map(|job| job_card(m, job)))
-            .spacing(8)
-            .padding([0, 12]),
-    )
-    .into()
-}
-
-fn job_card<'a>(m: &Model, job: &'a Job) -> Element<'a, Message> {
-    let mut card = column![
-        row![
-            text(format!("#{}   {}", job.id, job.state)).size(18),
-            text(&job.name).width(Fill)
-        ]
-        .spacing(18)
-    ]
-    .spacing(8);
-    if let Some(value) = job.progress {
-        card = card.push(progress_bar(0.0..=1000.0, f32::from(value)).girth(6));
-    }
-    let mut controls = row![text(&job.detail).size(14).width(Fill)]
-        .spacing(6)
-        .align_y(Center);
-    for (action, name) in [
-        (Action::Pause, "Pause"),
-        (Action::Resume, "Resume"),
-        (Action::Cancel, "Cancel"),
-    ] {
-        if job.allows(action) {
-            controls = controls.push(run(m, name, Command::Control(job.id, action)).style(
-                if action == Action::Cancel {
-                    button::danger
-                } else {
-                    button::secondary
-                },
-            ));
-        }
-    }
-    container(card.push(controls))
-        .padding(14)
-        .width(Fill)
-        .style(container::rounded_box)
-        .into()
-}
-
-fn inbox(m: &Model) -> Element<'_, Message> {
-    let entry: Element<'_, Message> = if m.input.len() > 1024 || m.input.contains(['\r', '\n']) {
-        row![
-            text(format!("{} bytes of masked input", m.input.len())).width(Fill),
-            button("Reset")
-                .style(button::secondary)
-                .on_press_maybe(m.idle().then(|| Message::Input(String::new())))
-        ]
-        .align_y(Center)
-        .width(Fill)
-        .into()
-    } else {
-        text_input("Type a URL or use Paste for multiple lines", &m.input)
-            .secure(true)
-            .on_input_maybe(m.idle().then_some(Message::Input))
-            .on_submit_maybe(
-                m.enabled(Command::Grab)
-                    .then_some(Message::Run(Command::Grab)),
-            )
-            .on_paste(|_| Message::Paste)
-            .padding(9)
-            .into()
-    };
-    let actions = row![
-        entry,
-        button("Paste")
-            .style(button::secondary)
-            .on_press_maybe(m.idle().then_some(Message::Paste)),
-        run(m, "Collect", Command::Grab),
-        run(m, "Fetch Bunkr", Command::Bunkr)
-    ]
-    .spacing(8)
-    .align_y(Center);
-    let toolbar = row![
-        text("Inbox").size(20).width(Fill),
-        run(m, "Queue all", Command::PromoteAll),
-        run(
-            m,
-            if m.confirm_clear {
-                "Confirm clear"
-            } else {
-                "Clear inbox"
-            },
-            Command::Clear
-        )
-        .style(button::danger)
-    ]
-    .align_y(Center)
-    .spacing(8);
-    let links = column(m.data.links.iter().map(|link| {
-        container(
-            row![
-                text(format!("#{}", link.id)),
-                text(&link.name).width(Fill),
-                run(m, "Queue", Command::Promote(link.id))
-            ]
-            .spacing(12)
-            .align_y(Center),
-        )
-        .padding(10)
-        .style(container::rounded_box)
-        .into()
-    }))
-    .spacing(6)
-    .padding([0, 12]);
-    let help = "Input is masked. Collect scans locally. Fetch Bunkr and queueing file pages can contact the site.";
-    column![actions, text(help).size(14), toolbar, scrollable(links)]
-        .spacing(12)
-        .into()
-}
-
-fn packages(m: &Model) -> Element<'_, Message> {
-    if m.data.packages.is_empty() {
-        return container(text("No packages. Use jd-cli add-package to create one."))
-            .center(Fill)
-            .into();
-    }
-    let items = column(m.data.packages.iter().map(|(priority, name)| {
-        container(row![text(priority).width(110), text(name).width(Fill)])
-            .style(container::rounded_box)
-            .padding(12)
-            .into()
-    }))
-    .spacing(6);
-    column![
-        row![text("Priority").width(110), text("Package and folder")].padding([0, 12]),
-        scrollable(items)
-    ]
-    .spacing(10)
-    .into()
 }

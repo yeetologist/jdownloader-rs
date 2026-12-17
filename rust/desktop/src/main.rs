@@ -1,6 +1,10 @@
 mod cli;
+mod folders;
+mod inbox;
 mod model;
+mod settings;
 mod style;
+mod table;
 mod view;
 
 use cli::{Cli, Error};
@@ -18,7 +22,7 @@ fn main() -> ExitCode {
     };
     let app = iced::application(move || App::boot(cli.clone()), App::update, App::view)
         .title("JDownloader")
-        .theme(style::theme(true))
+        .theme(|app: &App| style::theme(app.settings.light))
         .window(window::Settings {
             size: iced::Size::new(1120., 740.),
             min_size: Some(iced::Size::new(900., 600.)),
@@ -35,11 +39,19 @@ fn main() -> ExitCode {
 
 struct App {
     cli: Cli,
+    folders: folders::State,
+    inbox: inbox::State,
+    settings: settings::Settings,
+    table: table::Table,
     model: Model,
 }
 
 #[derive(Clone)]
 enum Message {
+    Folders(folders::Msg),
+    Inbox(inbox::Msg),
+    Settings(settings::Msg),
+    Table(table::Msg),
     Select(Tab),
     Input(String),
     Paste,
@@ -58,8 +70,12 @@ impl std::fmt::Debug for Message {
 }
 
 impl App {
-    fn boot(cli: Cli) -> (Self, Task<Message>) {
+    fn boot(mut cli: Cli) -> (Self, Task<Message>) {
         let mut app = Self {
+            settings: settings::Settings::load(&mut cli),
+            folders: folders::State::default(),
+            inbox: inbox::State::default(),
+            table: table::Table::default(),
             cli,
             model: Model::default(),
         };
@@ -79,6 +95,7 @@ impl App {
         if !self.model.idle() {
             return Task::none();
         }
+        self.inbox.reset();
         self.model.work = Work::Loading;
         self.model.confirm_clear = false;
         let cli = self.cli.clone();
@@ -88,11 +105,19 @@ impl App {
     fn update(&mut self, message: Message) -> Task<Message> {
         let model = &mut self.model;
         match message {
+            Message::Folders(msg) => return self.update_folders(msg),
+            Message::Inbox(msg) => return self.update_inbox(msg),
+            Message::Settings(msg) => self.update_settings(msg),
+            Message::Table(msg) => return self.update_table(msg),
             Message::Select(tab) => {
+                self.folders.cancel_confirmation();
+                self.inbox.dismiss();
                 model.tab = tab;
                 model.confirm_clear = false;
             }
             Message::Input(value) if model.idle() => {
+                self.inbox.dismiss();
+                model.confirm_clear = false;
                 if value.len() > 1 << 20 {
                     model.error = Some(Error::Input);
                     model.input.clear();
@@ -113,7 +138,10 @@ impl App {
             Message::Loaded(result) => {
                 model.work = Work::Idle;
                 match result {
-                    Ok(data) => model.data = data,
+                    Ok(data) => {
+                        model.data = data;
+                        self.table.reconcile(model);
+                    }
                     Err(error) => model.error = Some(error),
                 }
             }

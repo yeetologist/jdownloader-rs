@@ -1,4 +1,5 @@
 use crate::model::{Command, Data, Job, Link};
+use crate::settings::Defaults;
 use reqwest::Url;
 use std::{env, ffi::OsString, path::PathBuf, process::Stdio};
 use tokio::{io::AsyncWriteExt, process::Command as Process};
@@ -31,6 +32,8 @@ pub enum Error {
         "Could not queue every link. Check filenames, existing destinations and page availability."
     )]
     Promote,
+    #[error("Check the default download directory in Settings before queueing.")]
+    Directory,
     #[error("Could not clear the inbox. Check the CLI version and queue lock.")]
     Clear,
     #[error("Job control failed. Refresh and check the job state.")]
@@ -40,11 +43,22 @@ pub enum Error {
 #[derive(Clone)]
 pub struct Cli {
     path: PathBuf,
-    state: PathBuf,
+    pub state: PathBuf,
+    pub defaults: Defaults,
     cwd: PathBuf,
 }
 
 impl Cli {
+    #[cfg(test)]
+    pub fn isolated(root: &std::path::Path) -> Self {
+        Self {
+            path: root.join("unused"),
+            cwd: root.into(),
+            defaults: Defaults::default(),
+            state: root.join("private state"),
+        }
+    }
+
     pub fn new() -> Result<Self, Error> {
         let state = state_dir(env::args_os().skip(1))?;
         let path = if let Some(path) = env::var_os("JD_CLI") {
@@ -60,7 +74,8 @@ impl Cli {
         };
         Ok(Self {
             path,
-            state,
+            state: std::path::absolute(state).map_err(|_| Error::Usage)?,
+            defaults: Defaults::default(),
             cwd: env::current_dir().map_err(|_| Error::Launch)?,
         })
     }
@@ -80,7 +95,7 @@ impl Cli {
         child
     }
 
-    async fn call(
+    pub(crate) async fn call(
         &self,
         args: &[&str],
         input: Option<&str>,
@@ -135,6 +150,14 @@ impl Cli {
             .collect()
     }
 
+    pub(crate) async fn promote(&self, args: &[&str]) -> Result<String, Error> {
+        let mut cli = self.clone();
+        if let Some(directory) = self.defaults.destination(&self.state)? {
+            cli.cwd = directory;
+        }
+        cli.call(args, None, Error::Promote).await
+    }
+
     pub async fn run(&self, command: Command, input: String) -> Result<(), Error> {
         match command {
             Command::Grab => self.call(&["grab", "-"], Some(&input), Error::Grab).await?,
@@ -142,19 +165,17 @@ impl Cli {
                 self.call(&["grab", page(&input)?.as_str()], None, Error::Grab)
                     .await?
             }
-            Command::Promote(id) => {
-                self.call(&["add-link", &id.to_string()], None, Error::Promote)
-                    .await?
-            }
-            Command::PromoteAll => {
-                self.call(&["add-links", "all"], None, Error::Promote)
-                    .await?
-            }
+            Command::Promote(id) => self.promote(&["add-link", &id.to_string()]).await?,
+            Command::PromoteAll => self.promote(&["add-links", "all"]).await?,
             Command::Clear => {
                 self.call(&["remove-links", "all"], None, Error::Clear)
                     .await?
             }
-            Command::Start => self.call(&["start"], None, Error::Start).await?,
+            Command::Start => {
+                let start = self.defaults.start_args();
+                let args: Vec<_> = start.iter().map(String::as_str).collect();
+                self.call(&args, None, Error::Start).await?
+            }
             Command::Control(id, action) => {
                 self.call(&[action.verb(), &id.to_string()], None, Error::Control)
                     .await?
@@ -194,6 +215,7 @@ fn page(input: &str) -> Result<Url, Error> {
 mod tests {
     use super::*;
     use crate::model::Action;
+    use crate::settings::Msg;
 
     #[test]
     fn only_state_is_accepted() {
@@ -232,13 +254,22 @@ mod tests {
     #[ignore = "requires JD_DESKTOP_TEST_CLI pointing at a built jd-cli"]
     fn offline_cli() {
         let dir = tempfile::tempdir().unwrap();
+        #[cfg(not(unix))]
+        let downloads = dir.path().join("download files");
+        #[cfg(unix)]
+        let downloads = dir.path().canonicalize().unwrap().join("download files");
+        std::fs::create_dir(&downloads).unwrap();
         let cli = Cli {
             path: PathBuf::from(env::var_os("JD_DESKTOP_TEST_CLI").unwrap())
                 .canonicalize()
                 .unwrap(),
-            cwd: dir.path().into(),
-            state: dir.path().join("private state"),
+            ..Cli::isolated(dir.path())
         };
+        let (mut app, _) = crate::App::boot(cli.clone());
+        app.update_settings(Msg::Directory(downloads.display().to_string()));
+        app.update_settings(Msg::Save);
+        let (app, _) = crate::App::boot(cli);
+        let cli = app.cli;
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -265,6 +296,14 @@ mod tests {
                     .unwrap();
                 let jobs = cli.refresh().await.unwrap().jobs;
                 assert_eq!(jobs[&1].state, "Queued");
+                let expected = downloads.canonicalize().unwrap().join("a.bin");
+                assert_eq!(
+                    cli.call(&["list"], None, Error::Read)
+                        .await
+                        .unwrap()
+                        .trim_end(),
+                    format!("1 Queued {}", expected.display())
+                );
                 for (action, state) in [
                     (Action::Pause, "Paused"),
                     (Action::Resume, "Queued"),

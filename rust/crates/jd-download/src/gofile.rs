@@ -131,11 +131,12 @@ impl Api for Client {
         headers: &HeaderMap,
         cookie: HeaderValue,
     ) -> io::Result<Response> {
-        self.get_scoped(
+        self.get_as(
             link.as_str(),
             headers,
             Some(cookie),
             Some("https://gofile.io/"),
+            Some(UA),
         )
     }
 }
@@ -385,6 +386,18 @@ fn safe_name(name: &str) -> bool {
 fn download_link(item: &Value) -> Result<Url, Error> {
     let link =
         Url::parse(item["link"].as_str().ok_or(Error::Invalid)?).map_err(|_| Error::Invalid)?;
+    allowed_media(link)
+}
+
+fn redirected(from: &Url, response: &Response) -> Option<Url> {
+    if !response.status().is_redirection() {
+        return None;
+    }
+    let location = response.headers().get(header::LOCATION)?.to_str().ok()?;
+    allowed_media(from.join(location).ok()?).ok()
+}
+
+fn allowed_media(link: Url) -> Result<Url, Error> {
     if link.scheme() != "https"
         || !link.host_str().is_some_and(|h| h.ends_with(".gofile.io"))
         || link.port().is_some()
@@ -634,7 +647,11 @@ impl File {
                 .lock()
                 .map_err(|_| failed(Error::Request))?
                 .clone();
-            let response = api.download(&link, headers, cookie.clone())?;
+            let mut response = api.download(&link, headers, cookie.clone())?;
+            if let Some(next) = redirected(&link, &response) {
+                drop(response);
+                response = api.download(&next, headers, cookie.clone())?;
+            }
             if response.status() == StatusCode::TOO_MANY_REQUESTS {
                 attempt += 1;
                 if attempt >= ATTEMPTS {
@@ -1189,6 +1206,42 @@ mod tests {
                 .iter()
                 .all(|(_, f)| f == "Code")
         );
+        Ok(())
+    }
+
+    fn moved(location: &str) -> Response {
+        let mut response = raw(302, "text/plain", "");
+        if let Ok(v) = HeaderValue::from_str(location) {
+            response.headers_mut().insert(header::LOCATION, v);
+        }
+        response
+    }
+
+    #[test]
+    fn media_redirects_stay_on_gofile_download_hosts() -> Result<(), Box<dyn std::error::Error>> {
+        let page = Url::parse("https://gofile.io/d/Demo/file/a/x.bin")?;
+        let api = fake(vec![reply(&folder(&json!({"a":file("a","x.bin")})))]);
+        let guest = Guest::new();
+        let opened = File::open(&api, &guest, &page, None)?;
+        api.downloads.borrow_mut().extend([
+            moved("https://store9.gofile.io/download/web/a/x.bin"),
+            raw(200, "application/octet-stream", "abc"),
+        ]);
+        let mut body = String::new();
+        opened
+            .fetch(&api, &guest, &HeaderMap::new())?
+            .into_body()
+            .read_to_string(&mut body)?;
+        assert_eq!(body, "abc");
+        let from = Url::parse("https://store1.gofile.io/download/web/a/x.bin")?;
+        for location in [
+            "https://evil.test/download/web/a/x.bin",
+            "http://store9.gofile.io/download/web/a/x.bin",
+            "https://store9.gofile.io/d/Demo",
+            "https://gofile.io.evil.test/download/x",
+        ] {
+            assert_eq!(redirected(&from, &moved(location)), None, "{location}");
+        }
         Ok(())
     }
 }

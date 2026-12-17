@@ -197,6 +197,17 @@ impl Client {
         cookie: Option<HeaderValue>,
         referer: Option<&str>,
     ) -> io::Result<Response<Box<dyn Read + Send>>> {
+        self.get_as(url, headers, cookie, referer, None)
+    }
+
+    pub(crate) fn get_as(
+        &self,
+        url: &str,
+        headers: &HeaderMap,
+        cookie: Option<HeaderValue>,
+        referer: Option<&str>,
+        agent: Option<&str>,
+    ) -> io::Result<Response<Box<dyn Read + Send>>> {
         for (name, value) in headers {
             if !(matches!(*name, RANGE | IF_RANGE)
                 || (name == ACCEPT_ENCODING && value.as_bytes().eq_ignore_ascii_case(b"identity")))
@@ -216,6 +227,9 @@ impl Client {
             .headers(headers.clone());
         if let Some(page) = referer {
             request = request.header(http::header::REFERER, page);
+        }
+        if let Some(agent) = agent {
+            request = request.header(http::header::USER_AGENT, agent);
         }
         if let Some(mut value) = cookie {
             value.set_sensitive(true);
@@ -325,5 +339,63 @@ async fn stream(
         if chunks.send(chunk).await.is_err() || done {
             return;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        io::{BufRead, BufReader, Write},
+        net::TcpListener,
+        thread,
+    };
+
+    fn headers_seen(
+        send: impl FnOnce(&Client, &str) -> io::Result<Response<Box<dyn Read + Send>>>,
+    ) -> io::Result<String> {
+        let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?;
+        let url = format!("http://{}/media.bin", listener.local_addr()?);
+        let server = thread::spawn(move || -> io::Result<String> {
+            let (socket, _) = listener.accept()?;
+            let mut reader = BufReader::new(socket);
+            let mut request = String::new();
+            while !request.ends_with("\r\n\r\n") {
+                if reader.read_line(&mut request)? == 0 {
+                    break;
+                }
+            }
+            reader
+                .into_inner()
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")?;
+            Ok(request.to_ascii_lowercase())
+        });
+        drop(send(&Client::new()?, &url)?);
+        server.join().map_err(|_| io::Error::other("server"))?
+    }
+
+    #[test]
+    fn provider_agent_and_referer_are_sent_only_when_requested() -> io::Result<()> {
+        let plain = headers_seen(|c, u| c.get(u, &HeaderMap::new()))?;
+        assert!(!plain.contains("jdownloader<->gofile"));
+        assert!(!plain.contains("referer:"));
+        let scoped = headers_seen(|c, u| {
+            c.get_as(
+                u,
+                &HeaderMap::new(),
+                None,
+                Some("https://gofile.io/"),
+                Some(crate::gofile::UA),
+            )
+        })?;
+        assert!(
+            scoped.contains("user-agent: jdownloader<->gofile\r\n"),
+            "{scoped}"
+        );
+        assert!(
+            scoped.contains("referer: https://gofile.io/\r\n"),
+            "{scoped}"
+        );
+        Ok(())
     }
 }

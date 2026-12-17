@@ -388,7 +388,7 @@ pub fn start(args: &mut impl Iterator<Item = OsString>) -> Result<Command, Error
         extract,
         connections: usize::try_from(connections).map_err(|_| Error::Connections)?,
         jobs: usize::try_from(jobs.unwrap_or(3)).map_err(|_| Error::Limit)?,
-        per_host: usize::try_from(per_host.unwrap_or(1)).map_err(|_| Error::Limit)?,
+        per_host: usize::try_from(per_host.or(jobs).unwrap_or(3)).map_err(|_| Error::Limit)?,
         timeouts,
         retry,
     })

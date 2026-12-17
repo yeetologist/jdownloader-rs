@@ -12,7 +12,7 @@ use std::{
 };
 
 const FILE: &str = "desktop-settings.json";
-const VERSION: u8 = 3;
+const VERSION: u8 = 4;
 const NETWORK: [u32; 4] = [10, 30, 3, 5];
 fn network_defaults() -> [u32; 4] {
     NETWORK
@@ -52,6 +52,8 @@ pub struct Defaults {
     extract: bool,
     jobs: u16,
     per_host: u16,
+    #[serde(default)]
+    per_host_enabled: bool,
     connections: u16,
     directory: String,
     #[serde(default)]
@@ -68,6 +70,7 @@ impl Default for Defaults {
             extract: false,
             jobs: 3,
             per_host: 1,
+            per_host_enabled: false,
             connections: 1,
             directory: String::new(),
             bandwidth: 0,
@@ -120,15 +123,11 @@ impl Defaults {
 
     pub fn start_args(&self) -> Vec<String> {
         let [jobs, host, connections] = self.limits();
-        let mut args = vec![
-            "start".into(),
-            "--jobs".into(),
-            jobs,
-            "--per-host".into(),
-            host,
-            "--connections".into(),
-            connections,
-        ];
+        let mut args = vec!["start".into(), "--jobs".into(), jobs];
+        if self.per_host_enabled {
+            args.extend(["--per-host".into(), host]);
+        }
+        args.extend(["--connections".into(), connections]);
         if self.network != NETWORK {
             for (name, value) in [
                 "--connect-timeout",
@@ -156,6 +155,9 @@ impl Defaults {
         let mut settings: Self = serde_json::from_slice(data).map_err(|_| Error::Format)?;
         if !(1..=VERSION).contains(&settings.version) {
             return Err(Error::Format);
+        }
+        if settings.version < 4 {
+            settings.per_host_enabled = settings.per_host != 1;
         }
         settings.version = VERSION;
         settings.validate().map_err(|_| Error::Format)?;
@@ -304,6 +306,7 @@ pub enum Msg {
     Extract(bool),
     Jobs(String),
     Host(String),
+    HostLimit(bool),
     Connections(String),
     Directory(String),
     Bandwidth(String),
@@ -322,6 +325,7 @@ pub struct Settings {
     extract: bool,
     jobs: String,
     per_host: String,
+    per_host_enabled: bool,
     connections: String,
     directory: String,
     bandwidth: String,
@@ -351,6 +355,7 @@ impl Settings {
             extract: defaults.extract,
             jobs,
             per_host,
+            per_host_enabled: defaults.per_host_enabled,
             connections,
             directory: defaults.directory.clone(),
             bandwidth: show_rate(defaults.bandwidth),
@@ -374,6 +379,7 @@ impl Settings {
             extract: self.extract,
             jobs: self.jobs.parse().map_err(|_| Error::Limits)?,
             per_host: self.per_host.parse().map_err(|_| Error::Limits)?,
+            per_host_enabled: self.per_host_enabled,
             connections: self.connections.parse().map_err(|_| Error::Limits)?,
             directory: self.directory.clone(),
             bandwidth: rate(&self.bandwidth)?,
@@ -435,6 +441,7 @@ impl App {
             Msg::Extract(value) => s.extract = value,
             Msg::Jobs(value) => s.jobs = value,
             Msg::Host(value) => s.per_host = value,
+            Msg::HostLimit(value) => s.per_host_enabled = value,
             Msg::Connections(value) => s.connections = value,
             Msg::Directory(value) => s.directory = value,
             Msg::Revert => *s = Settings::from(&self.cli.defaults),
@@ -454,16 +461,22 @@ impl App {
                 .padding(16)
                 .style(container::rounded_box)
         };
-        let queue = row![
-            field("Parallel jobs (1–256)", &s.jobs, Msg::Jobs),
-            field("Per host (1–256)", &s.per_host, Msg::Host),
-            field(
-                "Connections per job (1–16)",
-                &s.connections,
-                Msg::Connections
-            ),
+        let queue = column![
+            row![
+                field("Parallel jobs (1–256)", &s.jobs, Msg::Jobs),
+                field("Per host (1–256)", &s.per_host, Msg::Host),
+                field(
+                    "Connections per job (1–16)",
+                    &s.connections,
+                    Msg::Connections
+                ),
+            ]
+            .spacing(16),
+            checkbox(s.per_host_enabled)
+                .label("Limit downloads per host")
+                .on_toggle(Msg::HostLimit),
         ]
-        .spacing(16);
+        .spacing(10);
         let network = field("Global bandwidth limit", &s.bandwidth, Msg::Bandwidth);
         let files = column![
             text_input("Working directory", &s.directory).on_input(Msg::Directory),
@@ -550,6 +563,7 @@ mod tests {
         let _ = app.update_settings(Msg::Extract(true));
         let _ = app.update_settings(Msg::Jobs("8".into()));
         let _ = app.update_settings(Msg::Host("2".into()));
+        let _ = app.update_settings(Msg::HostLimit(true));
         let _ = app.update_settings(Msg::Connections("bad".into()));
         let _ = app.update_settings(Msg::Save);
         assert_eq!(app.cli.defaults, Defaults::default());
@@ -583,15 +597,7 @@ mod tests {
         assert!(!initial.light && !initial.extract);
         assert_eq!(
             initial.start_args(),
-            [
-                "start",
-                "--jobs",
-                "3",
-                "--per-host",
-                "1",
-                "--connections",
-                "1"
-            ]
+            ["start", "--jobs", "3", "--connections", "1"]
         );
         assert_eq!(initial.destination(&state), Ok(None));
         initial.save(&state).unwrap();
@@ -601,6 +607,7 @@ mod tests {
             extract: true,
             jobs: 16,
             per_host: 4,
+            per_host_enabled: true,
             connections: 16,
             ..Defaults::default()
         };
@@ -707,6 +714,14 @@ mod tests {
             (4, 2, 3)
         );
         assert!(loaded.light && !loaded.extract && loaded.bandwidth == 0);
+        assert!(loaded.per_host_enabled);
+        let forced =
+            r#"{"version":3,"light":false,"jobs":3,"per_host":1,"connections":1,"directory":""}"#;
+        let other = tempfile::tempdir().unwrap();
+        fs::write(other.path().join(FILE), forced).unwrap();
+        let unlimited = Defaults::read(other.path()).unwrap();
+        assert!(!unlimited.per_host_enabled);
+        assert!(!unlimited.start_args().contains(&"--per-host".to_owned()));
         loaded.save(temp.path()).unwrap();
         let saved: serde_json::Value =
             serde_json::from_slice(&fs::read(temp.path().join(FILE)).unwrap()).unwrap();

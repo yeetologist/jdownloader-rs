@@ -56,9 +56,17 @@ fn parses_all_controls_and_limits() -> Result<(), Error> {
         parsed(&["start"])?.command,
         Command::Start {
             jobs: 3,
-            per_host: 1,
+            per_host: 3,
             connections: 1,
             extract: false,
+            ..
+        }
+    ));
+    assert!(matches!(
+        parsed(&["start", "--per-host", "1"])?.command,
+        Command::Start {
+            jobs: 3,
+            per_host: 1,
             ..
         }
     ));

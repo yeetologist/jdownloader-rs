@@ -92,6 +92,8 @@ struct Settings {
     version: u8,
     jobs: u16,
     per_host: u16,
+    #[serde(default)]
+    per_host_enabled: bool,
     connections: u16,
     #[serde(default)]
     extract: bool,
@@ -112,17 +114,19 @@ fn defaults(root: &Path) -> Result<commands::Command, Error> {
     let mut bytes = Vec::new();
     File::open(path)?.take(MAX + 1).read_to_end(&mut bytes)?;
     let saved: Settings = serde_json::from_slice(&bytes).map_err(|_| Error::DaemonSettings)?;
-    if !matches!(saved.version, 1..=3) || bytes.len() as u64 > MAX {
+    if !matches!(saved.version, 1..=4) || bytes.len() as u64 > MAX {
         return Err(Error::DaemonSettings);
     }
-    let mut args = vec![
-        "--jobs".into(),
-        saved.jobs.to_string(),
-        "--per-host".into(),
-        saved.per_host.to_string(),
-        "--connections".into(),
-        saved.connections.to_string(),
-    ];
+    let limited = if saved.version < 4 {
+        saved.per_host != 1
+    } else {
+        saved.per_host_enabled
+    };
+    let mut args = vec!["--jobs".into(), saved.jobs.to_string()];
+    if limited {
+        args.extend(["--per-host".into(), saved.per_host.to_string()]);
+    }
+    args.extend(["--connections".into(), saved.connections.to_string()]);
     if let Some(network) = saved.network {
         for (name, value) in [
             "--connect-timeout",
@@ -192,6 +196,23 @@ mod tests {
                 ..
             }
         ));
+        fs::write(
+            &path,
+            r#"{"version":4,"jobs":5,"per_host":2,"per_host_enabled":false,"connections":4}"#,
+        )?;
+        assert!(matches!(
+            defaults(root)?,
+            Start {
+                jobs: 5,
+                per_host: 5,
+                ..
+            }
+        ));
+        fs::write(
+            &path,
+            r#"{"version":3,"jobs":5,"per_host":1,"connections":4}"#,
+        )?;
+        assert!(matches!(defaults(root)?, Start { per_host: 5, .. }));
         for invalid in [
             valid.replace(":5", ":256"),
             valid.replace(":1", ":99"),

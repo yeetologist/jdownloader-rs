@@ -202,3 +202,62 @@ fn collected_folder_places_promoted_output() -> io::Result<()> {
     );
     Ok(())
 }
+
+fn barrier_server(listener: TcpListener, expect: usize) -> thread::JoinHandle<io::Result<usize>> {
+    thread::spawn(move || {
+        let mut held = Vec::new();
+        let started = Instant::now();
+        while held.len() < expect && started.elapsed() < Duration::from_secs(3) {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    stream.set_nonblocking(false)?;
+                    let mut request = Vec::new();
+                    let mut byte = [0; 1];
+                    while !request.ends_with(b"\r\n\r\n") {
+                        stream.read_exact(&mut byte)?;
+                        request.push(byte[0]);
+                    }
+                    held.push(stream);
+                }
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                    thread::sleep(Duration::from_millis(5));
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        let concurrent = held.len();
+        for mut stream in held {
+            stream.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")?;
+        }
+        Ok(concurrent)
+    })
+}
+
+fn concurrent_same_host(start: &[&str]) -> io::Result<usize> {
+    let dir = tempfile::tempdir()?;
+    let state = dir.path().join("state");
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    listener.set_nonblocking(true)?;
+    let base = format!("http://{}", listener.local_addr()?);
+    for name in ["a.bin", "b.bin", "c.bin"] {
+        let out = dir.path().join(name);
+        let out = out.to_str().ok_or(io::ErrorKind::InvalidInput)?;
+        assert!(
+            cli(&state, &["add", &format!("{base}/{name}"), "--output", out])?
+                .status
+                .success()
+        );
+    }
+    let server = barrier_server(listener, 3);
+    let mut args = vec!["start", "--retries", "1"];
+    args.extend_from_slice(start);
+    let _ = cli(&state, &args)?;
+    server.join().map_err(|_| io::ErrorKind::Other)?
+}
+
+#[test]
+fn same_host_files_run_together_unless_limited() -> io::Result<()> {
+    assert_eq!(concurrent_same_host(&[])?, 3);
+    assert_eq!(concurrent_same_host(&["--per-host", "1"])?, 1);
+    Ok(())
+}

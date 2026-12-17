@@ -286,48 +286,6 @@ fn extracts_tar_and_gzip_to_explicit_destinations() -> Result {
 }
 
 #[test]
-fn auto_strips_only_the_archive_suffix_and_never_replaces_or_deletes() -> Result {
-    let tar = tar_bytes(&[("file", EntryType::Regular, b"data")])?;
-    for (name, bytes) in [
-        ("Part.1.TaR.Gz", gzip(&tar)?),
-        ("Part.1.TAR", tar),
-        ("Part.1.Zip", archive(&[("file", b"data")])?),
-    ] {
-        let dir = tempfile::tempdir()?;
-        let source = dir.path().join(name);
-        let dest = dir.path().join("Part.1");
-        fs::write(&source, &bytes)?;
-        assert_eq!(extract_auto(&source)?, dest);
-        assert_eq!(fs::read(dest.join("file"))?, b"data");
-        fs::write(dest.join("file"), b"old")?;
-        assert_eq!(extract_auto(&source), Err(Error::Exists));
-        assert_eq!(fs::read(dest.join("file"))?, b"old");
-        assert_eq!(fs::read(source)?, bytes);
-        assert_eq!(fs::read_dir(dir.path())?.count(), 2);
-    }
-    Ok(())
-}
-
-#[test]
-fn auto_refuses_unknown_extensions_and_unsafe_stems() -> Result {
-    let dir = tempfile::tempdir()?;
-    for name in ["item", "item.gz", "item.zip.part", "item.rar"] {
-        let source = dir.path().join(name);
-        fs::write(&source, archive(&[])?)?;
-        assert_eq!(extract_auto(&source), Err(Error::UnsupportedFormat));
-        assert!(source.is_file());
-    }
-    for name in [".zip", "..tar", "...tar.gz", "NUL.tar", "item .zip"] {
-        assert_eq!(
-            extract_auto(&dir.path().join(name)),
-            Err(Error::UnsafeEntry)
-        );
-    }
-    assert_eq!(fs::read_dir(dir.path())?.count(), 4);
-    Ok(())
-}
-
-#[test]
 fn rejects_tar_paths_aliases_and_special_entries_after_valid_files() -> Result {
     let first = ("first", EntryType::Regular, b"ok".as_slice());
     for name in [
@@ -338,6 +296,7 @@ fn rejects_tar_paths_aliases_and_special_entries_after_valid_files() -> Result {
         "C:/b",
         "a\\b",
         "NUL",
+        "hidden\0/../private",
         "FIRST",
         "first",
     ] {
@@ -407,5 +366,139 @@ fn bounds_tar_declared_sizes_depth_and_entire_gzip_stream() -> Result {
             Error::Limit
         );
     }
+    Ok(())
+}
+
+#[test]
+fn rejects_case_conflicts_with_implicit_directories_in_either_order() -> Result {
+    for (a, b) in [("a", "A/b"), ("A/b", "a"), ("A/b", "a/c")] {
+        let tar = tar_bytes(&[(a, EntryType::Regular, b""), (b, EntryType::Regular, b"")])?;
+        assert_eq!(rejected_as("private.tar", &tar)?, Error::UnsafeEntry);
+        assert_eq!(
+            rejected(&archive(&[(a, b""), (b, b"")])?)?,
+            Error::UnsafeEntry
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn rejects_ambiguous_ustar_headers() -> Result {
+    for field in ["prefix", "name", "linkname"] {
+        let mut header = Header::new_ustar();
+        header.set_path("item")?;
+        header.set_size(0);
+        let raw = header.as_ustar_mut().ok_or("expected ustar")?;
+        match field {
+            "prefix" => raw.prefix[..5].copy_from_slice(b"a\0../"),
+            "name" => raw.name[0] = 0xff,
+            _ => raw.linkname[0] = b'x',
+        }
+        header.set_cksum();
+        let mut builder = tar::Builder::new(Vec::new());
+        builder.append(&header, &[][..])?;
+        assert_eq!(
+            rejected_as("private.tar", &builder.into_inner()?)?,
+            Error::UnsafeEntry
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn bounds_tar_entry_count_even_for_empty_directories() -> Result {
+    let mut builder = tar::Builder::new(Vec::new());
+    for i in 0..4097 {
+        let mut header = Header::new_ustar();
+        header.set_path(format!("dir{i}"))?;
+        header.set_entry_type(EntryType::Directory);
+        header.set_size(0);
+        header.set_cksum();
+        builder.append(&header, &[][..])?;
+    }
+    assert_eq!(
+        rejected_as("private.tar", &builder.into_inner()?)?,
+        Error::Limit
+    );
+    Ok(())
+}
+
+#[test]
+fn auto_strips_only_the_archive_suffix_and_never_replaces_or_deletes() -> Result {
+    let tar = tar_bytes(&[("file", EntryType::Regular, b"data")])?;
+    for (name, bytes) in [
+        ("Part.1.TaR.Gz", gzip(&tar)?),
+        ("Part.1.TAR", tar),
+        ("Part.1.Zip", archive(&[("file", b"data")])?),
+    ] {
+        let dir = tempfile::tempdir()?;
+        let source = dir.path().join(name);
+        let dest = dir.path().join("Part.1");
+        fs::write(&source, &bytes)?;
+        assert_eq!(extract_auto(&source)?, dest);
+        assert_eq!(fs::read(dest.join("file"))?, b"data");
+        fs::write(dest.join("file"), b"old")?;
+        assert_eq!(extract_auto(&source), Err(Error::Exists));
+        assert_eq!(fs::read(dest.join("file"))?, b"old");
+        assert_eq!(fs::read(source)?, bytes);
+        assert_eq!(fs::read_dir(dir.path())?.count(), 2);
+    }
+    Ok(())
+}
+
+#[test]
+fn auto_refuses_unknown_extensions_and_unsafe_stems() -> Result {
+    let dir = tempfile::tempdir()?;
+    for name in ["item", "item.gz", "item.zip.part", "item.rar"] {
+        let source = dir.path().join(name);
+        fs::write(&source, archive(&[])?)?;
+        assert_eq!(extract_auto(&source), Err(Error::UnsupportedFormat));
+        assert!(source.is_file());
+    }
+    for name in [".zip", "..tar", "...tar.gz", "NUL.tar", "item .zip"] {
+        assert_eq!(
+            extract_auto(&dir.path().join(name)),
+            Err(Error::UnsafeEntry)
+        );
+    }
+    assert_eq!(fs::read_dir(dir.path())?.count(), 4);
+    Ok(())
+}
+
+#[test]
+fn auto_preserves_download_and_sibling_file_on_failure() -> Result {
+    let dir = tempfile::tempdir()?;
+    let source = dir.path().join("λ.part.tar.gz");
+    let sibling = dir.path().join("λ.part");
+    let mut bytes = gzip(&tar_bytes(&[("file", EntryType::Regular, b"data")])?)?;
+    bytes.pop();
+    fs::write(&source, &bytes)?;
+    assert!(extract_auto(&source).is_err());
+    assert!(!sibling.try_exists()?);
+    assert_eq!(fs::read_dir(dir.path())?.count(), 1);
+    fs::write(&sibling, b"keep")?;
+    assert_eq!(extract_auto(&source), Err(Error::Exists));
+    assert_eq!(fs::read(sibling)?, b"keep");
+    assert_eq!(fs::read(source)?, bytes);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn auto_rejects_source_links_and_dangling_siblings() -> Result {
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir()?;
+    let source = dir.path().join("item.tar");
+    let alias = dir.path().join("alias.tar");
+    let sibling = dir.path().join("item");
+    let bytes = tar_bytes(&[])?;
+    fs::write(&source, &bytes)?;
+    symlink(&source, &alias)?;
+    assert_eq!(extract_auto(&alias), Err(Error::UnsafeEntry));
+    assert!(!dir.path().join("alias").try_exists()?);
+    symlink("missing", &sibling)?;
+    assert_eq!(extract_auto(&source), Err(Error::Exists));
+    assert!(sibling.is_symlink());
+    assert_eq!(fs::read(source)?, bytes);
     Ok(())
 }

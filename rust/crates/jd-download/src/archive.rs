@@ -1,7 +1,7 @@
 use crate::publish::validate_name;
 use flate2::bufread::GzDecoder;
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fmt,
     fs::{self, File},
     io::{self, BufRead, BufReader, Read},
@@ -111,29 +111,40 @@ fn validate_path(path: &str) -> Result<(), Error> {
     Ok(())
 }
 
-fn create_dirs(root: &Path, path: &Path, dirs: &mut HashSet<PathBuf>) -> Result<(), Error> {
-    if path.as_os_str().is_empty() || dirs.contains(path) {
-        return Ok(());
-    }
-    if let Some(parent) = path.parent() {
-        create_dirs(root, parent, dirs)?;
-    }
-    if dirs.len() >= MAX_DIRECTORIES {
-        return Err(Error::Limit);
-    }
-    fs::create_dir(root.join(path))?;
-    dirs.insert(path.to_owned());
-    Ok(())
-}
-
 struct Extraction<'a> {
     root: &'a Path,
     remaining: u64,
     names: HashSet<String>,
-    dirs: HashSet<PathBuf>,
+    dirs: HashMap<String, PathBuf>,
 }
 
 impl Extraction<'_> {
+    fn create_dirs(&mut self, path: &Path) -> Result<(), Error> {
+        if path.as_os_str().is_empty() {
+            return Ok(());
+        }
+        let key = path.to_str().ok_or(Error::UnsafeEntry)?.to_lowercase();
+        if let Some(existing) = self.dirs.get(&key) {
+            return if existing == path {
+                Ok(())
+            } else {
+                Err(Error::UnsafeEntry)
+            };
+        }
+        if self.names.contains(&key) {
+            return Err(Error::UnsafeEntry);
+        }
+        if let Some(parent) = path.parent() {
+            self.create_dirs(parent)?;
+        }
+        if self.dirs.len() >= MAX_DIRECTORIES {
+            return Err(Error::Limit);
+        }
+        fs::create_dir(self.root.join(path))?;
+        self.dirs.insert(key, path.to_owned());
+        Ok(())
+    }
+
     fn write_entry(
         &mut self,
         name: &str,
@@ -151,7 +162,8 @@ impl Extraction<'_> {
         if self.names.len() >= MAX_ENTRIES || size > MAX_FILE || size > self.remaining {
             return Err(Error::Limit);
         }
-        if !self.names.insert(name.to_lowercase()) {
+        let key = name.to_lowercase();
+        if self.names.contains(&key) || (!directory && self.dirs.contains_key(&key)) {
             return Err(Error::UnsafeEntry);
         }
         let path = Path::new(name);
@@ -159,13 +171,9 @@ impl Extraction<'_> {
             if size != 0 {
                 return Err(invalid);
             }
-            create_dirs(self.root, path, &mut self.dirs)?;
+            self.create_dirs(path)?;
         } else {
-            create_dirs(
-                self.root,
-                path.parent().ok_or(Error::UnsafeEntry)?,
-                &mut self.dirs,
-            )?;
+            self.create_dirs(path.parent().ok_or(Error::UnsafeEntry)?)?;
             let mut output = File::create_new(self.root.join(path))?;
             let written = io::copy(&mut input.by_ref().take(size), &mut output)?;
             if written != size {
@@ -173,6 +181,7 @@ impl Extraction<'_> {
             }
             self.remaining -= written;
         }
+        self.names.insert(key);
         if input.read(&mut [0])? != 0 {
             return Err(invalid);
         }
@@ -213,21 +222,32 @@ fn unpack_zip(file: File, mut compressed: u64, stage: &mut Extraction<'_>) -> Re
     Ok(())
 }
 
+fn hidden_suffix(field: &[u8]) -> bool {
+    field.iter().skip_while(|&&b| b != 0).any(|&b| b != 0)
+}
+
+fn tar_path(header: &tar::Header) -> Result<String, Error> {
+    let kind = header.entry_type();
+    if !(kind.is_dir() || kind.is_file())
+        || header.link_name_bytes().is_some()
+        || hidden_suffix(&header.as_old().name)
+        || header.as_ustar().is_some_and(|h| hidden_suffix(&h.prefix))
+    {
+        return Err(Error::UnsafeEntry);
+    }
+    String::from_utf8(header.path_bytes().into_owned()).map_err(|_| Error::UnsafeEntry)
+}
+
 fn read_tar(input: &mut impl Read, stage: &mut Extraction<'_>) -> Result<(), Error> {
     let mut archive = tar::Archive::new(&mut *input);
     for entry in archive.entries()?.raw(true) {
-        let mut entry = entry.map_err(|_| Error::InvalidTar)?;
-        let kind = entry.header().entry_type();
-        if !kind.is_dir() && !kind.is_file() {
-            return Err(Error::UnsafeEntry);
-        }
-        let bytes = entry.path_bytes().into_owned();
-        let name = str::from_utf8(&bytes).map_err(|_| Error::UnsafeEntry)?;
+        let entry = entry.map_err(|_| Error::InvalidTar)?;
+        let name = tar_path(entry.header())?;
         stage.write_entry(
-            name,
-            kind.is_dir(),
+            &name,
+            entry.header().entry_type().is_dir(),
             entry.size(),
-            &mut entry,
+            entry,
             Error::InvalidTar,
         )?;
     }
@@ -267,7 +287,7 @@ fn unpack(file: File, root: &Path, format: Format) -> Result<(), Error> {
         root,
         remaining: MAX_TOTAL.min(MIB + MAX_RATIO * compressed),
         names: HashSet::new(),
-        dirs: HashSet::new(),
+        dirs: HashMap::new(),
     };
     match format {
         Format::Zip => unpack_zip(file, compressed, &mut stage),

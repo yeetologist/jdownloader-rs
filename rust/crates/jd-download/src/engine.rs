@@ -15,6 +15,7 @@ use std::{
 pub struct Transfer {
     pub plan: Plan,
     pub total: u64,
+    pub checks: crate::expect::Checks,
 }
 #[derive(Debug)]
 #[must_use]
@@ -31,6 +32,7 @@ pub enum Error {
     Open(io::Error),
     Resume(resume::Error),
     Destination(destination::Error),
+    Expected(crate::expect::Mismatch),
     Cancelled,
 }
 impl fmt::Display for Error {
@@ -43,6 +45,7 @@ impl fmt::Display for Error {
             Self::Open(e) => write!(f, "cannot reuse partial file: {e}"),
             Self::Resume(e) => write!(f, "transfer failed: {e}"),
             Self::Destination(e) => write!(f, "destination: {e}"),
+            Self::Expected(e) => e.fmt(f),
             Self::Cancelled => f.write_str("cancelled before publication"),
         }
     }
@@ -86,12 +89,14 @@ impl Transfer {
             return Err(Error::WrongResource);
         }
         let stage = reservation.stage(self.total).map_err(Error::Destination)?;
-        let mut writer = crate::integrity::HashWriter::new(stage);
+        let mut writer = crate::integrity::HashWriter::new(self.checks.tee(stage));
         crate::writecancel::copy(&mut done.file, &mut writer, self.total, token.clone())
             .map_err(Error::Copy)?;
         let staged = writer
             .finish(self.total, self.plan.digest)
-            .map_err(Error::Verify)?;
+            .map_err(Error::Verify)?
+            .finish()
+            .map_err(Error::Expected)?;
         if token.is_cancelled() {
             return Err(Error::Cancelled);
         }

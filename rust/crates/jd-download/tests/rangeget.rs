@@ -35,6 +35,7 @@ async fn reopen_only_reuses_confirmed_segments_of_the_same_resource()
             validator: Validator::capture(StatusCode::OK, &headers)?,
             reservation: root.reserve("out", Collision::Fail)?,
             token: &token,
+            checks: jd_download::expect::Checks::default(),
         })
     };
     let reply = |start: usize, end: usize| {

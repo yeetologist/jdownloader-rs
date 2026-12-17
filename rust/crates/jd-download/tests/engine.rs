@@ -30,6 +30,7 @@ fn transfer() -> Result<Transfer> {
             digest: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad".parse()?,
         },
         total: 3,
+        checks: jd_download::expect::Checks::default(),
     })
 }
 fn expected(start: u64) -> Result<Expected> {

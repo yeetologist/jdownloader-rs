@@ -29,6 +29,7 @@ pub struct Input<'a> {
     pub validator: Validator,
     pub reservation: Reservation,
     pub token: &'a CancelToken,
+    pub checks: crate::expect::Checks,
 }
 
 #[derive(Debug)]
@@ -89,9 +90,9 @@ impl From<engine::Error> for Error {
                 Self::Checkpoint
             }
             engine::Error::Resume(resume::Error::Fetch(_) | resume::Error::Copy(_)) => Self::Fetch,
-            engine::Error::Verify(_) | engine::Error::Resume(resume::Error::Verify(_)) => {
-                Self::Integrity
-            }
+            engine::Error::Verify(_)
+            | engine::Error::Expected(_)
+            | engine::Error::Resume(resume::Error::Verify(_)) => Self::Integrity,
             engine::Error::Destination(_) | engine::Error::Copy(_) => Self::Publication,
             _ => Self::Transfer,
         }
@@ -200,6 +201,7 @@ pub async fn run(
             digest: input.digest,
             segment_size: 1024 * 1024,
         },
+        checks: input.checks,
     };
     let mut published = transfer
         .run(

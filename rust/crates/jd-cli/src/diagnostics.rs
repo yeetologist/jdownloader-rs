@@ -241,6 +241,11 @@ impl Failure {
             }
             Error::Destination(_) => Self::new(Category::Storage, "-"),
             Error::Integrity(e) => Self::integrity(e),
+            Error::Expected(e) => {
+                Self::new(Category::Integrity, format!("{:?}", e.kind).to_lowercase())
+            }
+            Error::Size => Self::new(Category::Integrity, "length"),
+            Error::WebPage => Self::new(Category::Http, "page"),
             Error::Probe(e) => Self::probe(e),
             Error::Range(e) => Self::rangeget(e),
             Error::Segments(e) => Self::segments(e),

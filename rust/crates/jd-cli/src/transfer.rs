@@ -5,6 +5,7 @@ use jd_download::{
     catalog::{Job, State},
     checkpoint::JobId,
     destination::{self, Reservation},
+    expect::{self, Checks, Expected},
     integrity::{Digest, HashWriter},
     monitor::Monitor,
     probe::{self, Probe, Response},
@@ -45,6 +46,8 @@ struct Transfer<'a> {
     token: &'a CancelToken,
     session: Session,
     target: Target,
+    checks: Checks,
+    expected_size: Option<u64>,
 }
 
 #[derive(Clone)]
@@ -150,9 +153,12 @@ impl Runtime {
             token,
             session: Session::with_timeouts(self.timeouts)?,
             target: Target::new(&job.url)?,
+            checks: Checks::default(),
+            expected_size: None,
         };
         let connections = transfer.connections();
         let probe = probe::probe(|headers| transfer.get(headers))?;
+        transfer.inspect(&probe)?;
         transfer.reserve_space(&probe, &slot)?;
         match probe {
             Probe::Full(response) if !response.headers().contains_key(header::CONTENT_LENGTH) => {
@@ -166,7 +172,9 @@ impl Runtime {
                 };
                 transfer.publish(slot, body, total, job.digest)
             }
-            Probe::Ranges { total, validator } => {
+            Probe::Ranges {
+                total, validator, ..
+            } => {
                 if connections > 1
                     && let Some(digest) = job.digest
                 {
@@ -197,6 +205,27 @@ fn provider_limit(requested: usize, bunkr: bool, gofile: bool) -> usize {
 }
 
 impl Transfer<'_> {
+    fn inspect(&mut self, probe: &Probe) -> Result {
+        let (status, headers) = match probe {
+            Probe::Full(response) => (response.status(), response.headers()),
+            Probe::Ranges { headers, .. } => (http::StatusCode::PARTIAL_CONTENT, headers),
+        };
+        let direct = self.target.page.is_none() && self.target.gofile.is_none();
+        if direct && expect::looks_like_page(headers) {
+            return Err(Error::WebPage);
+        }
+        if let Some(file) = &self.target.gofile {
+            self.checks.add(file.md5().and_then(Expected::provider_md5));
+            if let (Probe::Full(response), Some(size)) = (probe, file.size())
+                && !response.headers().contains_key(header::CONTENT_LENGTH)
+            {
+                self.expected_size = Some(size);
+            }
+        }
+        self.checks.add(expect::from_headers(status, headers));
+        Ok(())
+    }
+
     fn connections(&self) -> usize {
         provider_limit(
             self.runtime.connections,
@@ -324,6 +353,7 @@ impl Transfer<'_> {
         let token = self.token;
         let monitor = &self.runtime.monitor;
         let expected = self.job.digest;
+        let checks = self.checks.clone();
         let md5 = self
             .target
             .gofile
@@ -358,6 +388,7 @@ impl Transfer<'_> {
                 validator,
                 reservation: slot,
                 token,
+                checks,
             };
             let published = runtime.block_on(rangeget::run(input, fetch))?;
             if published.cleanup.is_err() {
@@ -401,7 +432,7 @@ impl Transfer<'_> {
             return Err(Error::Path);
         }
         let stage = Stage::new(parent, u64::MAX / 8).map_err(destination::Error::Stage)?;
-        let mut writer = HashWriter::new(stage);
+        let mut writer = HashWriter::new(self.checks.tee(stage));
         let mut reader = Cancellable::new(body, self.token.clone());
         let mut buffer = vec![0; STREAM_BUFFER];
         loop {
@@ -418,7 +449,11 @@ impl Transfer<'_> {
             );
         }
         let total = writer.bytes_hashed();
+        if self.expected_size.is_some_and(|size| size != total) {
+            return Err(Error::Size);
+        }
         let (stage, digest) = writer.complete(total, self.job.digest)?;
+        let stage = stage.finish()?;
         let sealed = stage.seal(total).map_err(destination::Error::Stage)?;
         self.record(total, digest)?;
         publish::publish(sealed, slot.name(), Collision::Fail)
@@ -433,9 +468,10 @@ impl Transfer<'_> {
         total: u64,
         expected: Option<Digest>,
     ) -> Result {
-        let mut writer = HashWriter::new(slot.stage(total)?);
+        let mut writer = HashWriter::new(self.checks.tee(slot.stage(total)?));
         io::copy(&mut Cancellable::new(body, self.token.clone()), &mut writer)?;
         let (stage, digest) = writer.complete(total, expected)?;
+        let stage = stage.finish()?;
         self.record(total, digest)?;
         stage.publish()?;
         Ok(())
@@ -499,6 +535,7 @@ impl Read for Measured<'_> {
 mod tests {
     use super::*;
     use jd_download::bunkr::Failure;
+    use jd_download::{catalog::State, checkpoint::JobId};
     use std::{cell::RefCell, collections::VecDeque};
     use url::Url;
 
@@ -745,7 +782,10 @@ mod tests {
                 NOW,
             )
         };
-        let Probe::Ranges { total, validator } = probe::probe(&mut fetch).unwrap() else {
+        let Probe::Ranges {
+            total, validator, ..
+        } = probe::probe(&mut fetch).unwrap()
+        else {
             panic!("expected ranges");
         };
         assert_eq!(total, data.len() as u64);
@@ -802,7 +842,10 @@ mod tests {
                 NOW,
             )
         };
-        let Probe::Ranges { total, validator } = probe::probe(&mut fetch).unwrap() else {
+        let Probe::Ranges {
+            total, validator, ..
+        } = probe::probe(&mut fetch).unwrap()
+        else {
             panic!("expected ranges");
         };
         let input = probe::Input {
@@ -815,5 +858,80 @@ mod tests {
             .build()
             .unwrap();
         assert!(runtime.block_on(probe::resume(input, &mut fetch)).is_err());
+    }
+
+    fn full_response_outcomes(
+        checks: Checks,
+        expected_size: Option<u64>,
+        length: bool,
+    ) -> (bool, bool) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("state");
+        std::fs::create_dir_all(&root).unwrap();
+        let output = dir.path().join("out.bin");
+        let runtime = Runtime {
+            limits: Limits::open(&root).unwrap(),
+            monitor: Monitor::open(&root).unwrap(),
+            connections: 1,
+            extract: false,
+            timeouts: Timeouts::default(),
+            retry: Policy::default(),
+        };
+        let job = Job {
+            id: JobId(1),
+            url: "http://127.0.0.1:9/out.bin".into(),
+            output: output.clone(),
+            digest: None,
+            state: State::Running,
+        };
+        let token = CancelToken::default();
+        let transfer = Transfer {
+            runtime: &runtime,
+            job: &job,
+            dir: &root.join("1"),
+            token: &token,
+            session: Session::new().unwrap(),
+            target: Target {
+                url: Url::parse(&job.url).unwrap(),
+                page: None,
+                gofile: None,
+            },
+            checks,
+            expected_size,
+        };
+        std::fs::create_dir_all(root.join("1")).unwrap();
+        let slot = reserve(&output).unwrap();
+        let result = if length {
+            transfer.publish(slot, &b"abc"[..], 3, None)
+        } else {
+            transfer.stream(&slot, &b"abc"[..])
+        };
+        (result.is_ok(), output.exists())
+    }
+
+    #[test]
+    fn provider_checksum_and_size_apply_to_full_responses() {
+        let wrong = || {
+            let mut checks = Checks::default();
+            checks.add(Expected::provider_md5("0123456789abcdef0123456789abcdef"));
+            checks
+        };
+        let right = || {
+            let mut checks = Checks::default();
+            checks.add(Expected::provider_md5("900150983cd24fb0d6963f7d28e17f72"));
+            checks
+        };
+        assert_eq!(full_response_outcomes(wrong(), None, true), (false, false));
+        assert_eq!(full_response_outcomes(wrong(), None, false), (false, false));
+        assert_eq!(full_response_outcomes(right(), None, true), (true, true));
+        assert_eq!(full_response_outcomes(right(), None, false), (true, true));
+        assert_eq!(
+            full_response_outcomes(Checks::default(), Some(5), false),
+            (false, false)
+        );
+        assert_eq!(
+            full_response_outcomes(Checks::default(), Some(3), false),
+            (true, true)
+        );
     }
 }

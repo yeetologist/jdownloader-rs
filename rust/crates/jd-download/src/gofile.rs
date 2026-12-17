@@ -554,6 +554,7 @@ fn stale(response: &Response) -> bool {
 #[derive(Clone)]
 pub struct File {
     md5: Option<String>,
+    size: Option<u64>,
     page: Url,
     password: Option<Password>,
     current: Arc<Mutex<(Url, HeaderValue)>>,
@@ -591,6 +592,7 @@ impl File {
             page: url.clone(),
             password,
             md5: entry.md5,
+            size: entry.size.filter(|s| *s > 0),
             current: Arc::new(Mutex::new((entry.link, cookie))),
         })
     }
@@ -598,6 +600,11 @@ impl File {
     #[must_use]
     pub fn md5(&self) -> Option<&str> {
         self.md5.as_deref()
+    }
+
+    #[must_use]
+    pub const fn size(&self) -> Option<u64> {
+        self.size
     }
 
     pub fn get(&self, client: &Client, headers: &HeaderMap) -> io::Result<Response> {

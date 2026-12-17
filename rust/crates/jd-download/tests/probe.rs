@@ -34,7 +34,10 @@ fn negotiates_known_length_and_validator() -> Test {
             .body(body(b"a"))
             .map_err(io::Error::other)
     })?;
-    let Probe::Ranges { total, validator } = result else {
+    let Probe::Ranges {
+        total, validator, ..
+    } = result
+    else {
         return Err("expected ranges".into());
     };
     assert_eq!(total, 7);

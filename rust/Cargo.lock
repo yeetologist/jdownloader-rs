@@ -1403,7 +1403,9 @@ name = "jd-download"
 version = "0.1.0"
 dependencies = [
  "async-channel",
+ "base64 0.22.1",
  "bytes",
+ "crc32c",
  "flate2",
  "fs4",
  "http",
@@ -1415,6 +1417,7 @@ dependencies = [
  "scraper",
  "serde_json",
  "sevenz-rust2",
+ "sha1_smol",
  "sha2",
  "tar",
  "tempfile",

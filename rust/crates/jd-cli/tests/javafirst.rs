@@ -1,0 +1,151 @@
+use std::{
+    fs,
+    io::{self, Read, Write},
+    net::TcpListener,
+    path::Path,
+    process::{Command, Output, Stdio},
+    thread,
+    time::{Duration, Instant},
+};
+
+const TIMEOUT: Duration = Duration::from_secs(15);
+
+fn cli(state: &Path, args: &[&str]) -> io::Result<Output> {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_jd-cli"))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .arg("--state")
+        .arg(state)
+        .args(args)
+        .spawn()?;
+    let started = Instant::now();
+    loop {
+        if child.try_wait()?.is_some() {
+            return child.wait_with_output();
+        }
+        if started.elapsed() > TIMEOUT {
+            child.kill()?;
+            child.wait()?;
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn serve(
+    listener: TcpListener,
+    head: String,
+    body: &'static [u8],
+    count: usize,
+) -> thread::JoinHandle<io::Result<Vec<String>>> {
+    thread::spawn(move || {
+        let mut seen = Vec::new();
+        let started = Instant::now();
+        while seen.len() < count && started.elapsed() < TIMEOUT {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    stream.set_nonblocking(false)?;
+                    stream.set_read_timeout(Some(TIMEOUT))?;
+                    let mut request = Vec::new();
+                    let mut byte = [0; 1];
+                    while !request.ends_with(b"\r\n\r\n") {
+                        stream.read_exact(&mut byte)?;
+                        request.push(byte[0]);
+                    }
+                    let text = String::from_utf8_lossy(&request).to_ascii_lowercase();
+                    seen.push(
+                        text.lines()
+                            .find(|l| l.starts_with("range:"))
+                            .unwrap_or("-")
+                            .to_owned(),
+                    );
+                    stream.write_all(format!("HTTP/1.1 200 OK\r\n{head}Content-Length: {}\r\nConnection: close\r\n\r\n", body.len()).as_bytes())?;
+                    stream.write_all(body)?;
+                }
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                    thread::sleep(Duration::from_millis(5));
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(seen)
+    })
+}
+
+fn queued(
+    name: &str,
+    head: &str,
+    body: &'static [u8],
+) -> io::Result<(bool, String, Option<Vec<u8>>)> {
+    let dir = tempfile::tempdir()?;
+    let state = dir.path().join("state");
+    let output = dir.path().join(name);
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    listener.set_nonblocking(true)?;
+    let url = format!("http://{}/{name}", listener.local_addr()?);
+    let out = output.to_str().ok_or(io::ErrorKind::InvalidInput)?;
+    assert!(
+        cli(&state, &["add", &url, "--output", out])?
+            .status
+            .success()
+    );
+    let server = serve(listener, head.to_owned(), body, 1);
+    let started = cli(&state, &["start"])?;
+    server.join().map_err(|_| io::ErrorKind::Other)??;
+    let listed = String::from_utf8_lossy(&cli(&state, &["list"])?.stdout).into_owned();
+    Ok((started.status.success(), listed, fs::read(&output).ok()))
+}
+
+#[test]
+fn html_error_page_is_not_published_as_archive() -> io::Result<()> {
+    let (ok, listed, file) = queued(
+        "archive.zip",
+        "Content-Type: text/html\r\n",
+        b"<html>offline</html>",
+    )?;
+    assert!(!ok);
+    assert!(listed.contains("Failed"), "{listed}");
+    assert_eq!(file, None);
+    Ok(())
+}
+
+#[test]
+fn html_attachment_is_still_a_file() -> io::Result<()> {
+    let (ok, listed, file) = queued(
+        "page.html",
+        "Content-Type: text/html\r\nContent-Disposition: attachment; filename=\"page.html\"\r\n",
+        b"<html>page</html>",
+    )?;
+    assert!(ok);
+    assert!(listed.contains("Completed"), "{listed}");
+    assert_eq!(file.as_deref(), Some(&b"<html>page</html>"[..]));
+    Ok(())
+}
+
+#[test]
+fn google_hash_mismatch_blocks_publication() -> io::Result<()> {
+    let (ok, listed, file) = queued(
+        "data.bin",
+        "Content-Type: application/octet-stream\r\nX-Goog-Hash: md5=1B2M2Y8AsgTpgAmY7PhCfg==\r\n",
+        b"abc",
+    )?;
+    assert!(!ok);
+    assert!(listed.contains("Failed"), "{listed}");
+    assert_eq!(file, None);
+    Ok(())
+}
+
+#[test]
+fn google_hash_match_and_untrusted_zero_publish() -> io::Result<()> {
+    for hash in [
+        "md5=kAFQmDzST7DWlj99KOF/cg==",
+        "md5=AAAAAAAAAAAAAAAAAAAAAA==",
+    ] {
+        let head = format!("Content-Type: application/octet-stream\r\nX-Goog-Hash: {hash}\r\n");
+        let (ok, listed, file) = queued("data.bin", &head, b"abc")?;
+        assert!(ok, "{hash}");
+        assert!(listed.contains("Completed"), "{listed}");
+        assert_eq!(file.as_deref(), Some(&b"abc"[..]));
+    }
+    Ok(())
+}

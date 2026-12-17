@@ -94,6 +94,12 @@ enum Error {
     Length,
     #[error("download failed: {0}")]
     Run(#[source] runner::Error),
+    #[error(transparent)]
+    Expected(#[from] jd_download::expect::Mismatch),
+    #[error("server returned a web page instead of a file")]
+    WebPage,
+    #[error("received size differs from the provider's verified size")]
+    Size,
 }
 
 struct Download {

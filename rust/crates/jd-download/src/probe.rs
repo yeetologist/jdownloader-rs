@@ -24,7 +24,11 @@ pub type Response = http::Response<Body>;
 
 pub enum Probe {
     Full(Response),
-    Ranges { total: u64, validator: Validator },
+    Ranges {
+        total: u64,
+        validator: Validator,
+        headers: HeaderMap,
+    },
 }
 
 #[derive(Debug)]
@@ -83,7 +87,11 @@ pub fn probe(mut fetch: impl FnMut(&HeaderMap) -> io::Result<Response>) -> Resul
             match Validator::capture(status, response.headers()) {
                 Ok(validator) => {
                     if let Some(total) = segment.total() {
-                        return Ok(Probe::Ranges { total, validator });
+                        return Ok(Probe::Ranges {
+                            total,
+                            validator,
+                            headers: response.headers().clone(),
+                        });
                     }
                 }
                 Err(

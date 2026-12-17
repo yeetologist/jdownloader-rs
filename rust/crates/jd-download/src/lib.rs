@@ -17,6 +17,7 @@ pub mod expect;
 pub mod gofile;
 pub mod grab;
 pub mod integrity;
+pub mod legacy_import;
 pub mod lifecycle;
 pub mod local;
 pub mod metadata;

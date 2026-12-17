@@ -673,6 +673,7 @@ fn entry(m: &Model, previewing: bool) -> Element<'_, Message> {
             Msg::Preview
         ),
         run(m, "Collect", Command::Grab),
+        run(m, "Grab selected", Command::FetchSelected).style(button::secondary),
         run(m, "Grab all", Command::Fetch).style(button::secondary)
     ]
     .spacing(8)
@@ -744,7 +745,7 @@ impl App {
         let mut body = column![
             sub_tabs,
             entry(m, state.preview.is_some()),
-            text("Preview, filters and naming are local. Collect stays local. Grab all detects direct, Bunkr and GoFile links, deduplicates them and expands albums and shares online. Check and queueing file pages can contact sites.").size(14)
+            text("Preview, filters and naming are local. Collect stays local. Grab all detects direct, Bunkr, GoFile, Pixeldrain and Filester links, deduplicates them and expands albums, lists and folders online; Grab selected resolves a specific #item album entry. Check and queueing file pages can contact sites.").size(14)
         ].spacing(8);
         if let Some(info) = &state.preview {
             body = body.push(text(info).size(14));

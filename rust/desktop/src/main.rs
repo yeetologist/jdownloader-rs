@@ -276,7 +276,10 @@ impl App {
                 }
             }
             Message::Run(command) if model.begin(command) => {
-                let input = if matches!(command, Command::Grab | Command::Fetch) {
+                let input = if matches!(
+                    command,
+                    Command::Grab | Command::Fetch | Command::FetchSelected
+                ) {
                     model.input.clone()
                 } else {
                     String::new()

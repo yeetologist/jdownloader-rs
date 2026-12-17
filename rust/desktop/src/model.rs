@@ -36,6 +36,7 @@ pub enum Command {
     Control(u64, Action),
     Grab,
     Fetch,
+    FetchSelected,
     Promote(u64),
     PromoteAll,
     Clear,
@@ -183,7 +184,9 @@ impl Model {
                     && !self.polling
                     && self.data.jobs.values().any(|job| job.state == "Queued")
             }
-            Command::Grab | Command::Fetch => self.idle() && !self.input.trim().is_empty(),
+            Command::Grab | Command::Fetch | Command::FetchSelected => {
+                self.idle() && !self.input.trim().is_empty()
+            }
             Command::Promote(id) => {
                 self.idle()
                     && self
@@ -227,7 +230,7 @@ impl Model {
             return;
         }
         self.notice = match command {
-            Command::Grab | Command::Fetch => {
+            Command::Grab | Command::Fetch | Command::FetchSelected => {
                 self.input.clear();
                 "Collection finished. Review the inbox below."
             }

@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "JDownloader Companion",
+  "version": "0.1.0",
+  "description": "User-initiated link collection and Native Messaging bridge for JDownloader Rust.",
+  "permissions": [
+    "contextMenus",
+    "activeTab",
+    "scripting",
+    "storage",
+    "nativeMessaging"
+  ],
+  "optional_permissions": [
+    "downloads"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "JDownloader Companion"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'"
+  }
+}

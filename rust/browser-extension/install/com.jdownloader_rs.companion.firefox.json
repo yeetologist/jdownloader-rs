@@ -1,0 +1,9 @@
+{
+  "name": "com.jdownloader_rs.companion",
+  "description": "JDownloader Rust Native Messaging companion host",
+  "path": "/ABSOLUTE/PATH/TO/jd-browser-host",
+  "type": "stdio",
+  "allowed_extensions": [
+    "jdownloader-companion@jdownloader-rs.local"
+  ]
+}

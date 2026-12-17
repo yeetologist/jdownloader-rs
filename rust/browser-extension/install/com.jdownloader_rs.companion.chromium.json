@@ -1,0 +1,9 @@
+{
+  "name": "com.jdownloader_rs.companion",
+  "description": "JDownloader Rust Native Messaging companion host",
+  "path": "/ABSOLUTE/PATH/TO/jd-browser-host",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://REPLACE_WITH_32_CHAR_EXTENSION_ID/"
+  ]
+}

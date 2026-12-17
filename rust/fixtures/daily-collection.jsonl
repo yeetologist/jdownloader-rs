@@ -1,0 +1,15 @@
+{"kind":"pattern","id":0,"pattern":"*.mp4","use_regex":false,"match_type":"CONTAINS","input":"clip.MP4","matched":true}
+{"kind":"pattern","id":1,"pattern":"*.mp4","use_regex":false,"match_type":"CONTAINS","input":"clip.mkv","matched":false}
+{"kind":"pattern","id":2,"pattern":"file?.zip","use_regex":false,"match_type":"EQUALS","input":"file1.zip","matched":true}
+{"kind":"pattern","id":3,"pattern":"file?.zip","use_regex":false,"match_type":"EQUALS","input":"file12.zip","matched":false}
+{"kind":"pattern","id":4,"pattern":"sample*","use_regex":false,"match_type":"CONTAINS","input":"Sample_01.mkv","matched":true}
+{"kind":"pattern","id":5,"pattern":"^ep(\\d+)\\.mkv$","use_regex":true,"match_type":"CONTAINS","input":"EP04.mkv","matched":true}
+{"kind":"pattern","id":6,"pattern":"promo","use_regex":false,"match_type":"CONTAINS_NOT","input":"video_promo.mp4","matched":false}
+{"kind":"pattern","id":7,"pattern":"promo","use_regex":false,"match_type":"CONTAINS_NOT","input":"video_main.mp4","matched":true}
+{"kind":"pattern","id":8,"pattern":"exact.bin","use_regex":false,"match_type":"EQUALS","input":"EXACT.BIN","matched":true}
+{"kind":"pattern","id":9,"pattern":"exact.bin","use_regex":false,"match_type":"EQUALS_NOT","input":"other.bin","matched":true}
+{"kind":"packagizer","case":"multi_rule_override","filename":"special_pack_clean.zip","package":"Special-Archives-special_pack","folder":"/downloads/<jd:packagename>","priority":"HIGHEST","comment":"matched-r1+r2","auto_extract":"TRUE"}
+{"kind":"packagizer","case":"stop_after_rule","filename":"stopme.bin","package":"Stopped","priority":"DEFAULT"}
+{"kind":"filter","case":"unknown_size","drop_by_url":false,"drop_by_file":false}
+{"kind":"filter","case":"small_and_restore","dropped":true,"matched_id":"deny-small","dropped_after_restore":false}
+{"kind":"filter","case":"thumb_filename","dropped":true,"matched_id":"deny-thumb"}

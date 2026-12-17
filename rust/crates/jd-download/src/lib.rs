@@ -35,6 +35,7 @@ pub mod resume;
 pub mod retry;
 pub mod rollback;
 pub mod runner;
+pub mod schedule;
 pub mod scheduler;
 pub mod segments;
 pub mod session;

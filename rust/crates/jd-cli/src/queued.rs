@@ -166,6 +166,7 @@ pub(crate) async fn locked(root: &Path, command: Command) -> Result {
         }
         Command::Check(id) => {
             let urls = links(root).await?;
+            drop(lock);
             let url = resolve_page(link(&urls, id)?.clone())?;
             let info = match url.dynamic {
                 Some(file) => jd_download::metadata::check_bunkr(&file)?,

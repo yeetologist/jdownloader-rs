@@ -355,6 +355,10 @@ impl Settings {
         self.directory.clone()
     }
 
+    pub fn auto_analyze_paste(&self) -> bool {
+        self.auto_analyze_paste
+    }
+
     pub fn load(cli: &mut Cli) -> Self {
         let notice = match Defaults::read(&cli.state) {
             Ok(values) => {
@@ -450,7 +454,11 @@ impl App {
             Msg::AutoAnalyze(value) => s.auto_analyze_paste = value,
             Msg::Import | Msg::Export | Msg::Reset => s.backup(&msg, &self.cli.defaults),
             Msg::Applied(result) => {
+                let ok = result.is_ok();
                 s.notice = Some(result.map(|()| "Settings saved.").map_err(|_| Error::Apply));
+                if ok {
+                    return self.update_media(crate::media::Msg::CheckTools);
+                }
             }
             Msg::Save => {
                 if let Err(error) = s.apply(&mut self.cli) {

@@ -5,7 +5,7 @@ use iced::{
     widget::{button, checkbox, column, container, pick_list, row, scrollable, text, text_input},
 };
 use serde::Deserialize;
-use std::path::PathBuf;
+use std::{collections::BTreeMap, path::PathBuf};
 
 pub const QUALITY_OPTIONS: &[&str] = &[
     "best",
@@ -103,6 +103,19 @@ pub struct MediaEntry {
     pub selected: bool,
 }
 
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+pub struct QueuedMediaDto {
+    pub job_id: u64,
+    pub extractor: String,
+    pub media_id: String,
+    pub public_url: String,
+    pub title: String,
+    pub duration_secs: Option<u64>,
+    pub variant_key: String,
+    pub playlist_id: Option<String>,
+    pub playlist_index: Option<u32>,
+}
+
 #[derive(Clone, Debug)]
 pub struct MediaAddSpec {
     pub url: String,
@@ -137,6 +150,8 @@ pub enum Msg {
     ClearEntries,
     CheckTools,
     ToolsChecked(Result<Box<ToolSuiteDto>, String>),
+    RefreshQueued,
+    QueuedListed(Result<Vec<QueuedMediaDto>, String>),
 }
 
 pub struct State {
@@ -152,6 +167,8 @@ pub struct State {
     pub status: Option<String>,
     pub error: Option<String>,
     pub tools: Option<ToolSuiteDto>,
+    pub queued_media: BTreeMap<u64, QueuedMediaDto>,
+    pub last_auto_url: String,
 }
 
 impl Default for State {
@@ -169,6 +186,8 @@ impl Default for State {
             status: None,
             error: None,
             tools: None,
+            queued_media: BTreeMap::new(),
+            last_auto_url: String::new(),
         }
     }
 }
@@ -176,6 +195,33 @@ impl Default for State {
 impl State {
     pub fn is_mixed_playlist_url(raw: &str) -> bool {
         raw.contains("list=") && raw.contains("v=")
+    }
+
+    pub fn should_auto_analyze(&self, raw: &str, enabled: bool) -> bool {
+        if !enabled || self.busy {
+            return false;
+        }
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || trimmed == self.last_auto_url {
+            return false;
+        }
+        reqwest::Url::parse(trimmed)
+            .is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.has_host())
+    }
+
+    pub fn tool_summary(&self) -> (&'static str, bool) {
+        let Some(suite) = &self.tools else {
+            return ("Media tools", true);
+        };
+        if suite.ytdlp.available && suite.ffmpeg.available && suite.ffprobe.available {
+            ("Media: ready", true)
+        } else {
+            ("Media: missing tools", false)
+        }
+    }
+
+    pub fn apply_queued_list(&mut self, items: Vec<QueuedMediaDto>) {
+        self.queued_media = items.into_iter().map(|item| (item.job_id, item)).collect();
     }
 
     pub fn entry_from_info(info: MediaInfoDto, default_quality: &str) -> MediaEntry {
@@ -294,6 +340,10 @@ fn format_bytes(bytes: u64) -> String {
     }
 }
 
+pub fn format_duration_display(secs: Option<u64>) -> String {
+    format_duration(secs)
+}
+
 fn format_duration(secs: Option<u64>) -> String {
     let Some(s) = secs else {
         return "--:--".to_owned();
@@ -313,7 +363,14 @@ impl App {
         match msg {
             Msg::UrlChanged(v) => {
                 self.media.mixed_prompt = State::is_mixed_playlist_url(&v);
+                let auto = self
+                    .media
+                    .should_auto_analyze(&v, self.settings.auto_analyze_paste());
                 self.media.url = v;
+                if auto {
+                    self.media.last_auto_url = self.media.url.trim().to_owned();
+                    return self.start_media_inspect(false);
+                }
             }
             Msg::Analyze => return self.start_media_inspect(false),
             Msg::AnalyzePlaylist => return self.start_media_inspect(true),
@@ -377,6 +434,18 @@ impl App {
                 }
                 Err(err) => self.media.error = Some(err),
             },
+            Msg::RefreshQueued => {
+                let cli = self.cli.clone();
+                return Task::perform(
+                    async move {
+                        let raw = cli.media_list().await.map_err(|e| e.to_string())?;
+                        serde_json::from_str::<Vec<QueuedMediaDto>>(&raw).map_err(|e| e.to_string())
+                    },
+                    |r| Message::Media(Msg::QueuedListed(r)),
+                );
+            }
+            Msg::QueuedListed(Ok(items)) => self.media.apply_queued_list(items),
+            Msg::QueuedListed(Err(_)) => (),
         }
         Task::none()
     }
@@ -680,6 +749,60 @@ mod tests {
         assert_eq!(state.entries[0].quality, "720p");
         assert_eq!(state.entries[0].audio, "mp3_320");
     }
+
+    #[test]
+    fn auto_analyze_tool_summary_and_queued_media_mapping() {
+        let mut state = State::default();
+        assert_eq!(state.tool_summary(), ("Media tools", true));
+        assert!(!state.should_auto_analyze("https://example.invalid/watch?v=1", false));
+        assert!(state.should_auto_analyze("https://example.invalid/watch?v=1", true));
+        assert!(!state.should_auto_analyze("not-a-url", true));
+        state.last_auto_url = "https://example.invalid/watch?v=1".to_owned();
+        assert!(!state.should_auto_analyze("https://example.invalid/watch?v=1", true));
+
+        state.tools = Some(ToolSuiteDto {
+            ytdlp: ToolInfoDto {
+                available: false,
+                path: None,
+                source: None,
+                version: None,
+                diagnostic: Some("missing".to_owned()),
+            },
+            ffmpeg: ToolInfoDto {
+                available: true,
+                path: None,
+                source: None,
+                version: None,
+                diagnostic: None,
+            },
+            ffprobe: ToolInfoDto {
+                available: true,
+                path: None,
+                source: None,
+                version: None,
+                diagnostic: None,
+            },
+            gpu: GpuDto::default(),
+        });
+        assert_eq!(state.tool_summary(), ("Media: missing tools", false));
+
+        state.apply_queued_list(vec![QueuedMediaDto {
+            job_id: 7,
+            extractor: "generic".to_owned(),
+            media_id: "clip7".to_owned(),
+            public_url: "http://127.0.0.1:9/clip7.mp4".to_owned(),
+            title: "Demo Clip".to_owned(),
+            duration_secs: Some(65),
+            variant_key: "best|original".to_owned(),
+            playlist_id: Some("PL1".to_owned()),
+            playlist_index: Some(2),
+        }]);
+        assert_eq!(
+            state.queued_media.get(&7).map(|m| m.title.as_str()),
+            Some("Demo Clip")
+        );
+        assert_eq!(format_duration_display(Some(65)), "01:05");
+    }
 }
 
 #[cfg(test)]
@@ -803,6 +926,12 @@ mod cli_integration_tests {
                 confirm_large: false,
             };
             assert!(cli.media_add(&spec).await.is_ok());
+            let listed_raw = cli.media_list().await;
+            assert!(listed_raw.is_ok());
+            let listed: Vec<QueuedMediaDto> =
+                serde_json::from_str(&listed_raw.unwrap_or_default()).unwrap_or_default();
+            assert_eq!(listed.len(), 1);
+            assert_eq!(listed[0].job_id, 1);
             assert!(cli.run(Command::Start, String::new()).await.is_ok());
             assert!(downloads.join("desktop-clip.mp4").is_file());
             let history = cli.history().await;
@@ -811,6 +940,103 @@ mod cli_integration_tests {
                     .as_ref()
                     .is_ok_and(|h| h.iter().any(|j| j.state == "Completed"))
             );
+        });
+    }
+
+    #[test]
+    #[ignore = "requires JD_DESKTOP_TEST_CLI pointing at a built jd-cli"]
+    fn desktop_missing_tools_reports_doctor_and_preserves_native_download() {
+        let Ok(bin) = std::env::var("JD_DESKTOP_TEST_CLI") else {
+            return;
+        };
+        let Ok(tmp) = TempDir::new() else {
+            return;
+        };
+        let state = tmp.path().join("state");
+        let downloads = tmp.path().join("downloads");
+        assert!(fs::create_dir_all(&state).is_ok());
+        assert!(fs::create_dir_all(&downloads).is_ok());
+        let settings_json = serde_json::json!({
+            "version": 3,
+            "extract": false,
+            "jobs": 1,
+            "per_host": 1,
+            "connections": 1,
+            "directory": downloads.to_string_lossy(),
+            "bandwidth": 0,
+            "network": [10, 30, 3, 5],
+            "ytdlp_path": "/nonexistent/desktop-ytdlp",
+            "ffmpeg_path": "/nonexistent/desktop-ffmpeg",
+            "ffprobe_path": "/nonexistent/desktop-ffprobe",
+            "auto_analyze_paste": false
+        });
+        assert!(
+            fs::write(
+                state.join("desktop-settings.json"),
+                settings_json.to_string()
+            )
+            .is_ok()
+        );
+
+        let payload = b"desktop-native-survives-missing-media-tools".to_vec();
+        let Ok(listener) = TcpListener::bind("127.0.0.1:0") else {
+            return;
+        };
+        let Ok(addr) = listener.local_addr() else {
+            return;
+        };
+        let body = Arc::new(payload.clone());
+        thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let body = Arc::clone(&body);
+                thread::spawn(move || {
+                    let mut s = stream;
+                    let mut buf = [0u8; 1024];
+                    let _ = s.read(&mut buf);
+                    let hdr = format!(
+                        "HTTP/1.1 200 OK
+Content-Type: application/octet-stream
+Content-Length: {}
+Connection: close
+
+",
+                        body.len()
+                    );
+                    let _ = s.write_all(hdr.as_bytes());
+                    let _ = s.write_all(&body);
+                });
+            }
+        });
+
+        let cli = Cli::with_program(PathBuf::from(bin), state);
+        let Ok(rt) = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+        else {
+            return;
+        };
+        rt.block_on(async {
+            let doctor_raw = cli.tools_doctor().await.unwrap_or_default();
+            let suite: Result<ToolSuiteDto, _> = serde_json::from_str(&doctor_raw);
+            assert!(
+                suite.as_ref().is_ok_and(|s| !s.ytdlp.available
+                    && !s.ffmpeg.available
+                    && !s.ffprobe.available)
+            );
+            let url = format!("http://127.0.0.1:{}/native.bin", addr.port());
+            let dest = downloads.join("native.bin");
+            let dest_str = dest.to_string_lossy().into_owned();
+            assert!(
+                cli.call(
+                    &["add", &url, "--output", &dest_str],
+                    None,
+                    crate::cli::Error::Promote,
+                )
+                .await
+                .is_ok()
+            );
+            assert!(cli.run(Command::Start, String::new()).await.is_ok());
+            assert_eq!(fs::read(&dest).unwrap_or_default(), payload);
         });
     }
 }

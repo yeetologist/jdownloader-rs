@@ -51,7 +51,7 @@ impl App {
             Tab::Logs => self.logs(),
         };
         let mut layout = column![
-            header(m),
+            self.header(m),
             container(tabs).padding(padding::horizontal(20).top(12)),
             container(body).height(Fill).width(Fill).padding([16, 20]),
         ];
@@ -99,29 +99,41 @@ fn brand() -> Element<'static, Message> {
         .into()
 }
 
-fn header(m: &Model) -> Element<'static, Message> {
-    container(
-        row![
-            brand(),
-            text("JDownloader").size(23).font(BOLD).width(Fill),
-            button(text("Refresh").size(15).font(BOLD))
-                .padding([10, 16])
-                .style(|theme, status| style::action(theme, status, false))
-                .on_press_maybe(m.idle().then_some(Message::Refresh)),
-            button(text("Start queue").size(15).font(BOLD))
-                .padding([10, 18])
-                .style(|theme, status| style::action(theme, status, true))
-                .on_press_maybe(
-                    m.enabled(Command::Start)
-                        .then_some(Message::Run(Command::Start))
-                ),
-        ]
-        .spacing(12)
-        .align_y(Center),
-    )
-    .padding([16, 20])
-    .style(style::surface)
-    .into()
+impl App {
+    fn header(&self, m: &Model) -> Element<'static, Message> {
+        let (media_label, media_ok) = self.media.tool_summary();
+        let media_btn = button(text(media_label).size(13).font(BOLD))
+            .padding([8, 12])
+            .style(if media_ok {
+                button::subtle
+            } else {
+                button::danger
+            })
+            .on_press(Message::Select(Tab::Settings));
+        container(
+            row![
+                brand(),
+                text("JDownloader").size(23).font(BOLD).width(Fill),
+                media_btn,
+                button(text("Refresh").size(15).font(BOLD))
+                    .padding([10, 16])
+                    .style(|theme, status| style::action(theme, status, false))
+                    .on_press_maybe(m.idle().then_some(Message::Refresh)),
+                button(text("Start queue").size(15).font(BOLD))
+                    .padding([10, 18])
+                    .style(|theme, status| style::action(theme, status, true))
+                    .on_press_maybe(
+                        m.enabled(Command::Start)
+                            .then_some(Message::Run(Command::Start))
+                    ),
+            ]
+            .spacing(12)
+            .align_y(Center),
+        )
+        .padding([16, 20])
+        .style(style::surface)
+        .into()
+    }
 }
 
 #[derive(Default)]

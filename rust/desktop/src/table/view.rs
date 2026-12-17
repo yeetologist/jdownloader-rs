@@ -362,7 +362,7 @@ fn meter(value: Option<u16>, done: bool, width: u32) -> Element<'static, Message
     .into()
 }
 
-fn line(value: &str, size: u32) -> Element<'_, Message> {
+fn line<'a>(value: impl text::IntoFragment<'a>, size: u32) -> Element<'a, Message> {
     container(
         text(value)
             .size(size)
@@ -426,7 +426,14 @@ impl App {
             &job.name
         };
         let mut file = column![line(name, 14)].width(Fill);
-        if !job.detail.is_empty() {
+        if let Some(media) = self.media.queued_media.get(&job.id) {
+            let subtitle = if job.detail.is_empty() {
+                format!("[{}] {}", media.extractor, media.title)
+            } else {
+                format!("[{}] {}", media.extractor, job.detail)
+            };
+            file = file.push(line(subtitle, 12));
+        } else if !job.detail.is_empty() {
             file = file.push(line(&job.detail, 12));
         }
         let mut cells = row![
@@ -561,6 +568,23 @@ impl App {
             .spacing(8);
             if !job.detail.is_empty() {
                 info = info.push(field("Transfer", job.detail.clone()));
+            }
+            if let Some(media) = self.media.queued_media.get(&job.id) {
+                info = info
+                    .push(field("Media source", media.extractor.clone()))
+                    .push(field("Title", media.title.clone()))
+                    .push(field("Variant", media.variant_key.clone()))
+                    .push(field(
+                        "Duration",
+                        crate::media::format_duration_display(media.duration_secs),
+                    ));
+                if let Some(pl) = &media.playlist_id {
+                    let label = match media.playlist_index {
+                        Some(idx) => format!("{pl} (#{idx})"),
+                        None => pl.clone(),
+                    };
+                    info = info.push(field("Playlist", label));
+                }
             }
             info = info.push(meter(
                 permille(job),

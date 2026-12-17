@@ -369,6 +369,11 @@ impl Cli {
         self.call(&refs, None, Error::Promote).await
     }
 
+    pub async fn media_list(&self) -> Result<String, Error> {
+        self.call(&["media", "list", "--json"], None, Error::Read)
+            .await
+    }
+
     pub async fn status(&self) -> Result<Vec<Job>, Error> {
         self.call(&["status"], None, Error::Snapshot)
             .await?

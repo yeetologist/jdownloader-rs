@@ -115,11 +115,12 @@ impl App {
         };
         app.table.widths = app.shell.layout.columns;
         let load = app.refresh();
+        let tools = app.update_media(media::Msg::CheckTools);
         let cli = app.cli.clone();
         let attach = Task::perform(async move { cli.poll().await }, |r| {
             Message::Activity(activity::Msg::Polled(r))
         });
-        (app, Task::batch([load, attach]))
+        (app, Task::batch([load, attach, tools]))
     }
 
     fn subscription(&self) -> Subscription<Message> {
@@ -166,7 +167,11 @@ impl App {
         self.model.work = Work::Loading;
         self.model.confirm_clear = false;
         let cli = self.cli.clone();
-        Task::perform(async move { cli.refresh().await }, Message::Loaded)
+        let media = self.update_media(media::Msg::RefreshQueued);
+        Task::batch([
+            Task::perform(async move { cli.refresh().await }, Message::Loaded),
+            media,
+        ])
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {

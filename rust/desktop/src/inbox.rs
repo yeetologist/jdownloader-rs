@@ -17,7 +17,8 @@ use iced::{
     Alignment::Center,
     Element, Fill, Task,
     widget::{
-        Button, button, checkbox, column, container, pick_list, row, scrollable, text, text_input,
+        Button, button, checkbox, column, container, pick_list, row, scrollable, text, text_editor,
+        text_input,
     },
 };
 use rules::{RulesMsg, RulesState};
@@ -464,6 +465,10 @@ impl App {
             Msg::Done(operation, result) => {
                 m.work = Work::Idle;
                 match result {
+                    Ok(_) if operation == Operation::Queue && m.running => {
+                        m.notice =
+                            "Added to Downloads. The active run starts it when a slot opens.";
+                    }
                     Ok(_) if operation == Operation::Queue => {
                         m.notice = "Added to Downloads. Choose Start to transfer.";
                     }
@@ -636,48 +641,63 @@ fn run(m: &Model, label: &'static str, command: Command) -> Button<'static, Mess
 }
 
 fn entry(m: &Model, previewing: bool) -> Element<'_, Message> {
-    let input: Element<'_, Message> = if m.input.len() > 1024 || m.input.contains(['\r', '\n']) {
-        row![
-            text(format!("{} bytes masked", m.input.len())).width(Fill),
-            button("Reset")
-                .style(button::secondary)
-                .on_press_maybe(m.idle().then(|| Message::Input(String::new())))
-        ]
-        .align_y(Center)
-        .width(Fill)
-        .into()
+    let collect = m.enabled(Command::Grab);
+    let input = text_editor(&m.editor)
+        .placeholder("Type or paste URLs, text or HTML. Ctrl+Enter collects.")
+        .on_action(Message::Edit)
+        .key_binding(move |press| {
+            let enter = matches!(
+                press.key.as_ref(),
+                iced::keyboard::Key::Named(iced::keyboard::key::Named::Enter)
+            );
+            if enter && press.modifiers.command() {
+                return collect
+                    .then_some(text_editor::Binding::Custom(Message::Run(Command::Grab)));
+            }
+            text_editor::Binding::from_key_press(press)
+        })
+        .height(140)
+        .padding(8);
+    let size = if m.input.is_empty() {
+        String::new()
     } else {
-        text_input("Type a URL or paste text or HTML", &m.input)
-            .secure(true)
-            .on_input_maybe(m.idle().then_some(Message::Input))
-            .on_submit_maybe(
-                m.enabled(Command::Grab)
-                    .then_some(Message::Run(Command::Grab)),
-            )
-            .on_paste(|_| Message::Paste)
-            .padding(8)
-            .into()
+        format!(
+            "{} lines · {} of {} KiB",
+            m.editor.line_count(),
+            m.input.len().div_ceil(1024),
+            crate::model::INPUT_LIMIT / 1024
+        )
     };
-    row![
-        input,
+    let pending = match m.collecting.len() {
+        0 => String::new(),
+        1 => "1 batch collecting".into(),
+        n => format!("{n} batches collecting"),
+    };
+    let status = row![text(size).size(12), text(pending).size(12)].spacing(16);
+    let buttons = row![
         button("Paste")
             .style(button::secondary)
-            .on_press_maybe(m.idle().then_some(Message::Paste)),
+            .on_press(Message::Paste),
+        button("Clear")
+            .style(button::secondary)
+            .on_press_maybe((!m.input.is_empty()).then(|| Message::Input(String::new()))),
         action(
             if previewing {
                 "Hide preview"
             } else {
                 "Preview"
             },
-            m.enabled(Command::Grab),
+            collect,
             Msg::Preview
         ),
         run(m, "Collect", Command::Grab),
         run(m, "Grab all", Command::Fetch).style(button::secondary)
     ]
     .spacing(8)
-    .align_y(Center)
-    .into()
+    .align_y(Center);
+    column![input, row![status.width(Fill), buttons].align_y(Center)]
+        .spacing(6)
+        .into()
 }
 
 impl App {
@@ -1094,18 +1114,16 @@ mod tests {
         let mut m = catalog();
         let mut s = State::default();
         s.handle(&mut m, Msg::Toggle(1, true));
-        for (running, work) in [
-            (true, Work::Idle),
-            (false, Work::Sending),
-            (false, Work::Loading),
-        ] {
-            m.running = running;
+        m.running = true;
+        for work in [Work::Sending, Work::Loading] {
             m.work = work;
             s.handle(&mut m, Msg::SelectShown);
             s.handle(&mut m, Msg::Output("ignored".into()));
             assert!(s.handle(&mut m, Msg::Request(Operation::Queue)).is_none());
             assert_eq!(s.arguments(Operation::Queue).unwrap(), ["add-link", "1"]);
         }
+        m.work = Work::Idle;
+        assert!(s.handle(&mut m, Msg::Request(Operation::Queue)).is_some());
     }
 
     #[test]

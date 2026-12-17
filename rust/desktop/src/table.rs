@@ -855,7 +855,7 @@ mod tests {
         assert!(!table.start(&model, Action::Pause));
         model.work = Work::Idle;
         assert!(model.begin(Command::Start));
-        assert!(!table.start(&model, Action::Resume));
+        assert!(table.start(&model, Action::Resume));
         assert!(table.start(&model, Action::Pause));
         assert_eq!(table.next(&mut model, Action::Pause), Some(1));
         assert!(!table.start(&model, Action::Cancel));

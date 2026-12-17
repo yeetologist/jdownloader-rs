@@ -1,6 +1,6 @@
 # JDownloader migration checkpoint
 
-[Java-first remediation](evidence/java-first-audit.md#remediation-status) since `2d09ed41`: G1, G2, D1, D2, G5, B1, B2, Q1, Q2 and Q3 fixed for the tested paths (`edbb7240` … `d100c202`). `bash rust/tools/javafirst.sh` replays the unmodified GoFile, DirectHTTP, Bunkr and HTTPDownloader sources against synthetic loopback fixtures and compares with [`fixtures/javafirst.txt`](fixtures/javafirst.txt). Custom comparison, not a rust-anything gate. Remaining IDs and deliberate differences are listed per row.
+[Java-first remediation](evidence/java-first-audit.md#remediation-status) since `2d09ed41`. Fixed for the tested paths: G1, G2, D1, D2, G3, G4, G5, B1, B2, Q1, Q2, Q3. Partial: B3 (no timed host cooldown), T6 (header does not override a safe URL leaf), G6 (no password prompt), B4 (CDN URLs stay Direct). Measured, awaiting decision: T1 (stream remaining range for no-digest Direct jobs; would change `crash.rs` expectations) and T2 (segment size). Verified or preserved without change: T3, T4, T5, Q4, Q5, Q6, Q7, Q8. `bash rust/tools/javafirst.sh` replays the unmodified GoFile, DirectHTTP, Bunkr and HTTPDownloader sources against synthetic loopback fixtures and compares with [`fixtures/javafirst.txt`](fixtures/javafirst.txt); `bash rust/tools/rangeplan.sh BIN` measures request plans. Custom comparisons, not rust-anything gates.
 
 Original audit baseline: `2d09ed41`.
 

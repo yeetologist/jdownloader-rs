@@ -1,5 +1,7 @@
 # Checkpoint — 2026-12-16
 
+Batch 6: persistent desktop state, worker reattachment and shared queue policies, rolling diagnostics, grouped Downloads, LinkGrabber checks and naming, 7z extraction, disk preflight, Bunkr stale-link recovery and Nix packaging. Run `nix run .#jd-desktop` at the repository root. The worker now reloads desktop queue settings between batches, superseding Batch 5 below. Test with isolated state. Live transfers and native non-Linux validation remain outstanding.
+
 Bunkr update: `jd-download::bunkr` supports the recognized download button, bounded metadata and signing. Dynamic queue entries retain only a stable public page and output name. An authorized file page passed live import, queue promotion, reopen and separate signing checks without requesting media. Transfer and expiry tests use synthetic data. Live CDN acceptance, full transfer and resume remain unverified. This supersedes older static-only notes below.
 
 Batch 5: the [desktop](desktop/README.md) now has Downloads, LinkGrabber, Packages, Activity and Settings. The [CLI](crates/jd-cli/README.md) has a background worker, history, terminal-job cleanup and opt-in extraction. See the [loopback measurements](evidence/standalone-bench.md) and [portable preview](packaging/README.md). These are standalone features, not Java gates. Linux synthetic checks only; verify native Windows and macOS artifacts separately. Background mode uses CLI defaults, not saved desktop limits. Packaging is manual, unsigned and does not publish a release.

@@ -1,5 +1,7 @@
 # JDownloader migration checkpoint
 
+Batch 6 extends standalone Rust behavior only: CLI/desktop policies, diagnostics, lifecycle, table and inbox workflows, bounded 7z extraction, Bunkr transfer checks and Nix distribution. No new Java gates or recordings.
+
 Baseline: `224b8d9d`, rust-anything 6.1.0. **3 of 636 analyzer packages complete; 6 more have partial bridge coverage.** [Progress](PROGRESS.md) lists all twelve passing export gates, 6,564 matching recordings and retained methods. The two new complete packages preserve a constant toolbar string and an always-false email stub. They do not implement a toolbar or email validation. The [direct downloader](crates/jd-cli/README.md) runs without Java. The [native desktop client](desktop/) uses the CLI, not Swing. No app replay, shadow, switch or lift.
 
 | Source | Native library | Verification | Status |

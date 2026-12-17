@@ -13,7 +13,8 @@ use std::{
 pub(crate) const UA: &str = "JDownloader<->Gofile";
 pub const PASSWORD_VAR: &str = "JD_GOFILE_PASSWORD";
 const LIMIT: u64 = 8 << 20;
-const ATTEMPTS: u32 = 4;
+const API_ATTEMPTS: u32 = 6;
+const API_WAIT: Duration = Duration::from_secs(5);
 const MAX_WAIT: Duration = Duration::from_secs(60);
 const MAX_DEPTH: usize = 8;
 const MAX_FOLDERS: usize = 64;
@@ -357,10 +358,10 @@ impl<A: Api> Context<'_, A> {
                 Err(Fault::Fatal(e)) => return Err(e),
                 Err(Fault::Busy(hint)) => {
                     attempt += 1;
-                    if attempt >= ATTEMPTS {
+                    if attempt >= API_ATTEMPTS {
                         return Err(Error::RateLimited);
                     }
-                    self.api.pause(backoff(attempt, hint));
+                    self.api.pause(hint.unwrap_or(API_WAIT).min(MAX_WAIT));
                 }
             }
         }
@@ -639,7 +640,6 @@ impl File {
 
     fn fetch(&self, api: &impl Api, guest: &Guest, headers: &HeaderMap) -> io::Result<Response> {
         let failed = |e: Error| io::Error::other(e);
-        let mut attempt = 0;
         let mut renewed = false;
         loop {
             let (link, cookie) = self
@@ -652,15 +652,7 @@ impl File {
                 drop(response);
                 response = api.download(&next, headers, cookie.clone())?;
             }
-            if response.status() == StatusCode::TOO_MANY_REQUESTS {
-                attempt += 1;
-                if attempt >= ATTEMPTS {
-                    return Err(failed(Error::RateLimited));
-                }
-                api.pause(backoff(attempt, retry_after(&response)));
-                continue;
-            }
-            if !stale(&response) {
+            if response.status() == StatusCode::TOO_MANY_REQUESTS || !stale(&response) {
                 return Ok(response);
             }
             if renewed {
@@ -941,7 +933,7 @@ mod tests {
         );
         assert_eq!(*api.waits.borrow(), vec![Duration::from_secs(7)]);
         let api = fake(
-            (0..ATTEMPTS)
+            (0..API_ATTEMPTS)
                 .map(|_| reply(&json!({"status":"error-rateLimit"})))
                 .collect(),
         );
@@ -952,7 +944,8 @@ mod tests {
         }
         .contents("Demo");
         assert_eq!(result.err(), Some(Error::RateLimited));
-        assert!(api.waits.borrow().iter().all(|w| *w <= MAX_WAIT));
+        assert_eq!(*api.waits.borrow(), vec![API_WAIT; 5]);
+        assert!(api.contents.borrow().is_empty());
     }
 
     #[test]
@@ -1242,6 +1235,24 @@ mod tests {
         ] {
             assert_eq!(redirected(&from, &moved(location)), None, "{location}");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn media_rate_limit_is_returned_once_to_the_queue_policy()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let page = Url::parse("https://gofile.io/d/Demo/file/a/x.bin")?;
+        let api = fake(vec![reply(&folder(&json!({"a":file("a","x.bin")})))]);
+        let guest = Guest::new();
+        let opened = File::open(&api, &guest, &page, None)?;
+        api.downloads.borrow_mut().extend([
+            raw(429, "text/plain", ""),
+            raw(200, "application/octet-stream", "abc"),
+        ]);
+        let first = opened.fetch(&api, &guest, &HeaderMap::new())?;
+        assert_eq!(first.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert!(api.waits.borrow().is_empty());
+        assert_eq!(api.downloads.borrow().len(), 1);
         Ok(())
     }
 }

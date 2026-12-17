@@ -56,6 +56,7 @@ public class DownloaderCases {
         long verified = -1;
         String md5, sha256;
         Spec(String name) { this.name = name; }
+        Spec large() { StringBuilder b = new StringBuilder(); for (int i = 0; i < 3 * 1024 * 1024; i++) b.append((char) ('a' + i % 26)); body = b.toString(); return this; }
         Spec mode(String m) { mode = m; return this; }
         Spec body(String b) { body = b; return this; }
         Spec header(String k, String v) { headers.put(k, v); return this; }
@@ -97,6 +98,8 @@ public class DownloaderCases {
             new Spec("content-md5-wrong-nolength").mode("nolength").header("Content-MD5", "1B2M2Y8AsgTpgAmY7PhCfg=="),
             new Spec("content-md5-wrong-streaming").header("Content-MD5", "1B2M2Y8AsgTpgAmY7PhCfg==").header("X-Mod-H264-Streaming", "1"),
             new Spec("content-md5-wrong-provider-md5").md5(MD5_ABC).header("Content-MD5", "1B2M2Y8AsgTpgAmY7PhCfg=="),
+            new Spec("plan-3mib-ranges").mode("ranges").large(),
+            new Spec("plan-3mib-full").large(),
             new Spec("goog-md5-correct-user-sha256-wrong").sha256("00" + SHA_ABC.substring(2)).header("X-Goog-Hash", "md5=kAFQmDzST7DWlj99KOF/cg==")
         );
     }

@@ -34,6 +34,8 @@ DownloaderCases content-sha1-wrong status=16384 msg=[SHA1] CRC FAILED published=
 DownloaderCases content-md5-wrong-nolength status=16384 msg=[MD5] CRC FAILED published=- part=true hash=MD5 result=false requests=[-]
 DownloaderCases content-md5-wrong-streaming ok=true status=2 published=abc part=false hash=- result=- requests=[-]
 DownloaderCases content-md5-wrong-provider-md5 status=16384 msg=[MD5] CRC FAILED published=- part=true hash=MD5 result=false requests=[-]
+DownloaderCases plan-3mib-ranges ok=true status=2 published=large part=false hash=- result=- requests=[-]
+DownloaderCases plan-3mib-full ok=true status=2 published=large part=false hash=- result=- requests=[-]
 DownloaderCases goog-md5-correct-user-sha256-wrong ok=true status=2 published=abc part=false hash=MD5 result=true requests=[-]
 GofileCrawlCases Loose parent=null /?c=Loose#file=l1 name=solo.bin path=null package=- comment=only file
 GofileCrawlCases Root parent=null /?c=Root#file=r1 name=a.bin path=Album package=Album|root notes comment=null

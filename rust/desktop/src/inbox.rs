@@ -656,7 +656,7 @@ fn entry(m: &Model, previewing: bool) -> Element<'_, Message> {
             }
             text_editor::Binding::from_key_press(press)
         })
-        .height(140)
+        .height(96)
         .padding(8);
     let size = if m.input.is_empty() {
         String::new()
@@ -695,7 +695,7 @@ fn entry(m: &Model, previewing: bool) -> Element<'_, Message> {
     ]
     .spacing(8)
     .align_y(Center);
-    column![input, row![status.width(Fill), buttons].align_y(Center)]
+    column![row![status.width(Fill), buttons].align_y(Center), input]
         .spacing(6)
         .into()
 }

@@ -24,6 +24,8 @@ Alternatively, install `jd-cli` beside `jd-desktop` and leave `JD_CLI` unset. Th
 
 ## Workflow
 
+**CLI and daemon only:** Mirror management, scheduling and Folder Watch do not yet have dedicated desktop screens. Use `jd-cli` to configure these features and the background daemon to run them.
+
 Fresh settings use one connection per file. GoFile entries are capped at three, Bunkr file pages at one. Existing saved limits are preserved. For eligible GoFile files, set Connections above 1 before starting the queue to enable [parallel ranges](../crates/jd-cli/README.md#transfer-modes).
 
 - **LinkGrabber:** type a URL or use Paste to replace the masked input with text or HTML (up to 1 MiB). Collect sends it to `grab -` over stdin for local extraction. **Grab all** sends the input over stdin to `grab - --expand`. It recognizes mixed direct, Bunkr and GoFile links, deduplicates them and contacts providers to expand albums and shares. Drop a UTF-8 link list, HTML file or Windows `.url` file onto an idle window to append it for review. Dropping does not start a download. Query strings and fragments are not displayed. Check the inbox before queueing; resolving file pages can also contact the site.

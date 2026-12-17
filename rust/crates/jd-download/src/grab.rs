@@ -16,6 +16,7 @@ pub enum Error {
     NoMedia,
     InvalidIntermediate,
     DynamicOnly,
+    Service,
 }
 
 impl fmt::Display for Error {
@@ -27,6 +28,7 @@ impl fmt::Display for Error {
             Self::NoMedia => "no supported public Bunkr media link on this page",
             Self::InvalidIntermediate => "invalid or conflicting Bunkr intermediate links",
             Self::DynamicOnly => "dynamic Bunkr download unsupported: no static public media link",
+            Self::Service => "Bunkr download service unavailable or invalid response",
             Self::LimitExceeded => "link extraction limit exceeded",
         })
     }
@@ -296,7 +298,7 @@ fn scan(input: &str, base: Option<&Url>, anchors: bool) -> Result<Vec<Url>, Erro
 
 const DOWNLOAD_HOST: &str = "dl.bunkr.cr";
 
-fn is_intermediate(url: &Url) -> bool {
+pub(crate) fn is_intermediate(url: &Url) -> bool {
     bunkr_origin(url, DOWNLOAD_HOST)
         && url
             .path()
@@ -304,7 +306,7 @@ fn is_intermediate(url: &Url) -> bool {
             .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
 }
 
-fn bunkr_html(input: &str, base: &Url) -> Result<scraper::Html, Error> {
+pub(crate) fn bunkr_html(input: &str, base: &Url) -> Result<scraper::Html, Error> {
     if base.as_str().len() > MAX_URL {
         return Err(Error::InvalidBase);
     }
@@ -409,6 +411,10 @@ pub(crate) fn media_url(url: &Url) -> bool {
     {
         return false;
     }
+    media_path(url)
+}
+
+pub(crate) fn media_path(url: &Url) -> bool {
     let Some(leaf) = url.path_segments().and_then(|mut parts| parts.next_back()) else {
         return false;
     };

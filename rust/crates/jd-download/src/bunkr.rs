@@ -1,0 +1,224 @@
+use crate::{
+    grab::{self, Error},
+    probe::Response,
+    publish::validate_name,
+    transport::Client,
+};
+use http::{HeaderMap, StatusCode};
+use percent_encoding::percent_decode_str;
+use reqwest::Url;
+use serde_json::Value;
+use std::io::Read;
+
+pub struct File {
+    media: Url,
+    name: String,
+    path: String,
+}
+
+fn button(input: &str, base: &Url) -> Result<u64, Error> {
+    if !grab::is_intermediate(base) {
+        return Err(Error::InvalidIntermediate);
+    }
+    let html = grab::bunkr_html(input, base)?;
+    let mut buttons = html
+        .tree
+        .nodes()
+        .filter_map(scraper::ElementRef::wrap)
+        .filter(|node| node.attr("id") == Some("download-btn"));
+    let id = buttons
+        .next()
+        .and_then(|node| node.attr("data-id"))
+        .ok_or(Error::DynamicOnly)?;
+    if buttons.next().is_some() || base.path().strip_prefix("/file/") != Some(id) {
+        return Err(Error::InvalidIntermediate);
+    }
+    id.parse().map_err(|_| Error::InvalidIntermediate)
+}
+
+fn json(response: std::io::Result<Response>) -> Result<Value, Error> {
+    let response = response.map_err(|_| Error::Service)?;
+    if response.status() != StatusCode::OK {
+        return Err(Error::Service);
+    }
+    let mut bytes = Vec::new();
+    response
+        .into_body()
+        .take(65537)
+        .read_to_end(&mut bytes)
+        .map_err(|_| Error::Service)?;
+    if bytes.len() > 65536 {
+        return Err(Error::Service);
+    }
+    serde_json::from_slice(&bytes).map_err(|_| Error::Service)
+}
+
+impl File {
+    pub fn resolve(input: &str, base: &Url) -> Result<Self, Error> {
+        let id = button(input, base)?;
+        let client = Client::new().map_err(|_| Error::Service)?;
+        Self::parse(&json(client.bunkr_metadata(id))?)
+    }
+
+    fn parse(data: &Value) -> Result<Self, Error> {
+        let origin = data["mediafiles"].as_str().ok_or(Error::Service)?;
+        let label = origin
+            .strip_prefix("https://")
+            .and_then(|s| s.strip_suffix(".cdn.cr"))
+            .ok_or(Error::NoMedia)?;
+        if !label.starts_with('c')
+            || !label.as_bytes().get(1).is_some_and(u8::is_ascii_digit)
+            || label.len() > 63
+            || !label
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        {
+            return Err(Error::NoMedia);
+        }
+        let raw = data["path"].as_str().ok_or(Error::Service)?;
+        let path = percent_decode_str(raw)
+            .decode_utf8()
+            .map_err(|_| Error::NoMedia)?
+            .into_owned();
+        if raw.len() > 4096
+            || !path.starts_with("/storage/")
+            || path.contains(['?', '#', '\\', '%'])
+            || path.chars().any(char::is_control)
+            || path
+                .split('/')
+                .skip(1)
+                .any(|s| matches!(s, "" | "." | ".."))
+        {
+            return Err(Error::NoMedia);
+        }
+        let mut media = Url::parse(origin).map_err(|_| Error::NoMedia)?;
+        media.set_path(&path);
+        if !grab::media_path(&media) {
+            return Err(Error::NoMedia);
+        }
+        let leaf = path.rsplit('/').next().ok_or(Error::NoMedia)?;
+        let safe =
+            |s: &&str| !s.starts_with(['.', '-']) && !s.contains('%') && validate_name(s).is_ok();
+        let name = data["original"]
+            .as_str()
+            .filter(safe)
+            .filter(|name| {
+                name.rsplit('.').next().is_some_and(|ext| {
+                    name.contains('.')
+                        && leaf
+                            .rsplit('.')
+                            .next()
+                            .is_some_and(|x| x.eq_ignore_ascii_case(ext))
+                })
+            })
+            .or_else(|| Some(leaf).filter(safe))
+            .ok_or(Error::NoMedia)?
+            .to_owned();
+        Ok(Self { media, name, path })
+    }
+
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn sign(&self) -> Result<Url, Error> {
+        let mut endpoint =
+            Url::parse("https://glb-apisign.cdn.cr/sign").map_err(|_| Error::Service)?;
+        endpoint.query_pairs_mut().append_pair("path", &self.path);
+        let client = Client::new().map_err(|_| Error::Service)?;
+        self.signed(&json(client.get(endpoint.as_str(), &HeaderMap::new()))?)
+    }
+
+    fn signed(&self, reply: &Value) -> Result<Url, Error> {
+        let token = reply["token"]
+            .as_str()
+            .filter(|s| !s.is_empty() && s.len() <= 1024 && !s.chars().any(char::is_control))
+            .ok_or(Error::Service)?;
+        let expiry = reply["ex"]
+            .as_u64()
+            .filter(|n| *n > 0)
+            .ok_or(Error::Service)?;
+        let mut url = self.media.clone();
+        url.query_pairs_mut()
+            .append_pair("n", &self.name)
+            .append_pair("token", token)
+            .append_pair("ex", &expiry.to_string());
+        if url.as_str().len() > 8192 {
+            return Err(Error::Service);
+        }
+        Ok(url)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn metadata() -> Value {
+        json!({"mediafiles":"https://c1na-b.cdn.cr", "path":"/storage/demo/a%20b.mp4", "original":"A & B.mp4"})
+    }
+
+    #[test]
+    fn button_matches_only_its_intermediate_page() {
+        let base = Url::parse("https://dl.bunkr.cr/file/45").unwrap();
+        let html = "<a id=download-btn data-id=45>Download</a>";
+        assert_eq!(button(html, &base), Ok(45));
+        assert_eq!(
+            button(&html.repeat(2), &base),
+            Err(Error::InvalidIntermediate)
+        );
+        assert_eq!(
+            button(&html.replace("45", "46"), &base),
+            Err(Error::InvalidIntermediate)
+        );
+        assert_eq!(button("<script></script>", &base), Err(Error::DynamicOnly));
+    }
+
+    #[test]
+    fn signs_without_mutating_metadata() {
+        let file = File::parse(&metadata()).unwrap();
+        assert_eq!(file.name(), "A & B.mp4");
+        assert_eq!(file.path, "/storage/demo/a b.mp4");
+        let url = file.signed(&json!({"token":"demo+=&", "ex":123})).unwrap();
+        assert_eq!(
+            url.as_str(),
+            "https://c1na-b.cdn.cr/storage/demo/a%20b.mp4?n=A+%26+B.mp4&token=demo%2B%3D%26&ex=123"
+        );
+        assert!(file.media.query().is_none());
+        assert!(file.signed(&json!({"token":"", "ex":123})).is_err());
+        assert!(file.signed(&json!({"token":"demo"})).is_err());
+    }
+
+    #[test]
+    fn rejects_untrusted_origins_paths_and_unsafe_names() {
+        for origin in [
+            "https://c1.cdn.cr.example",
+            "https://c1@localhost.cdn.cr",
+            "https://localhost",
+            "http://c1.cdn.cr",
+            "https://c1.cdn.cr:8443",
+        ] {
+            let mut data = metadata();
+            data["mediafiles"] = json!(origin);
+            assert!(File::parse(&data).is_err());
+        }
+        for path in [
+            "/storage/%2e%2e/a.mp4",
+            "//other/a.mp4",
+            "/storage/a.html",
+            "/storage/a.mp4?x",
+            "/storage/%252e/a.mp4",
+        ] {
+            let mut data = metadata();
+            data["path"] = json!(path);
+            assert!(File::parse(&data).is_err());
+        }
+        for name in ["../x.mp4", "a.exe", ".hidden.mp4"] {
+            let mut data = metadata();
+            data["original"] = json!(name);
+            assert_eq!(File::parse(&data).unwrap().name(), "a b.mp4");
+        }
+    }
+}

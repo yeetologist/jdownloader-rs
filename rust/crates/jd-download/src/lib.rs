@@ -4,6 +4,7 @@ pub mod atomic;
 pub mod backoff;
 pub mod bandwidth;
 pub mod bulk;
+pub mod bunkr;
 pub mod catalog;
 pub mod checkpoint;
 pub mod contentrange;

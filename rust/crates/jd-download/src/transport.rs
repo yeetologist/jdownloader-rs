@@ -128,6 +128,19 @@ impl Client {
             value.set_sensitive(true);
             request = request.header(COOKIE, value);
         }
+        Self::send(request)
+    }
+
+    pub(crate) fn bunkr_metadata(&self, id: u64) -> io::Result<crate::probe::Response> {
+        Self::send(
+            self.0
+                .post("https://dl.bunkr.cr/api/_001_v2")
+                .header(http::header::CONTENT_TYPE, "application/json")
+                .body(serde_json::json!({"id":id.to_string()}).to_string()),
+        )
+    }
+
+    fn send(request: reqwest::RequestBuilder) -> io::Result<crate::probe::Response> {
         let (head, response) = sync_channel(1);
         let (sender, chunks) = sync_channel(1);
         let (cancel, dropped) = oneshot::channel();

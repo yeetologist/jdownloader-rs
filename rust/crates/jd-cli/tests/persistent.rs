@@ -530,6 +530,8 @@ fn extraction_is_opt_in_and_failure_keeps_published_archive() -> io::Result<()> 
         ("untouched.zip", vec!["start"], true),
         ("broken.zip", vec!["start", "--extract"], false),
         ("ordinary.bin", vec!["start", "--extract"], true),
+        ("broken.7z", vec!["start", "--extract"], false),
+        ("volume.7z.001", vec!["start", "--extract"], true),
     ] {
         let source = listener()?;
         let output = dir.path().join(name);
@@ -544,7 +546,58 @@ fn extraction_is_opt_in_and_failure_keeps_published_archive() -> io::Result<()> 
         assert_eq!(result.status.success(), success);
         assert_eq!(fs::read(output)?, b"abc");
     }
-    assert_eq!(list(&state)?.matches("Completed").count(), 3);
+    assert_eq!(list(&state)?.matches("Completed").count(), 5);
+    let mut names: Vec<_> = fs::read_dir(dir.path())?
+        .map(|entry| entry.map(|entry| entry.file_name()))
+        .collect::<io::Result<_>>()?;
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            "broken.7z",
+            "broken.zip",
+            "ordinary.bin",
+            "state",
+            "untouched.zip",
+            "volume.7z.001"
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn manual_extract_publishes_7z_and_keeps_source() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let source = dir.path().join("bundle.7z");
+    let dest = dir.path().join("out");
+    let mut writer =
+        sevenz_rust2::ArchiveWriter::new(io::Cursor::new(Vec::new())).map_err(io::Error::other)?;
+    writer
+        .push_archive_entry(
+            sevenz_rust2::ArchiveEntry::new_file("docs/readme"),
+            Some(&b"hello"[..]),
+        )
+        .map_err(io::Error::other)?;
+    let bytes = writer.finish()?.into_inner();
+    fs::write(&source, &bytes)?;
+    let paths = [source.to_str(), dest.to_str()];
+    let [Some(source_arg), Some(dest_arg)] = paths else {
+        return Err(io::ErrorKind::InvalidInput.into());
+    };
+    successful(
+        &dir.path().join("state"),
+        &["extract", source_arg, dest_arg],
+    )?;
+    assert_eq!(fs::read(dest.join("docs/readme"))?, b"hello");
+    assert_eq!(fs::read(&source)?, bytes);
+    assert!(
+        !run(
+            &dir.path().join("state"),
+            &["extract", source_arg, dest_arg]
+        )?
+        .status
+        .success()
+    );
     Ok(())
 }
 

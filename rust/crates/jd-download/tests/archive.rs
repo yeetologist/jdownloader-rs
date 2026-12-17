@@ -1,8 +1,9 @@
 use flate2::{Compression, write::GzEncoder};
-use jd_download::archive::{Error, extract, extract_auto};
+use jd_download::archive::{Error, extract, extract_auto, is_multipart, is_supported};
 use std::{
     fs,
     io::{Cursor, Write},
+    path::Path,
 };
 use tar::{EntryType, Header};
 use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
@@ -500,5 +501,123 @@ fn auto_rejects_source_links_and_dangling_siblings() -> Result {
     assert_eq!(extract_auto(&source), Err(Error::Exists));
     assert!(sibling.is_symlink());
     assert_eq!(fs::read(source)?, bytes);
+    Ok(())
+}
+
+fn sevenz(entries: &[(&str, Option<&[u8]>)], password: Option<&str>) -> Result<Vec<u8>> {
+    let mut writer = sevenz_rust2::ArchiveWriter::new(Cursor::new(Vec::new()))?;
+    if let Some(password) = password {
+        writer.set_content_methods(vec![
+            sevenz_rust2::encoder_options::AesEncoderOptions::new(password.into()).into(),
+            sevenz_rust2::EncoderMethod::LZMA2.into(),
+        ]);
+    }
+    for &(name, data) in entries {
+        match data {
+            Some(data) => {
+                writer
+                    .push_archive_entry(sevenz_rust2::ArchiveEntry::new_file(name), Some(data))?;
+            }
+            None => {
+                writer.push_archive_entry::<&[u8]>(
+                    sevenz_rust2::ArchiveEntry::new_directory(name),
+                    None,
+                )?;
+            }
+        }
+    }
+    Ok(writer.finish()?.into_inner())
+}
+
+#[test]
+fn extracts_7z_nested_empty_and_directory_entries() -> Result {
+    let dir = tempfile::tempdir()?;
+    let bytes = sevenz(
+        &[
+            ("folder/deep/secret", Some(b"contents")),
+            ("empty", None),
+            ("zero", Some(b"")),
+            ("folder/λ", Some(b"lzma")),
+        ],
+        None,
+    )?;
+    let source = dir.path().join("Input.7Z");
+    fs::write(&source, &bytes)?;
+    let dest = extract_auto(&source)?;
+    assert_eq!(dest, dir.path().join("Input"));
+    assert_eq!(fs::read(dest.join("folder/deep/secret"))?, b"contents");
+    assert_eq!(fs::read(dest.join("folder/λ"))?, b"lzma");
+    assert_eq!(fs::read(dest.join("zero"))?, b"");
+    assert!(dest.join("empty").is_dir());
+    assert_eq!(fs::read(&source)?, bytes);
+    assert_eq!(extract_auto(&source), Err(Error::Exists));
+    let unnamed = dir.path().join("download.bin");
+    fs::write(&unnamed, &bytes)?;
+    extract(&unnamed, &dir.path().join("sniffed"))?;
+    assert_eq!(fs::read(dir.path().join("sniffed/zero"))?, b"");
+    Ok(())
+}
+
+#[test]
+fn rejects_password_protected_7z_without_output() -> Result {
+    let bytes = sevenz(&[("private", Some(b"private data"))], Some("secret"))?;
+    assert_eq!(rejected_as("locked.7z", &bytes)?, Error::Encrypted);
+    Ok(())
+}
+
+#[test]
+fn rejects_multipart_volumes_before_reading() -> Result {
+    let bytes = sevenz(&[("a", Some(b"a"))], None)?;
+    for name in [
+        "set.7z.001",
+        "set.zip.002",
+        "set.z01",
+        "set.part1.rar",
+        "set.r00",
+    ] {
+        assert!(is_multipart(Path::new(name)));
+        assert!(!is_supported(Path::new(name)));
+        assert_eq!(rejected_as(name, &bytes)?, Error::Multipart);
+        let dir = tempfile::tempdir()?;
+        let source = dir.path().join(name);
+        fs::write(&source, &bytes)?;
+        assert_eq!(extract_auto(&source), Err(Error::Multipart));
+        assert_eq!(fs::read_dir(dir.path())?.count(), 1);
+    }
+    for name in ["set.7z", "set.zip", "set.tar.gz", "part1.7z", "v2.0.zip"] {
+        assert!(!is_multipart(Path::new(name)));
+        assert!(is_supported(Path::new(name)));
+    }
+    assert!(!is_supported(Path::new("set.rar")));
+    Ok(())
+}
+
+#[test]
+fn rejects_unsafe_corrupt_and_expanding_7z() -> Result {
+    for name in ["../escape", "/abs", "a/../b", "a//b"] {
+        let bytes = sevenz(&[("ok", Some(b"ok")), (name, Some(b"x"))], None)?;
+        assert_eq!(rejected_as("x.7z", &bytes)?, Error::UnsafeEntry, "{name}");
+    }
+    let bytes = sevenz(&[("a", Some(b"x")), ("A", Some(b"y"))], None)?;
+    assert_eq!(rejected_as("x.7z", &bytes)?, Error::UnsafeEntry);
+    let mut writer = sevenz_rust2::ArchiveWriter::new(Cursor::new(Vec::new()))?;
+    let mut link = sevenz_rust2::ArchiveEntry::new_file("link");
+    link.has_windows_attributes = true;
+    link.windows_attributes = 0x8000 | (0o120_777 << 16);
+    writer.push_archive_entry(link, Some(&b"target"[..]))?;
+    let bytes = writer.finish()?.into_inner();
+    assert_eq!(rejected_as("x.7z", &bytes)?, Error::UnsafeEntry);
+    let mut bytes = sevenz(&[("a", Some(&[7; 4096]))], None)?;
+    let middle = bytes.len() / 2;
+    bytes[middle] ^= 0xFF;
+    let error = rejected_as("x.7z", &bytes)?;
+    assert_eq!(error, Error::Invalid7z);
+    assert_eq!(
+        rejected_as("x.7z", b"7z\xBC\xAF\x27\x1C")?,
+        Error::Invalid7z
+    );
+    let zeros = vec![0; 3 * 1024 * 1024];
+    let bytes = sevenz(&[("bomb", Some(&zeros))], None)?;
+    assert_eq!(rejected_as("x.7z", &bytes)?, Error::Limit);
     Ok(())
 }

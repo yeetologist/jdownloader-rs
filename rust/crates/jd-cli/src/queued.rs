@@ -442,15 +442,9 @@ async fn start(
         println!("{} {state:?}", id.0);
         if runtime.extract
             && let Ok(path) = outcome
-            && supported(&path)
+            && let Some(error) = extract_download(id, &path)
         {
-            match jd_download::archive::extract_auto(&path) {
-                Ok(dest) => println!("{} Extracted {}", id.0, dest.display()),
-                Err(error) => {
-                    eprintln!("job {}: extraction failed: {error}", id.0);
-                    extraction_error = Some(error);
-                }
-            }
+            extraction_error = Some(error);
         }
     }
     if failed {
@@ -462,15 +456,27 @@ async fn start(
     Ok(())
 }
 
-fn supported(path: &Path) -> bool {
-    let name = path
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .to_ascii_lowercase();
-    [".zip", ".tar", ".tar.gz"]
-        .iter()
-        .any(|suffix| name.ends_with(suffix))
+fn extract_download(id: JobId, path: &Path) -> Option<jd_download::archive::Error> {
+    if jd_download::archive::is_multipart(path) {
+        eprintln!(
+            "job {}: extraction skipped: multipart archives are not supported",
+            id.0
+        );
+        return None;
+    }
+    if !jd_download::archive::is_supported(path) {
+        return None;
+    }
+    match jd_download::archive::extract_auto(path) {
+        Ok(dest) => {
+            println!("{} Extracted {}", id.0, dest.display());
+            None
+        }
+        Err(error) => {
+            eprintln!("job {}: extraction failed: {error}", id.0);
+            Some(error)
+        }
+    }
 }
 
 fn snapshot(monitor: &Monitor, id: JobId, state: State, output: &Path) {

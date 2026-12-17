@@ -21,6 +21,9 @@ const MAX_RATIO: u64 = 200;
 pub enum Error {
     InvalidZip,
     InvalidTar,
+    Invalid7z,
+    Encrypted,
+    Multipart,
     UnsupportedFormat,
     UnsafeEntry,
     Limit,
@@ -33,6 +36,9 @@ impl fmt::Display for Error {
         f.write_str(match self {
             Self::InvalidZip => "invalid or unsupported ZIP archive",
             Self::InvalidTar => "invalid or unsupported TAR archive",
+            Self::Invalid7z => "invalid or unsupported 7z archive",
+            Self::Encrypted => "password-protected archives are not supported",
+            Self::Multipart => "multipart archives are not supported",
             Self::UnsupportedFormat => "unsupported archive extension",
             Self::UnsafeEntry => "unsafe archive entry or path",
             Self::Limit => "archive extraction limit exceeded",
@@ -56,6 +62,20 @@ impl From<zip::result::ZipError> for Error {
     }
 }
 
+impl From<sevenz_rust2::Error> for Error {
+    fn from(error: sevenz_rust2::Error) -> Self {
+        match error {
+            sevenz_rust2::Error::PasswordRequired | sevenz_rust2::Error::MaybeBadPassword(_) => {
+                Self::Encrypted
+            }
+            sevenz_rust2::Error::MaxMemLimited { .. }
+            | sevenz_rust2::Error::EntryLimitExceeded { .. }
+            | sevenz_rust2::Error::TotalSizeLimitExceeded { .. } => Self::Limit,
+            _ => Self::Invalid7z,
+        }
+    }
+}
+
 fn parent_dir(path: &Path) -> Result<&Path, Error> {
     let parent = path.parent().ok_or(Error::UnsafeEntry)?;
     for dir in parent.ancestors().filter(|p| !p.as_os_str().is_empty()) {
@@ -75,6 +95,49 @@ enum Format {
     Zip,
     Tar,
     TarGz,
+    SevenZ,
+}
+
+const SEVENZ_SIGNATURE: [u8; 6] = [b'7', b'z', 0xBC, 0xAF, 0x27, 0x1C];
+const SEVENZ_MEMORY_KB: usize = 128 * 1024;
+
+fn numbered(text: &str, prefix: &str) -> bool {
+    text.strip_prefix(prefix)
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+fn multipart(lower: &str) -> bool {
+    let Some((stem, ext)) = lower.rsplit_once('.') else {
+        return false;
+    };
+    let volume = |format: &str| {
+        stem.strip_suffix(format).is_some()
+            && !ext.is_empty()
+            && ext.bytes().all(|b| b.is_ascii_digit())
+    };
+    volume(".7z")
+        || volume(".zip")
+        || volume(".tar")
+        || volume(".rar")
+        || numbered(ext, "z")
+        || numbered(ext, "r")
+        || (ext == "rar"
+            && stem
+                .rsplit_once('.')
+                .is_some_and(|(_, part)| numbered(part, "part")))
+}
+
+#[must_use]
+pub fn is_multipart(source: &Path) -> bool {
+    source
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| multipart(&name.to_ascii_lowercase()))
+}
+
+#[must_use]
+pub fn is_supported(source: &Path) -> bool {
+    !is_multipart(source) && archive_name(source).is_some()
 }
 
 fn archive_name(source: &Path) -> Option<(&str, Format)> {
@@ -84,6 +147,7 @@ fn archive_name(source: &Path) -> Option<(&str, Format)> {
         (".tar.gz", Format::TarGz),
         (".tar", Format::Tar),
         (".zip", Format::Zip),
+        (".7z", Format::SevenZ),
     ] {
         if let Some(stem) = lower.strip_suffix(suffix) {
             return Some((&name[..stem.len()], format));
@@ -278,6 +342,77 @@ fn unpack_tar(input: impl Read, stage: &mut Extraction<'_>) -> Result<(), Error>
     result
 }
 
+fn sevenz_entry(entry: &sevenz_rust2::ArchiveEntry) -> Result<(), Error> {
+    let mode = (entry.windows_attributes >> 16) & 0o170_000;
+    let expected = if entry.is_directory {
+        0o040_000
+    } else {
+        0o100_000
+    };
+    if entry.is_anti_item
+        || (entry.has_windows_attributes
+            && (entry.windows_attributes & 0x400 != 0
+                || (entry.windows_attributes & 0x8000 != 0 && mode != 0 && mode != expected)))
+    {
+        return Err(Error::UnsafeEntry);
+    }
+    Ok(())
+}
+
+fn unpack_7z(mut file: File, stage: &mut Extraction<'_>) -> Result<(), Error> {
+    let archive = sevenz_rust2::Archive::read_with_memory_limit(
+        &mut file,
+        &sevenz_rust2::Password::empty(),
+        SEVENZ_MEMORY_KB,
+    )?;
+    if archive.files.len() > MAX_ENTRIES {
+        return Err(Error::Limit);
+    }
+    if (0..archive.files.len()).any(|index| archive.is_file_encrypted(index)) {
+        return Err(Error::Encrypted);
+    }
+    let declared = archive
+        .files
+        .iter()
+        .try_fold(0_u64, |total, entry| total.checked_add(entry.size));
+    if declared.is_none_or(|total| total > stage.remaining) {
+        return Err(Error::Limit);
+    }
+    for entry in &archive.files {
+        sevenz_entry(entry)?;
+    }
+    let mut reader =
+        sevenz_rust2::ArchiveReader::from_archive(archive, file, sevenz_rust2::Password::empty());
+    reader.set_thread_count(1);
+    let mut failure = None;
+    let result = reader.for_each_entries(|entry, input| {
+        match stage.write_entry(
+            entry.name(),
+            entry.is_directory,
+            entry.size,
+            input,
+            Error::Invalid7z,
+        ) {
+            Ok(()) => Ok(true),
+            Err(error) => {
+                failure = Some(match error {
+                    Error::Io(
+                        io::ErrorKind::InvalidData
+                        | io::ErrorKind::UnexpectedEof
+                        | io::ErrorKind::Other,
+                    ) => Error::Invalid7z,
+                    error => error,
+                });
+                Err(sevenz_rust2::Error::Other("entry rejected".into()))
+            }
+        }
+    });
+    match (failure, result) {
+        (Some(error), _) => Err(error),
+        (None, result) => Ok(result?),
+    }
+}
+
 fn unpack(file: File, root: &Path, format: Format) -> Result<(), Error> {
     let compressed = file.metadata()?.len();
     if compressed > MAX_TOTAL {
@@ -291,6 +426,7 @@ fn unpack(file: File, root: &Path, format: Format) -> Result<(), Error> {
     };
     match format {
         Format::Zip => unpack_zip(file, compressed, &mut stage),
+        Format::SevenZ => unpack_7z(file, &mut stage),
         Format::Tar => unpack_tar(BufReader::new(file), &mut stage),
         Format::TarGz => {
             let mut input = BufReader::new(file);
@@ -303,7 +439,26 @@ fn unpack(file: File, root: &Path, format: Format) -> Result<(), Error> {
     }
 }
 
+fn detect(source: &Path) -> Result<Format, Error> {
+    if is_multipart(source) {
+        return Err(Error::Multipart);
+    }
+    if let Some((_, format)) = archive_name(source) {
+        return Ok(format);
+    }
+    let mut magic = [0; 6];
+    let read = File::open(source)?.read(&mut magic)?;
+    Ok(if read == magic.len() && magic == SEVENZ_SIGNATURE {
+        Format::SevenZ
+    } else {
+        Format::Zip
+    })
+}
+
 pub fn extract_auto(source: &Path) -> Result<PathBuf, Error> {
+    if is_multipart(source) {
+        return Err(Error::Multipart);
+    }
     let (stem, _) = archive_name(source).ok_or(Error::UnsupportedFormat)?;
     validate_name(stem).map_err(|_| Error::UnsafeEntry)?;
     let dest = source.with_file_name(stem);
@@ -332,7 +487,7 @@ pub fn extract(source: &Path, dest: &Path) -> Result<(), Error> {
     let stage = builder.tempdir_in(parent)?;
     let root = stage.path().join("contents");
     fs::create_dir(&root)?;
-    let format = archive_name(source).map_or(Format::Zip, |(_, format)| format);
+    let format = detect(source)?;
     unpack(File::open(source)?, &root, format)?;
     TempPath::try_from_path(root)?
         .persist_noclobber(dest)

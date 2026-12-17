@@ -1,4 +1,4 @@
-use jd_download::grab::{Error, extract};
+use jd_download::grab::{self, Error, extract};
 use reqwest::Url;
 
 type Result = std::result::Result<(), Box<dyn std::error::Error>>;
@@ -401,5 +401,42 @@ fn bunkr_mirrors_canonicalize_and_albums_deduplicate() -> Result {
     let page = "<a href='/f/one'>1</a><a href='https://bunkr.si/v/one'>1</a><a href='/i/two'>2</a>";
     let got: Vec<String> = album(page, &base)?.into_iter().map(String::from).collect();
     assert_eq!(got, ["https://bunkr.cr/f/one", "https://bunkr.cr/f/two"]);
+    Ok(())
+}
+
+#[test]
+fn advanced_album_json_matches_java_crawler() -> Result {
+    let album = Url::parse("https://bunkr.si/a/Paged")?;
+    assert_eq!(
+        grab::advanced(&album).map(|u| u.to_string()).as_deref(),
+        Some("https://bunkr.si/a/Paged?advanced=1")
+    );
+    let page = "<title>Synthetic | Bunkr</title><script>window.albumFiles = [\
+        {slug: \"one\", original: \"one.bin\", name: \"srv-one.bin\", size: 3},\
+        {slug: \"two\", original: \"it\\'s\", size: 3},{slug: \"three\", size: 3},\
+        {slug: \"one\", size: 3}];</script><a href=\"https://bunkr.si/f/ignored\">x</a>";
+    let found: Vec<String> = grab::album(page, &album)?
+        .iter()
+        .map(Url::to_string)
+        .collect();
+    assert_eq!(
+        found,
+        [
+            "https://bunkr.cr/f/one",
+            "https://bunkr.cr/f/two",
+            "https://bunkr.cr/f/three"
+        ]
+    );
+    let empty = "<script>window.albumFiles = [];</script>There are no files in the album";
+    assert_eq!(grab::album(empty, &album), Err(Error::NoFiles));
+    let anchors = "<a href=\"https://bunkr.si/f/solo\">x</a>";
+    assert_eq!(
+        grab::album(anchors, &album)?
+            .iter()
+            .map(Url::to_string)
+            .collect::<Vec<_>>(),
+        ["https://bunkr.cr/f/solo"]
+    );
+    assert_eq!(grab::advanced(&Url::parse("https://bunkr.si/f/one")?), None);
     Ok(())
 }

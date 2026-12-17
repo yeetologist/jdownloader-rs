@@ -151,8 +151,7 @@ pub(crate) async fn locked(root: &Path, command: Command) -> Result {
             if grab::is_file_page(&url) {
                 return collect(root, vec![resolve_page(url)?.stored.into()]).await;
             }
-            let text = fetch_page(&url)?;
-            return collect(root, plain(page_links(&url, &text)?)).await;
+            return collect(root, plain(album_links(&url)?)).await;
         }
         Command::Grab {
             input,
@@ -584,6 +583,16 @@ fn page_links(url: &Url, text: &str) -> Result<Vec<Url>> {
     }
 }
 
+fn album_links(url: &Url) -> Result<Vec<Url>> {
+    let first = fetch_page(url)?;
+    if grab::is_album(url)
+        && let Some(advanced) = grab::advanced(url)
+    {
+        return page_links(url, &fetch_page(&advanced)?);
+    }
+    page_links(url, &first)
+}
+
 pub struct Resolved {
     stored: Url,
     dynamic: Option<jd_download::bunkr::File>,
@@ -645,7 +654,7 @@ async fn grab_file(root: &Path, input: &Path, base: Option<&Url>, expand: bool) 
     }
     let gathered = crate::unified::gather(urls, |kind, url| match kind {
         crate::unified::Kind::GoFileShare => shared(url),
-        _ => Ok(plain(page_links(url, &fetch_page(url)?)?)),
+        _ => Ok(plain(album_links(url)?)),
     });
     println!("{}", gathered.summary);
     collect(root, gathered.urls).await?;

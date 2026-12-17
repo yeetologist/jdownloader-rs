@@ -1,3 +1,6 @@
+BunkrAlbumCases Paged links=[/f/one=one.bin, /f/two=two.bin, /f/three=three.bin] requests=[/a/Paged, /a/Paged?advanced=1]
+BunkrAlbumCases Empty links=[error=DecrypterRetryException] requests=[/a/Empty, /a/Empty?advanced=1]
+BunkrAlbumCases NoJson links=[error=PluginException:4194304] requests=[/a/NoJson, /a/NoJson?advanced=1]
 DirectCases /plain.zip status=32 target=/plain.zip requests=[HEAD /plain.zip, GET /plain.zip]
 DirectCases /attachment.html available=TRUE target=/attachment.html requests=[HEAD /attachment.html, GET /attachment.html]
 DirectCases /error.json status=32 target=/error.json requests=[GET /error.json]

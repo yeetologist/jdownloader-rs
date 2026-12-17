@@ -274,9 +274,83 @@ pub fn canonical(url: &Url) -> Option<Url> {
     Url::parse(&format!("https://bunkr.cr/{prefix}/{id}")).ok()
 }
 
+#[must_use]
+pub fn advanced(album: &Url) -> Option<Url> {
+    let mut url = canonical(album).filter(|_| is_album(album))?;
+    url.set_host(album.host_str()).ok()?;
+    url.set_query(Some("advanced=1"));
+    Some(url)
+}
+
+fn quote_keys(script: &str) -> String {
+    let mut out = String::with_capacity(script.len() + 64);
+    let mut rest = script;
+    while let Some(pos) = rest.find(['{', ',']) {
+        let (head, tail) = rest.split_at(pos + 1);
+        out.push_str(head);
+        let trimmed = tail.trim_start();
+        let key_len = trimmed
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .unwrap_or(trimmed.len());
+        if key_len > 0 && trimmed[key_len..].trim_start().starts_with(':') {
+            out.push('"');
+            out.push_str(&trimmed[..key_len]);
+            out.push('"');
+            rest = &trimmed[key_len..];
+        } else {
+            rest = tail;
+        }
+    }
+    out.push_str(rest);
+    out.replace("\\'", "'")
+}
+
+fn album_files(input: &str, base: &Url) -> Option<Result<Vec<Url>, Error>> {
+    let start = input.find("window.albumFiles")?;
+    let rest = &input[start + "window.albumFiles".len()..];
+    let rest = rest.trim_start().strip_prefix('=')?;
+    let script = &rest[..rest.find("</script")?];
+    let end = script.rfind(']')?;
+    let parsed: Vec<serde_json::Value> = serde_json::from_str(&quote_keys(&script[..=end])).ok()?;
+    let host = base.host_str()?;
+    let mut seen = HashSet::new();
+    let mut files = Vec::new();
+    for item in parsed {
+        let slug = match &item["slug"] {
+            serde_json::Value::String(s) => s.clone(),
+            serde_json::Value::Number(n) => n.to_string(),
+            _ => return Some(Err(Error::NoFiles)),
+        };
+        let Some(url) = Url::parse(&format!("https://{host}/f/{slug}"))
+            .ok()
+            .filter(is_file_page)
+            .and_then(|u| canonical(&u))
+        else {
+            continue;
+        };
+        if seen.insert(url.clone()) {
+            files.push(url);
+        }
+        if files.len() > MAX_CANDIDATES {
+            return Some(Err(Error::LimitExceeded));
+        }
+    }
+    Some(if files.is_empty() {
+        Err(Error::NoFiles)
+    } else {
+        Ok(files)
+    })
+}
+
 pub fn album(input: &str, base: &Url) -> Result<Vec<Url>, Error> {
     if !is_album(base) {
         return Err(Error::InvalidBase);
+    }
+    if input.len() > MAX_INPUT {
+        return Err(Error::InputTooLarge);
+    }
+    if let Some(files) = album_files(input, base) {
+        return files;
     }
     let mut seen = HashSet::new();
     let urls: Vec<Url> = scan(input, Some(base), true)?

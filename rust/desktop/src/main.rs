@@ -1,4 +1,6 @@
 mod activity;
+#[allow(dead_code)]
+mod automation;
 mod cli;
 mod desktop;
 mod folders;

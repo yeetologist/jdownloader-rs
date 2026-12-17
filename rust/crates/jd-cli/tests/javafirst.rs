@@ -261,3 +261,64 @@ fn same_host_files_run_together_unless_limited() -> io::Result<()> {
     assert_eq!(concurrent_same_host(&["--per-host", "1"])?, 1);
     Ok(())
 }
+
+fn states(state: &std::path::Path) -> io::Result<Vec<String>> {
+    let runtime = tokio::runtime::Builder::new_current_thread().build()?;
+    runtime.block_on(async {
+        let catalog = jd_download::catalog::Catalog::open(&state.join("catalog.db"))
+            .await
+            .map_err(io::Error::other)?;
+        Ok(catalog
+            .list()
+            .await
+            .map_err(io::Error::other)?
+            .into_iter()
+            .map(|j| format!("{:?}", j.state))
+            .collect())
+    })
+}
+
+#[test]
+fn single_slot_leaves_waiting_rows_queued_across_a_crash() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let state = dir.path().join("state");
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    listener.set_nonblocking(true)?;
+    let base = format!("http://{}", listener.local_addr()?);
+    for name in ["a.bin", "b.bin"] {
+        let out = dir.path().join(name);
+        let out = out.to_str().ok_or(io::ErrorKind::InvalidInput)?;
+        assert!(
+            cli(&state, &["add", &format!("{base}/{name}"), "--output", out])?
+                .status
+                .success()
+        );
+    }
+    let mut child = Command::new(env!("CARGO_BIN_EXE_jd-cli"))
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .arg("--state")
+        .arg(&state)
+        .args(["start", "--jobs", "1"])
+        .spawn()?;
+    let started = Instant::now();
+    let mut held = None;
+    while held.is_none() && started.elapsed() < TIMEOUT {
+        match listener.accept() {
+            Ok((stream, _)) => held = Some(stream),
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                thread::sleep(Duration::from_millis(5));
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    assert!(held.is_some());
+    thread::sleep(Duration::from_millis(200));
+    child.kill()?;
+    child.wait()?;
+    drop(held);
+    assert_eq!(states(&state)?, ["Running", "Queued"]);
+    let listed = String::from_utf8_lossy(&cli(&state, &["list"])?.stdout).into_owned();
+    assert!(listed.lines().all(|l| l.contains("Queued")), "{listed}");
+    Ok(())
+}

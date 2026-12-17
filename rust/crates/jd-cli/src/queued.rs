@@ -340,7 +340,7 @@ async fn dispatch(root: &Path, command: Command) -> Result {
                 timeouts,
                 retry,
             };
-            start(root, &catalog, jobs, limit, per_host, &runtime, &bindings).await?;
+            start(root, &catalog, jobs, limit, per_host, &runtime, &bindings)?;
         }
         command => {
             let (id, to) = match command {
@@ -400,7 +400,7 @@ async fn recover(catalog: &Catalog, job: &mut Job, dir: &Path) -> Result {
     Ok(())
 }
 
-async fn start(
+fn start(
     root: &Path,
     catalog: &Catalog,
     jobs: Vec<Job>,
@@ -420,9 +420,6 @@ async fn start(
             .to_owned();
         let key = HostKey(hosts.len() as u64);
         let host = *hosts.entry(name).or_insert(key);
-        catalog
-            .transition(job.id, State::Queued, State::Running)
-            .await?;
         tasks.push(Task {
             job: job.id,
             host,
@@ -434,38 +431,22 @@ async fn start(
         limit,
         per_host,
         |id| bindings.get(&id).map_or(0, |p| p.priority),
-        |job, token| {
-            let dir = root.join(job.id.0.to_string());
-            let result = runtime.execute(&job, &dir, &token);
-            let state = if result.is_ok() {
-                State::Completed
-            } else {
-                requested(&dir).ok().flatten().unwrap_or(State::Failed)
-            };
-            snapshot(&runtime.monitor, job.id, state, &job.output);
-            result.map(|()| job.output)
-        },
+        |job, token| activate(root, catalog, runtime, job, &token),
     )?;
     let mut failed = false;
     let mut extraction_error = None;
-    for (id, outcome) in results {
-        let dir = root.join(id.0.to_string());
-        let state = match &outcome {
-            Ok(_) => State::Completed,
-            Err(e) => {
-                if let Some(to) = requested(&dir)? {
-                    to
-                } else {
-                    failed = true;
-                    eprintln!("job {}: {e}", id.0);
-                    State::Failed
-                }
-            }
+    for (id, finished) in results {
+        let (state, outcome) = match finished {
+            Finished::Skipped => continue,
+            Finished::Done(state, outcome) => (state, outcome),
+            Finished::Catalog(error) => return Err(error),
         };
-        catalog.transition(id, State::Running, state).await?;
-        crate::diagnostics::outcome(root, id, state, outcome.as_ref().err());
-        cleanup(&dir, state)?;
-        signals::clear(&dir)?;
+        if let Err(e) = &outcome
+            && state == State::Failed
+        {
+            failed = true;
+            eprintln!("job {}: {e}", id.0);
+        }
         println!("{} {state:?}", id.0);
         if runtime.extract
             && let Ok(path) = outcome
@@ -480,6 +461,60 @@ async fn start(
     if let Some(error) = extraction_error {
         return Err(error.into());
     }
+    Ok(())
+}
+
+enum Finished {
+    Skipped,
+    Done(State, Result<PathBuf>),
+    Catalog(Error),
+}
+
+fn blocking<T>(work: impl std::future::Future<Output = T>) -> io::Result<T> {
+    Ok(tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()?
+        .block_on(work))
+}
+
+fn activate(
+    root: &Path,
+    catalog: &Catalog,
+    runtime: &transfer::Runtime,
+    job: Job,
+    token: &CancelToken,
+) -> Finished {
+    match blocking(catalog.transition(job.id, State::Queued, State::Running)) {
+        Ok(Ok(())) => (),
+        Ok(Err(_)) => return Finished::Skipped,
+        Err(error) => return Finished::Catalog(error.into()),
+    }
+    let dir = root.join(job.id.0.to_string());
+    let result = runtime.execute(&job, &dir, token);
+    let state = match (&result, requested(&dir)) {
+        (Ok(()), _) => State::Completed,
+        (Err(_), Ok(Some(to))) => to,
+        (Err(_), _) => State::Failed,
+    };
+    if let Err(error) = finish(root, catalog, &job, state, result.as_ref().err()) {
+        return Finished::Catalog(error);
+    }
+    snapshot(&runtime.monitor, job.id, state, &job.output);
+    Finished::Done(state, result.map(|()| job.output))
+}
+
+fn finish(
+    root: &Path,
+    catalog: &Catalog,
+    job: &Job,
+    state: State,
+    error: Option<&Error>,
+) -> Result {
+    let dir = root.join(job.id.0.to_string());
+    blocking(catalog.transition(job.id, State::Running, state))??;
+    crate::diagnostics::outcome(root, job.id, state, error);
+    cleanup(&dir, state)?;
+    signals::clear(&dir)?;
     Ok(())
 }
 

@@ -1,17 +1,17 @@
+mod keys;
+mod view;
+
 use crate::{
     App, Message,
     cli::Error,
-    model::{Action, Command, Job, Model, Tab},
+    model::{Action, Command, Job, Model},
 };
-use iced::{
-    Alignment::Center,
-    Element, Fill, Task,
-    widget::{
-        button, checkbox, column, container, mouse_area, operation, progress_bar, row, scrollable,
-        text, text_input, tooltip,
-    },
+use iced::{Task, keyboard::Modifiers, widget::operation, widget::scrollable};
+pub use keys::{Nav, listen};
+use std::{
+    borrow::Cow,
+    collections::{BTreeSet, VecDeque},
 };
-use std::collections::{BTreeSet, VecDeque};
 
 const PAGE: usize = 25;
 const LIST: &str = "download-rows";
@@ -30,6 +30,22 @@ pub enum Key {
     Progress,
 }
 
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum Column {
+    Id,
+    State,
+    Progress,
+    Actions,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Group {
+    #[default]
+    None,
+    Folder,
+    Kind,
+}
+
 #[derive(Clone)]
 pub enum Msg {
     Filter(String),
@@ -37,11 +53,22 @@ pub enum Msg {
     Page(usize),
     Check(u64, bool),
     CheckPage(bool),
+    CheckGroup(String, bool),
+    All,
+    Invert,
     Clear,
+    Click(u64),
     Menu(u64),
-    Copy(u64),
+    Copy(u64, bool),
     Bulk(Action),
     Sent(u64, Action, Result<(), Error>),
+    Column(Column, bool),
+    Options,
+    Group(Group),
+    Collapse(String),
+    Detail,
+    Modifiers(Modifiers),
+    Key(Nav, bool),
 }
 
 #[derive(Default)]
@@ -53,9 +80,30 @@ pub struct Table {
     selected: BTreeSet<u64>,
     menu: Option<u64>,
     pending: VecDeque<u64>,
+    hidden: BTreeSet<Column>,
+    options: bool,
+    group: Group,
+    collapsed: BTreeSet<String>,
+    focus: Option<u64>,
+    anchor: Option<u64>,
+    detail_hidden: bool,
+    modifiers: Modifiers,
+}
+
+struct Head {
+    key: String,
+    ids: Vec<u64>,
+    progress: Option<u16>,
+    collapsed: bool,
+}
+
+enum Item<'a> {
+    Head(Head),
+    Job(&'a Job),
 }
 
 struct Page<'a> {
+    items: Vec<Item<'a>>,
     jobs: Vec<&'a Job>,
     index: usize,
     count: usize,
@@ -79,8 +127,35 @@ fn permille(job: &Job) -> Option<u16> {
     }
 }
 
+fn split(name: &str) -> (&str, &str) {
+    name.rsplit_once(['/', '\\']).unwrap_or(("", name))
+}
+
+fn group_key(job: &Job, group: Group) -> Cow<'_, str> {
+    match group {
+        Group::None => Cow::Borrowed(""),
+        Group::Folder => Cow::Borrowed(split(&job.name).0),
+        Group::Kind => Cow::Owned(
+            split(&job.name)
+                .1
+                .rsplit_once('.')
+                .map(|(_, ext)| ext.to_lowercase())
+                .unwrap_or_default(),
+        ),
+    }
+}
+
+fn average(jobs: &[&Job]) -> Option<u16> {
+    let known: Vec<u32> = jobs
+        .iter()
+        .filter_map(|j| permille(j).map(u32::from))
+        .collect();
+    let len = u32::try_from(known.len()).ok().filter(|n| *n > 0)?;
+    u16::try_from(known.iter().sum::<u32>() / len).ok()
+}
+
 impl Table {
-    fn rows<'a>(&self, model: &'a Model) -> Page<'a> {
+    fn sorted<'a>(&self, model: &'a Model) -> Vec<&'a Job> {
         let query = self.filter.trim().to_lowercase();
         let mut jobs: Vec<_> = model
             .data
@@ -97,11 +172,65 @@ impl Table {
         if self.descending {
             jobs.reverse();
         }
+        if self.group != Group::None {
+            jobs.sort_by_cached_key(|j| group_key(j, self.group).into_owned());
+        }
+        jobs
+    }
+
+    fn items<'a>(&self, model: &'a Model) -> (Vec<Item<'a>>, usize) {
+        let jobs = self.sorted(model);
         let total = jobs.len();
-        let count = total.div_ceil(PAGE).max(1);
+        if self.group == Group::None {
+            return (jobs.into_iter().map(Item::Job).collect(), total);
+        }
+        let mut items = Vec::with_capacity(total);
+        for chunk in jobs.chunk_by(|a, b| group_key(a, self.group) == group_key(b, self.group)) {
+            let key = chunk
+                .first()
+                .map(|j| group_key(j, self.group).into_owned())
+                .unwrap_or_default();
+            let collapsed = self.collapsed.contains(&key);
+            items.push(Item::Head(Head {
+                ids: chunk.iter().map(|j| j.id).collect(),
+                progress: average(chunk),
+                collapsed,
+                key,
+            }));
+            if !collapsed {
+                items.extend(chunk.iter().copied().map(Item::Job));
+            }
+        }
+        (items, total)
+    }
+
+    fn visible<'a>(&self, model: &'a Model) -> Vec<(usize, &'a Job)> {
+        self.items(model)
+            .0
+            .into_iter()
+            .enumerate()
+            .filter_map(|(i, item)| match item {
+                Item::Job(job) => Some((i, job)),
+                Item::Head(_) => None,
+            })
+            .collect()
+    }
+
+    fn rows<'a>(&self, model: &'a Model) -> Page<'a> {
+        let (items, total) = self.items(model);
+        let count = items.len().div_ceil(PAGE).max(1);
         let index = self.page.min(count - 1);
+        let items: Vec<_> = items.into_iter().skip(index * PAGE).take(PAGE).collect();
+        let jobs = items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Job(job) => Some(*job),
+                Item::Head(_) => None,
+            })
+            .collect();
         Page {
-            jobs: jobs.into_iter().skip(index * PAGE).take(PAGE).collect(),
+            items,
+            jobs,
             index,
             count,
             total,
@@ -110,13 +239,16 @@ impl Table {
 
     pub fn reconcile(&mut self, model: &Model) {
         let query = self.filter.trim().to_lowercase();
-        self.selected.retain(|id| {
+        let keep = |id: &u64| {
             model
                 .data
                 .jobs
                 .get(id)
                 .is_some_and(|j| matches_filter(j, &query))
-        });
+        };
+        self.selected.retain(keep);
+        self.focus = self.focus.filter(keep);
+        self.anchor = self.anchor.filter(keep);
         if self.page > 0 || self.menu.is_some() {
             let page = self.rows(model);
             self.page = page.index;
@@ -136,9 +268,35 @@ impl Table {
         self.page = 0;
     }
 
+    fn regroup(&mut self, group: Group) {
+        self.group = group;
+        self.collapsed.clear();
+        self.page = 0;
+    }
+
     fn check_page(&mut self, model: &Model, checked: bool) {
         for job in self.rows(model).jobs {
             self.check(job.id, checked);
+        }
+    }
+
+    fn check_group(&mut self, model: &Model, key: &str, checked: bool) {
+        for job in self.sorted(model) {
+            if group_key(job, self.group) == key {
+                self.check(job.id, checked);
+            }
+        }
+    }
+
+    fn check_all(&mut self, model: &Model) {
+        self.selected
+            .extend(self.sorted(model).iter().map(|j| j.id));
+    }
+
+    fn invert(&mut self, model: &Model) {
+        for job in self.sorted(model) {
+            let on = !self.selected.contains(&job.id);
+            self.check(job.id, on);
         }
     }
 
@@ -147,6 +305,76 @@ impl Table {
             self.selected.insert(id);
         } else {
             self.selected.remove(&id);
+        }
+    }
+
+    fn click(&mut self, model: &Model, id: u64) {
+        self.menu = None;
+        if self.modifiers.shift() {
+            self.extend(model, id);
+        } else if self.modifiers.command() {
+            let on = !self.selected.contains(&id);
+            self.check(id, on);
+            self.anchor = Some(id);
+        } else {
+            self.anchor = Some(id);
+        }
+        self.focus = Some(id);
+    }
+
+    fn extend(&mut self, model: &Model, id: u64) {
+        let visible = self.visible(model);
+        let at = |target| visible.iter().position(|(_, j)| j.id == target);
+        let Some(end) = at(id) else { return };
+        let start = self.anchor.and_then(at).unwrap_or(end);
+        let (low, high) = (start.min(end), start.max(end));
+        self.selected
+            .extend(visible[low..=high].iter().map(|(_, j)| j.id));
+    }
+
+    fn step(&mut self, model: &Model, delta: isize, extend: bool) -> Option<f32> {
+        let visible = self.visible(model);
+        let last = visible.len().checked_sub(1)?;
+        let current = self
+            .focus
+            .and_then(|id| visible.iter().position(|(_, j)| j.id == id));
+        let target = match current {
+            Some(at) => at.saturating_add_signed(delta).min(last),
+            None if delta < 0 => last,
+            None => usize::try_from(delta - 1).unwrap_or(0).min(last),
+        };
+        let (item, job) = visible[target];
+        self.focus = Some(job.id);
+        self.menu = None;
+        if extend {
+            self.extend(model, job.id);
+        } else {
+            self.anchor = Some(job.id);
+        }
+        self.page = item / PAGE;
+        let rows = self.rows(model).items.len().saturating_sub(1).max(1);
+        let ratio = |n: usize| f32::from(u16::try_from(n).unwrap_or(u16::MAX));
+        Some(ratio(item % PAGE) / ratio(rows))
+    }
+
+    fn escape(&mut self) {
+        if self.menu.take().is_some() || self.options {
+            self.options = false;
+        } else if !self.selected.is_empty() {
+            self.selected.clear();
+        } else {
+            self.focus = None;
+        }
+    }
+
+    fn targets(&self, model: &Model, action: Action) -> Vec<u64> {
+        if self.selected.is_empty() {
+            self.focus
+                .filter(|&id| model.enabled(Command::Control(id, action)))
+                .into_iter()
+                .collect()
+        } else {
+            self.eligible(model, action).collect()
         }
     }
 
@@ -159,6 +387,10 @@ impl Table {
 
     fn start(&mut self, model: &Model, action: Action) -> bool {
         let ids: VecDeque<_> = self.eligible(model, action).collect();
+        self.queue(ids)
+    }
+
+    fn queue(&mut self, ids: VecDeque<u64>) -> bool {
         if ids.is_empty() {
             return false;
         }
@@ -188,6 +420,10 @@ impl Table {
     }
 }
 
+fn snap(y: f32) -> Task<Message> {
+    operation::snap_to(LIST, scrollable::RelativeOffset { x: 0.0, y })
+}
+
 impl App {
     pub fn update_table(&mut self, msg: Msg) -> Task<Message> {
         let table = &mut self.table;
@@ -196,32 +432,17 @@ impl App {
             Msg::Filter(query) => table.filter(query),
             Msg::Sort(key) => table.sort(key),
             Msg::Page(page) => table.page = page,
-            Msg::Copy(id) => {
+            Msg::Group(group) => table.regroup(group),
+            Msg::Copy(id, folder) => {
                 table.menu = None;
-                return model
-                    .data
-                    .jobs
-                    .get(&id)
-                    .map_or_else(Task::none, |job| iced::clipboard::write(job.name.clone()));
-            }
-            Msg::Menu(id) => {
-                table.menu = (table.menu != Some(id)).then_some(id);
-                return Task::none();
-            }
-            Msg::Check(id, checked) => {
-                if model.data.jobs.contains_key(&id) {
-                    table.check(id, checked);
-                    table.menu = None;
-                }
-                return Task::none();
-            }
-            Msg::CheckPage(checked) => {
-                table.check_page(model, checked);
-                return Task::none();
-            }
-            Msg::Clear => {
-                table.selected.clear();
-                return Task::none();
+                return model.data.jobs.get(&id).map_or_else(Task::none, |job| {
+                    let value = if folder {
+                        split(&job.name).0
+                    } else {
+                        &job.name
+                    };
+                    iced::clipboard::write(value.to_owned())
+                });
             }
             Msg::Bulk(action) => {
                 if table.start(model, action) {
@@ -233,9 +454,50 @@ impl App {
                 table.finish(model, id, action, result);
                 return self.send_next(action);
             }
+            Msg::Key(nav, shift) => return self.navigate(nav, shift),
+            other => {
+                table.adjust(model, other);
+                return Task::none();
+            }
         }
         table.menu = None;
-        operation::snap_to(LIST, scrollable::RelativeOffset::START)
+        snap(0.0)
+    }
+
+    fn navigate(&mut self, nav: Nav, shift: bool) -> Task<Message> {
+        let table = &mut self.table;
+        let model = &self.model;
+        let offset = match nav {
+            Nav::Move(delta) => table.step(model, delta, shift),
+            Nav::Toggle => {
+                if let Some(id) = table.focus {
+                    let on = !table.selected.contains(&id);
+                    table.check(id, on);
+                }
+                None
+            }
+            Nav::All => {
+                table.check_all(model);
+                None
+            }
+            Nav::Escape => {
+                table.escape();
+                None
+            }
+            Nav::Detail => {
+                table.detail_hidden = !table.detail_hidden;
+                None
+            }
+            Nav::Act(action) => {
+                let ids = table.targets(model, action).into();
+                return if table.queue(ids) {
+                    self.send_next(action)
+                } else {
+                    Task::none()
+                };
+            }
+        };
+        offset.map_or_else(Task::none, snap)
     }
 
     fn send_next(&mut self, action: Action) -> Task<Message> {
@@ -248,323 +510,45 @@ impl App {
             move |result| Message::Table(Msg::Sent(id, action, result)),
         )
     }
-
-    pub fn downloads(&self) -> Element<'_, Message> {
-        if self.model.data.jobs.is_empty() {
-            return container(
-                column![
-                    text("No downloads yet").size(22),
-                    text("Collect links, then queue the files you want."),
-                    button("Open LinkGrabber").on_press(Message::Select(Tab::Links))
-                ]
-                .spacing(12)
-                .align_x(Center),
-            )
-            .center(Fill)
-            .into();
-        }
-        let page = self.table.rows(&self.model);
-        let body: Element<'_, Message> = if page.jobs.is_empty() {
-            container(text("No matching downloads")).center(Fill).into()
-        } else {
-            scrollable(
-                column(
-                    page.jobs
-                        .iter()
-                        .enumerate()
-                        .map(|(i, job)| self.job_row(job, i)),
-                )
-                .spacing(2)
-                .padding(iced::Padding::ZERO.right(14)),
-            )
-            .id(LIST)
-            .height(Fill)
-            .into()
-        };
-        column![
-            self.toolbar(),
-            self.table.header(&page),
-            body,
-            footer(&page)
-        ]
-        .spacing(7)
-        .into()
-    }
-
-    fn toolbar(&self) -> Element<'_, Message> {
-        let table = &self.table;
-        let count = table.selected.len();
-        let status = if table.pending.is_empty() {
-            format!("{count} selected")
-        } else {
-            format!("{} requests left", table.pending.len())
-        };
-        let mut bar = row![
-            text_input("Filter by file, state or #ID", &table.filter)
-                .size(14)
-                .padding(7)
-                .on_input(|s| Message::Table(Msg::Filter(s))),
-            button(text("Reset").size(13))
-                .style(button::subtle)
-                .on_press_maybe(
-                    (!table.filter.is_empty()).then(|| Message::Table(Msg::Filter(String::new())))
-                ),
-            text(status).size(13),
-            button(text("Clear").size(13))
-                .style(button::subtle)
-                .on_press_maybe((count > 0).then_some(Message::Table(Msg::Clear)))
-        ]
-        .spacing(6)
-        .align_y(Center);
-        for (action, label) in ACTIONS {
-            let n = table.eligible(&self.model, action).count();
-            bar = bar.push(
-                button(text(format!("{label} ({n})")).size(13))
-                    .style(if action == Action::Cancel {
-                        button::danger
-                    } else {
-                        button::secondary
-                    })
-                    .on_press_maybe((n > 0).then_some(Message::Table(Msg::Bulk(action)))),
-            );
-        }
-        bar.into()
-    }
 }
-
-const ID: u32 = 64;
-const STATE: u32 = 102;
-const PROGRESS: u32 = 150;
-const CONTROLS: u32 = 192;
 
 impl Table {
-    fn header(&self, page: &Page<'_>) -> Element<'static, Message> {
-        let sort = |key, label: &str, width| {
-            let suffix = if key != self.key {
-                ""
-            } else if self.descending {
-                " ↓"
-            } else {
-                " ↑"
-            };
-            button(text(format!("{label}{suffix}")).size(13))
-                .padding([5, 0])
-                .width(width)
-                .style(if key == self.key {
-                    button::text
-                } else {
-                    button::subtle
-                })
-                .on_press(Message::Table(Msg::Sort(key)))
-        };
-        let all =
-            !page.jobs.is_empty() && page.jobs.iter().all(|job| self.selected.contains(&job.id));
-        let select = checkbox(all).size(16).on_toggle_maybe(
-            (!page.jobs.is_empty()).then_some(|checked| Message::Table(Msg::CheckPage(checked))),
-        );
-        container(
-            row![
-                tooltip(select, "Select page", tooltip::Position::Top)
-                    .style(container::bordered_box),
-                sort(Key::Id, "ID", ID.into()),
-                sort(Key::File, "File", Fill),
-                sort(Key::State, "State", STATE.into()),
-                sort(Key::Progress, "Progress", PROGRESS.into()),
-                text("Actions").size(13).width(CONTROLS)
-            ]
-            .spacing(9)
-            .align_y(Center),
-        )
-        .padding(iced::Padding::from([2, 8]).right(22))
-        .style(container::bordered_box)
-        .into()
-    }
-}
-
-fn footer(page: &Page<'_>) -> Element<'static, Message> {
-    let first = page.index * PAGE;
-    let index = page.index;
-    let count = page.count;
-    row![
-        text(format!(
-            "{}–{} of {} downloads",
-            first + usize::from(page.total > 0),
-            first + page.jobs.len(),
-            page.total
-        ))
-        .size(13)
-        .width(Fill),
-        button(text("Previous").size(13))
-            .style(button::secondary)
-            .on_press_maybe((index > 0).then(|| Message::Table(Msg::Page(index - 1)))),
-        text(format!("Page {} of {count}", index + 1)).size(13),
-        button(text("Next").size(13))
-            .style(button::secondary)
-            .on_press_maybe((index + 1 < count).then_some(Message::Table(Msg::Page(index + 1))))
-    ]
-    .spacing(12)
-    .align_y(Center)
-    .into()
-}
-
-fn badge(state: &str) -> Element<'_, Message> {
-    let label =
-        container(text(state).size(12))
-            .padding([3, 8])
-            .style(move |theme: &iced::Theme| {
-                let colors = theme.extended_palette();
-                let pair = match state {
-                    "Completed" => colors.success.weak,
-                    "Running" => colors.primary.weak,
-                    "Failed" => colors.danger.weak,
-                    "Paused" => colors.warning.weak,
-                    _ => colors.background.weak,
-                };
-                container::rounded_box(theme)
-                    .background(pair.color)
-                    .color(pair.text)
-            });
-    container(label).width(STATE).into()
-}
-
-fn progress(job: &Job) -> Element<'static, Message> {
-    let Some(value) = permille(job) else {
-        return text("—").size(14).width(PROGRESS).into();
-    };
-    row![
-        progress_bar(0.0..=1000.0, f32::from(value))
-            .girth(6)
-            .style(if job.state == "Completed" {
-                progress_bar::success
-            } else {
-                progress_bar::primary
-            }),
-        text(format!("{:.1}%", f32::from(value) / 10.0))
-            .size(12)
-            .align_x(iced::Right)
-            .width(54)
-    ]
-    .align_y(Center)
-    .spacing(6)
-    .width(PROGRESS)
-    .into()
-}
-
-fn line(value: &str, size: u32) -> Element<'_, Message> {
-    container(
-        text(value)
-            .size(size)
-            .wrapping(text::Wrapping::None)
-            .shaping(text::Shaping::Advanced),
-    )
-    .width(Fill)
-    .clip(true)
-    .into()
-}
-
-impl App {
-    fn job_row<'a>(&self, job: &'a Job, index: usize) -> Element<'a, Message> {
-        let id = job.id;
-        let selected = self.table.selected.contains(&id);
-        let open = self.table.menu == Some(id);
-        let mut file = column![line(&job.name, 14)].width(Fill);
-        if !job.detail.is_empty() {
-            file = file.push(line(&job.detail, 12));
-        }
-        let mut controls = row![].spacing(5).align_y(Center);
-        for (action, label) in ACTIONS {
-            if job.allows(action) {
-                let command = Command::Control(id, action);
-                controls = controls.push(
-                    button(text(label).size(13))
-                        .padding([5, 8])
-                        .style(move |theme, status| {
-                            let mut style = button::subtle(theme, status);
-                            if action == Action::Cancel && status != button::Status::Disabled {
-                                style.text_color = theme.extended_palette().danger.strong.color;
-                            }
-                            style
-                        })
-                        .on_press_maybe(
-                            self.model.enabled(command).then_some(Message::Run(command)),
-                        ),
-                );
+    fn adjust(&mut self, model: &Model, msg: Msg) {
+        match msg {
+            Msg::Menu(id) => {
+                self.menu = (self.menu != Some(id)).then_some(id);
+                self.focus = Some(id);
             }
-        }
-        let menu = Message::Table(Msg::Menu(id));
-        controls = controls.push(iced::widget::space().width(Fill)).push(
-            button(
-                text(if open { "×" } else { "•••" })
-                    .size(14)
-                    .align_x(Center),
-            )
-            .padding(4)
-            .width(34)
-            .style(button::subtle)
-            .on_press(menu.clone()),
-        );
-        let cells = row![
-            checkbox(selected)
-                .size(16)
-                .on_toggle(move |checked| Message::Table(Msg::Check(id, checked))),
-            container(
-                text(format!("#{id}"))
-                    .size(13)
-                    .wrapping(text::Wrapping::None)
-            )
-            .width(ID)
-            .clip(true),
-            file,
-            badge(&job.state),
-            progress(job),
-            controls.width(CONTROLS)
-        ]
-        .spacing(9)
-        .align_y(Center);
-        let mut content = column![cells];
-        if open {
-            content = content.push(self.context(job));
-        }
-        let surface = container(content.spacing(6))
-            .padding([6, 8])
-            .style(move |theme| {
-                if selected {
-                    container::rounded_box(theme)
-                        .background(theme.palette().primary.scale_alpha(0.15))
-                } else if index.is_multiple_of(2) {
-                    container::rounded_box(theme)
-                        .background(theme.extended_palette().background.weakest.color)
+            Msg::Check(id, checked) if model.data.jobs.contains_key(&id) => {
+                self.check(id, checked);
+                self.anchor = Some(id);
+                self.menu = None;
+            }
+            Msg::CheckPage(checked) => self.check_page(model, checked),
+            Msg::CheckGroup(key, checked) => self.check_group(model, &key, checked),
+            Msg::All => self.check_all(model),
+            Msg::Invert => self.invert(model),
+            Msg::Clear => self.selected.clear(),
+            Msg::Click(id) => self.click(model, id),
+            Msg::Column(column, shown) => {
+                if shown {
+                    self.hidden.remove(&column);
                 } else {
-                    container::transparent(theme)
+                    self.hidden.insert(column);
                 }
-            });
-        mouse_area(surface).on_right_press(menu).into()
-    }
-
-    fn context<'a>(&self, job: &'a Job) -> Element<'a, Message> {
-        let id = job.id;
-        let mut details = column![text(format!("#{id}  ·  {}", job.name)).size(14)];
-        if !job.detail.is_empty() {
-            details = details.push(text(&job.detail).size(13));
+            }
+            Msg::Options => self.options = !self.options,
+            Msg::Collapse(key) => {
+                if !self.collapsed.remove(&key) {
+                    self.collapsed.insert(key);
+                }
+                let count = self.items(model).0.len().div_ceil(PAGE).max(1);
+                self.page = self.page.min(count - 1);
+            }
+            Msg::Detail => self.detail_hidden = !self.detail_hidden,
+            Msg::Modifiers(modifiers) => self.modifiers = modifiers,
+            _ => (),
         }
-        let selected = self.table.selected.contains(&id);
-        let actions = row![
-            button(text(if selected { "Deselect" } else { "Select" }).size(13))
-                .style(button::secondary)
-                .on_press(Message::Table(Msg::Check(id, !selected))),
-            button(text("Copy file name").size(13))
-                .style(button::secondary)
-                .on_press(Message::Table(Msg::Copy(id))),
-            button(text("Show only this ID").size(13))
-                .style(button::secondary)
-                .on_press(Message::Table(Msg::Filter(format!("#{id}"))))
-        ]
-        .spacing(6);
-        container(details.spacing(5).push(actions))
-            .style(container::bordered_box)
-            .padding(9)
-            .width(Fill)
-            .into()
     }
 }
 
@@ -572,6 +556,7 @@ impl App {
 mod tests {
     use super::*;
     use crate::model::Work;
+    use iced::keyboard::Modifiers;
 
     fn queue(lines: &[&str]) -> Model {
         let mut model = Model::default();
@@ -701,5 +686,143 @@ mod tests {
         assert_eq!(model.error, Some(Error::Control));
         assert!(model.idle());
         assert_eq!(table.selected, BTreeSet::from([2, 3]));
+    }
+
+    #[test]
+    fn groups_by_folder_or_type_with_collapse_and_group_selection() {
+        let model = queue(&[
+            "1 Queued b/two.ZIP",
+            "2 Completed a/one.txt",
+            "3 Queued b/three.txt",
+            "4 Queued loose",
+        ]);
+        let mut table = Table::default();
+        table.regroup(Group::Folder);
+        let heads: Vec<_> = table
+            .rows(&model)
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Head(head) => Some((head.key.clone(), head.ids.clone(), head.progress)),
+                Item::Job(_) => None,
+            })
+            .collect();
+        assert_eq!(
+            heads,
+            [
+                (String::new(), vec![4], None),
+                ("a".into(), vec![2], Some(1000)),
+                ("b".into(), vec![1, 3], None),
+            ]
+        );
+        table.check_group(&model, "b", true);
+        assert_eq!(table.selected, BTreeSet::from([1, 3]));
+        table.adjust(&model, Msg::Collapse("b".into()));
+        let page = table.rows(&model);
+        assert_eq!(page.items.len(), 5);
+        assert_eq!(page.jobs.iter().map(|j| j.id).collect::<Vec<_>>(), [4, 2]);
+        assert_eq!(page.total, 4);
+        table.regroup(Group::Kind);
+        assert!(table.collapsed.is_empty());
+        let keys: Vec<_> = table
+            .rows(&model)
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Head(head) => Some(head.key.clone()),
+                Item::Job(_) => None,
+            })
+            .collect();
+        assert_eq!(keys, ["", "txt", "zip"]);
+    }
+
+    #[test]
+    fn click_modifiers_and_keys_drive_range_selection_and_focus() {
+        let model = queue(&["1 Queued a", "2 Queued b", "3 Paused c", "4 Queued d"]);
+        let mut table = Table::default();
+        table.click(&model, 2);
+        assert!(table.selected.is_empty());
+        table.modifiers = Modifiers::SHIFT;
+        table.click(&model, 4);
+        assert_eq!(table.selected, BTreeSet::from([2, 3, 4]));
+        table.modifiers = Modifiers::CTRL;
+        table.click(&model, 3);
+        assert_eq!(table.selected, BTreeSet::from([2, 4]));
+        table.modifiers = Modifiers::empty();
+        table.escape();
+        assert!(table.selected.is_empty());
+        table.focus = Some(1);
+        table.anchor = Some(1);
+        table.step(&model, 1, true);
+        table.step(&model, 1, true);
+        assert_eq!(table.focus, Some(3));
+        assert_eq!(table.selected, BTreeSet::from([1, 2, 3]));
+        table.step(&model, isize::MAX, false);
+        assert_eq!(table.focus, Some(4));
+        table.step(&model, isize::MIN, false);
+        assert_eq!(table.focus, Some(1));
+        assert_eq!(table.targets(&model, Action::Resume), [3]);
+        assert_eq!(table.targets(&model, Action::Pause), [1, 2]);
+        table.selected.clear();
+        table.focus = Some(2);
+        assert_eq!(table.targets(&model, Action::Resume), Vec::<u64>::new());
+        assert_eq!(table.targets(&model, Action::Cancel), [2]);
+        table.invert(&model);
+        assert_eq!(table.selected.len(), 4);
+        table.invert(&model);
+        table.check_all(&model);
+        assert_eq!(table.selected.len(), 4);
+        assert_eq!(table.targets(&model, Action::Pause), [1, 2, 4]);
+    }
+
+    #[test]
+    fn keyboard_map_ignores_plain_typing_conflicts_and_columns_toggle() {
+        use iced::keyboard::{Key as K, key::Named};
+        let none = Modifiers::empty();
+        assert_eq!(
+            keys::map(&K::Named(Named::ArrowDown), none),
+            Some(Nav::Move(1))
+        );
+        assert_eq!(keys::map(&K::Character("a".into()), none), None);
+        assert_eq!(
+            keys::map(&K::Character("a".into()), Modifiers::CTRL),
+            Some(Nav::All)
+        );
+        assert_eq!(keys::map(&K::Character("p".into()), Modifiers::CTRL), None);
+        assert_eq!(
+            keys::map(&K::Named(Named::Delete), none),
+            Some(Nav::Act(Action::Cancel))
+        );
+        let model = Model::default();
+        let mut table = Table::default();
+        table.adjust(&model, Msg::Column(Column::State, false));
+        assert!(!table.shows(Column::State));
+        table.adjust(&model, Msg::Column(Column::State, true));
+        assert!(table.shows(Column::State));
+        assert_eq!(table.step(&model, 1, false), None);
+    }
+
+    #[test]
+    fn large_grouped_list_pages_and_navigates_quickly() {
+        let mut model = Model::default();
+        for id in 1..=20_000u64 {
+            let job =
+                Job::parse(&format!("{id} Queued pkg{}/file{id}.bin", id % 50), false).unwrap();
+            model.data.jobs.insert(job.id, job);
+        }
+        let mut table = Table::default();
+        table.regroup(Group::Folder);
+        table.sort(Key::File);
+        assert_eq!(table.step(&model, 1, false), Some(1.0 / 24.0));
+        assert_eq!(table.focus, Some(100));
+        table.focus = None;
+        let started = std::time::Instant::now();
+        let page = table.rows(&model);
+        assert_eq!(page.items.len(), PAGE);
+        assert_eq!(page.total, 20_000);
+        assert_eq!(page.count, 20_050usize.div_ceil(PAGE));
+        table.step(&model, isize::MAX, false);
+        assert_eq!(table.page, page.count - 1);
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
     }
 }

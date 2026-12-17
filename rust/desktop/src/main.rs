@@ -113,7 +113,7 @@ impl App {
         } else {
             Subscription::none()
         };
-        Subscription::batch([close, tick, self.activity_subscription()])
+        Subscription::batch([table::listen(), close, tick, self.activity_subscription()])
     }
 
     fn close(&mut self, id: window::Id) -> Task<Message> {

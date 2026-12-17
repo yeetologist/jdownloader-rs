@@ -30,6 +30,7 @@ pub const USAGE: &str =
        jd-cli [--state DIR] start [--jobs N] [--per-host N] [--connections N] [--extract]
              [--connect-timeout SECS] [--stall-timeout SECS] [--retries N] [--retry-window SECS]
        jd-cli [--state DIR] history
+       jd-cli [--state DIR] logs [JOB_ID]
        jd-cli [--state DIR] forget ID
        jd-cli [--state DIR] pause ID
        jd-cli [--state DIR] resume ID
@@ -98,6 +99,7 @@ pub enum Command {
     },
     List,
     History,
+    Logs(Option<u64>),
     Forget(u64),
     Start {
         jobs: usize,
@@ -226,6 +228,7 @@ pub fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Args, Error> {
         }
         Some("list") => Command::List,
         Some("history") => Command::History,
+        Some("logs") => Command::Logs(optional_id(&mut args)?),
         Some("forget") => Command::Forget(job_id(args.next().as_deref())?),
         Some("start") => start(&mut args)?,
         Some("pause") => Command::Pause(job_id(args.next().as_deref())?),
@@ -294,6 +297,12 @@ fn number(value: &std::ffi::OsStr) -> Option<u64> {
         return None;
     }
     text.parse().ok().filter(|&n| n > 0)
+}
+
+fn optional_id(args: &mut impl Iterator<Item = OsString>) -> Result<Option<u64>, Error> {
+    args.next()
+        .map(|id| job_id(Some(id.as_os_str())))
+        .transpose()
 }
 
 fn job_id(value: Option<&std::ffi::OsStr>) -> Result<u64, Error> {

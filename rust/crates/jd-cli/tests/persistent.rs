@@ -787,3 +787,38 @@ fn insufficient_disk_space_fails_before_writing() -> io::Result<()> {
     drop(stream);
     Ok(())
 }
+
+#[test]
+fn logs_record_sanitized_attempts_with_actions() -> io::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let state = directory.path().join("state");
+    let output = directory.path().join("secret-name.bin");
+    let listener = listener()?;
+    let address = url(&listener, "/private/file?token=hunter2")?;
+    let address = address.replace("?token=hunter2", "");
+    assert!(add(&state, &address, &output)?.status.success());
+    let server = serve(listener, vec![response("404 Not Found", "", None)]);
+    assert!(!run(&state, &["start"])?.status.success());
+    server.join().map_err(|_| io::ErrorKind::Other)??;
+    assert!(run(&state, &["resume", "1"])?.status.success());
+    assert!(!run(&state, &["start"])?.status.success());
+
+    let logs = successful(&state, &["logs"])?;
+    let lines: Vec<Vec<&str>> = logs.lines().map(|l| l.split('\t').collect()).collect();
+    assert_eq!(lines.len(), 2, "{logs}");
+    assert_eq!(lines[0][..2], ["1", "1"]);
+    assert_eq!(lines[0][3..6], ["Failed", "not-found", "http-404"]);
+    assert_eq!(lines[1][..2], ["1", "2"]);
+    assert_eq!(lines[1][3..5], ["Failed", "network"]);
+    assert!(lines.iter().all(|l| l.len() == 7 && !l[6].is_empty()));
+    let stored = fs::read_to_string(state.join("diagnostics.log"))?;
+    for text in [&logs, &stored] {
+        assert!(!text.contains("127.0.0.1"));
+        assert!(!text.contains("private"));
+        assert!(!text.contains("secret-name"));
+        assert!(!text.contains('/'));
+    }
+    assert_eq!(successful(&state, &["logs", "2"])?, "");
+    assert_eq!(successful(&state, &["logs", "1"])?, logs);
+    Ok(())
+}

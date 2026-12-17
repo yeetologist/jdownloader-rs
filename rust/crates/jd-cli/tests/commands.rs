@@ -274,3 +274,16 @@ fn parses_network_timeouts_and_retry_policy() -> Result<(), Error> {
     }
     Ok(())
 }
+
+#[test]
+fn logs_accepts_an_optional_job_filter() -> Result<(), Error> {
+    assert!(matches!(parsed(&["logs"])?.command, Command::Logs(None)));
+    assert!(matches!(
+        parsed(&["logs", "7"])?.command,
+        Command::Logs(Some(7))
+    ));
+    assert!(parsed(&["logs", "0"]).is_err());
+    assert!(parsed(&["logs", "x"]).is_err());
+    assert!(parsed(&["logs", "1", "2"]).is_err());
+    Ok(())
+}

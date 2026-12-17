@@ -83,6 +83,7 @@ pub async fn run(args: Args) -> Result {
         Command::Serve { port, start } => return serve(&root, *port, *start).await,
         Command::Status => print!("{}", monitor::status(&root)?),
         Command::Events => print!("{}", monitor::events(&root)?),
+        Command::Logs(job) => crate::diagnostics::print(&root, *job)?,
         Command::Limit { job, rate } => throttle::set(&root, job.map(JobId), *rate)?,
         _ => return locked(&root, args.command).await,
     }
@@ -254,6 +255,9 @@ async fn dispatch(root: &Path, command: Command) -> Result {
         let dir = directory(&root.join(job.id.0.to_string()))?;
         let previous = job.state;
         recover(&catalog, job, &dir).await?;
+        if previous == State::Running && job.state != State::Running {
+            crate::diagnostics::outcome(root, job.id, job.state, None);
+        }
         if previous != job.state {
             snapshot(&monitor, job.id, job.state, &job.output);
         }
@@ -441,6 +445,7 @@ async fn start(
             }
         };
         catalog.transition(id, State::Running, state).await?;
+        crate::diagnostics::outcome(root, id, state, outcome.as_ref().err());
         cleanup(&dir, state)?;
         signals::clear(&dir)?;
         println!("{} {state:?}", id.0);

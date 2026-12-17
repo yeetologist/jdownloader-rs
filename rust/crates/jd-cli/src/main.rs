@@ -1,5 +1,6 @@
 mod commands;
 mod daemon;
+mod diagnostics;
 mod history;
 mod queued;
 mod transfer;

@@ -1,6 +1,8 @@
+pub mod clipboard;
 pub mod conditions;
 pub mod engine;
 pub mod rules;
+pub mod store;
 
 use crate::{gofile, grab, publish::validate_name};
 use reqwest::Url;

@@ -134,21 +134,26 @@ pub async fn run(root: &Path) -> Result<(), Error> {
         let dispatch_allowed = matches!(global.mode, GlobalMode::Running | GlobalMode::Paused)
             && !stop_blocked
             && !step.queue_paused;
-        if dispatch_allowed && let Some(db) = stamp(&root.join("catalog.db"))? {
-            let revision = (db, stamp(&root.join("catalog.db-wal"))?);
-            if step.start_requested
+        let revision = (
+            stamp(&root.join("catalog.db"))?,
+            stamp(&root.join("catalog.db-wal"))?,
+            stamp(&root.join("mirrors.db"))?,
+            stamp(&root.join("mirrors.db-wal"))?,
+        );
+        if dispatch_allowed
+            && (revision.0.is_some() || revision.2.is_some())
+            && (step.start_requested
                 || previous != Some(revision)
-                || checked.elapsed() >= Duration::from_secs(30)
-            {
-                let command = defaults(root)?;
-                match queued::locked_with(root, command, Some(Arc::clone(&shared))).await {
-                    Ok(()) | Err(Error::Failed) => {
-                        previous = Some(revision);
-                        checked = Instant::now();
-                    }
-                    Err(Error::QueueBusy) => (),
-                    Err(error) => return Err(error),
+                || checked.elapsed() >= Duration::from_secs(30))
+        {
+            let command = defaults(root)?;
+            match queued::locked_with(root, command, Some(Arc::clone(&shared))).await {
+                Ok(()) | Err(Error::Failed) => {
+                    previous = Some(revision);
+                    checked = Instant::now();
                 }
+                Err(Error::QueueBusy) => (),
+                Err(error) => return Err(error),
             }
         }
         if control.metadata()?.len() == 0 {

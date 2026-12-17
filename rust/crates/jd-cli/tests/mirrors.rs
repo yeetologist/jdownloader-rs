@@ -438,3 +438,48 @@ fn mirror_member_ids_do_not_hide_catalog_jobs_with_the_same_number() {
     assert_eq!(fs::read(&plain_out).unwrap(), plain);
     assert_eq!(fs::read(&mirror_out).unwrap(), mirrored);
 }
+
+#[test]
+fn daemon_downloads_a_mirror_group_registered_while_idle() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    fs::create_dir_all(&state).unwrap();
+    fs::write(
+        state.join("desktop-settings.json"),
+        r#"{"version":4,"light":false,"jobs":1,"per_host":1,"connections":1,"directory":""}"#,
+    )
+    .unwrap();
+    let payload = b"mirror registered while the daemon idles".to_vec();
+    let sha = sha256_hex(&payload).unwrap();
+    let server = MockServer::start("/m.bin", MockReply::Ok(payload.clone())).unwrap();
+    let out = dir.path().join("m.bin");
+    let mut daemon = Command::new(env!("CARGO_BIN_EXE_jd-cli"))
+        .arg("--state")
+        .arg(&state)
+        .arg("daemon")
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    let added = cli(
+        &state,
+        &[
+            "mirror",
+            "add",
+            &server.url,
+            "--output",
+            out.to_str().unwrap(),
+            "--sha256",
+            &sha,
+        ],
+    )
+    .unwrap();
+    assert!(added.status.success(), "{added:?}");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !out.is_file() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let stopped = cli(&state, &["daemon-stop"]).unwrap();
+    assert!(stopped.status.success());
+    let _ = daemon.wait();
+    assert_eq!(fs::read(&out).unwrap(), payload);
+}

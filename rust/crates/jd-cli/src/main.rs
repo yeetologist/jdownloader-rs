@@ -2,6 +2,7 @@ mod commands;
 mod daemon;
 mod diagnostics;
 mod history;
+mod legacy_import;
 mod queued;
 mod transfer;
 mod unified;
@@ -82,6 +83,10 @@ enum Error {
     Io(#[from] io::Error),
     #[error(transparent)]
     GoFile(#[from] jd_download::gofile::Error),
+    #[error(transparent)]
+    LegacyImport(#[from] jd_download::legacy_import::Error),
+    #[error("{0}")]
+    LegacyImportUsage(String),
     #[error("could not request Bunkr page: {0}")]
     PageRequest(io::Error),
     #[error("GET failed: {0}")]
@@ -255,6 +260,10 @@ fn temporary(output: &Path) -> Result<(), Error> {
 
 fn run() -> Result<(), Error> {
     let mut args = env::args_os().skip(1).peekable();
+    if args.peek().is_some_and(|s| s == "legacy-import") {
+        let _ = args.next();
+        return legacy_import::run(args);
+    }
     if args
         .peek()
         .is_some_and(|s| s != "download" && s != "--help" && s != "-h")

@@ -672,6 +672,15 @@ pub fn resolve_page(url: Url) -> Result<Resolved> {
     Ok(direct(url))
 }
 
+fn header_name(url: &Url) -> Option<PathBuf> {
+    if grab::is_file_page(url) || jd_download::gofile::is_entry(url).unwrap_or(true) {
+        return None;
+    }
+    jd_download::metadata::check(url)
+        .ok()
+        .and_then(|m| m.filename().map(PathBuf::from))
+}
+
 fn stored_page(url: &Url) -> Option<Url> {
     grab::canonical(url).filter(grab::is_file_page)
 }
@@ -768,6 +777,7 @@ async fn enqueue(
         .or_else(|| url.dynamic.as_ref().map(|file| PathBuf::from(file.name())))
         .or_else(|| plan.filename.map(PathBuf::from))
         .or_else(|| jd_download::bunkr::name(&url.stored).map(PathBuf::from))
+        .or_else(|| header_name(&url.stored))
         .ok_or(commands::Error::Filename)?;
     let folder = folder.filter(|_| !explicit).unwrap_or_default();
     let url = page.unwrap_or(plan.url);

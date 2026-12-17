@@ -322,3 +322,44 @@ fn single_slot_leaves_waiting_rows_queued_across_a_crash() -> io::Result<()> {
     assert!(listed.lines().all(|l| l.contains("Queued")), "{listed}");
     Ok(())
 }
+
+#[test]
+fn header_name_is_used_when_the_url_has_no_safe_leaf() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let state = dir.path().join("state");
+    let work = dir.path().join("work");
+    fs::create_dir_all(&work)?;
+    fs::create_dir_all(&state)?;
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    listener.set_nonblocking(true)?;
+    let url = format!("http://{}/", listener.local_addr()?);
+    let server = serve(
+        listener,
+        "Content-Type: application/octet-stream\r\nContent-Disposition: attachment; filename*=UTF-8''r%C3%A9sum%C3%A9.pdf\r\n".into(),
+        b"abc",
+        1,
+    );
+    let runtime = tokio::runtime::Builder::new_current_thread().build()?;
+    runtime.block_on(async {
+        let inbox = jd_download::direct::Inbox::open(&state.join("links.db"))
+            .await
+            .map_err(io::Error::other)?;
+        let link = url::Url::parse(&url).map_err(io::Error::other)?;
+        inbox.insert(&link).await.map_err(io::Error::other)
+    })?;
+    let added = Command::new(env!("CARGO_BIN_EXE_jd-cli"))
+        .current_dir(&work)
+        .arg("--state")
+        .arg(&state)
+        .args(["add-link", "1"])
+        .output()?;
+    server.join().map_err(|_| io::ErrorKind::Other)??;
+    assert!(
+        added.status.success(),
+        "{}",
+        String::from_utf8_lossy(&added.stderr)
+    );
+    let listed = String::from_utf8_lossy(&cli(&state, &["list"])?.stdout).into_owned();
+    assert!(listed.trim_end().ends_with("/résumé.pdf"), "{listed}");
+    Ok(())
+}

@@ -29,14 +29,16 @@ public class DirectCases {
         s.createContext("/error.json", ex -> reply(ex, "application/json", null, "{\"error\":\"gone\"}", seen));
         s.createContext("/binary.zip", ex -> reply(ex, "application/zip", null, "PK", seen));
         s.createContext("/real.zip", ex -> reply(ex, "application/zip", null, "PK", seen));
+        s.createContext("/leaf.bin", ex -> reply(ex, "application/octet-stream", "attachment; filename=\"header.bin\"", "PK", seen));
+        s.createContext("/", ex -> reply(ex, "application/octet-stream", "attachment; filename*=UTF-8''r%C3%A9sum%C3%A9.pdf", "PK", seen));
         s.start();
         int port = s.getAddress().getPort();
         String root = base + port;
         s.createContext("/refresh.zip", ex -> reply(ex, "text/html", null, "<html><meta http-equiv=\"refresh\" content=\"0; url=" + root + "/real.zip\"></html>", seen));
         s.createContext("/embedded.zip", ex -> reply(ex, "text/html", null, "<html><a href=\"" + root + "/real.zip\">download</a></html>", seen));
-        PluginForHost plugin = HostPluginController.getInstance().get("DirectHTTP").newInstance(PluginClassLoader.getInstance().getChild());
-        for (String path : new String[] { "/plain.zip", "/attachment.html", "/error.json", "/binary.zip", "/refresh.zip", "/embedded.zip" }) {
+        for (String path : new String[] { "/plain.zip", "/attachment.html", "/error.json", "/binary.zip", "/refresh.zip", "/embedded.zip", "/leaf.bin", "/" }) {
             seen.clear();
+            PluginForHost plugin = HostPluginController.getInstance().get("DirectHTTP").newInstance(PluginClassLoader.getInstance().getChild());
             plugin.setBrowser(new Browser());
             DownloadLink link = new DownloadLink(plugin, path.substring(1), "DirectHTTP", root + path, true);
             String outcome;
@@ -46,7 +48,7 @@ public class DirectCases {
                 outcome = "status=" + e.getLinkStatus();
             }
             String target = link.getPluginPatternMatcher().replace(root, "");
-            System.out.println("RESULT " + path + " " + outcome + " target=" + target + " requests=" + seen);
+            System.out.println("RESULT " + path + " " + outcome + " name=" + link.getName() + " target=" + target + " requests=" + seen);
         }
         System.exit(0);
     }

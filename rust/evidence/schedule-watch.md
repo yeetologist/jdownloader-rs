@@ -85,3 +85,41 @@ Intentional Rust improvements over Java `FolderWatchExtension`:
 ## Integration Instructions for Coordinator (`feature/desktop-integration`)
 
 (Updated upon completion of implementation and tests.)
+
+## Rust Implementation Map
+
+| Java reference | Rust module / symbol | Notes |
+| --- | --- | --- |
+| `SchedulerExtension`, `ScheduleEntryStorable`, `ActionHelper` | `jd_download::schedule::{ScheduleStore, ScheduleSpec, ScheduleEntry, Trigger, DstPolicy, ActiveWindow, MissedRunPolicy, ScheduleAction, ActionDispatcher, Clock, ManualClock, SystemClock}` | Persisted in `<state>/schedules.db` via Turso SQLite; `UNIQUE(schedule_id, slot_key)` guarantees restart-safe deduplication; IANA timezone + DST via `chrono-tz`. |
+| `FolderWatchExtension`, `FolderWatchConfig`, `CrawlJobStorable`, `explain.txt` | `jd_download::folderwatch::{WatchStore, WatchRootSpec, WatchRoot, FileFormat, parse_content, ImportJob, UnsupportedOption, ImportRecord, JobImporter}` | Persisted in `<state>/folderwatch.db`; supports `.txt`, `.urls`, `.json`, and `.crawljob` (property + JSON array); explicit unsupported option diagnostics; symlink/path/size/stability checks; SHA-256 idempotent dedup; optional `processed_dir` move only after durable import; rejected items retained with diagnostics. |
+| Daemon loop + queue controls | `jd-cli/src/schedule_watch.rs::{step, QueueDispatcher, CatalogImporter, is_queue_paused}`, `jd-cli/src/daemon.rs::run` | Integrated into the existing `jd-cli daemon` loop; no second daemon or concurrency scheduler. |
+| CLI management | `jd-cli/src/schedule_watch_cli.rs::{run_schedule, run_watch}` | Registered via minimal hooks in `commands.rs` and `queued.rs`. |
+
+## Measured Verification Evidence
+
+Commands run from `rust/` with `CARGO_BUILD_JOBS=1` and isolated `CARGO_TARGET_DIR`:
+- `cargo fmt --all -- --check`: exit 0
+- `cargo clippy --workspace --all-targets -- -D warnings`:
+  - `Finished 'dev' profile [unoptimized] target(s) in 0.28s` (0 warnings)
+- `cargo test --workspace`:
+  - Total: **140 suites, 785 passed, 0 failed, 0 ignored**
+  - Raw final lines for feature test suites:
+    - `jd-download/tests/schedule.rs`: `test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s`
+    - `jd-download/tests/folderwatch.rs`: `test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s`
+    - `jd-cli` unit tests (includes `schedule_watch::tests::daemon_step_combines_watch_schedule_running_job_and_crash_recovery`): `test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 19 filtered out; finished in 0.10s`
+    - `jd-cli/tests/commands.rs` (includes `parses_schedule_and_watch_subcommands`): `test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s`
+    - `jd-cli/tests/schedule_watch.rs`: `test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.32s`
+
+## Integration Instructions for Coordinator (`feature/desktop-integration`)
+
+1. **Minimal shared-file touchpoints**:
+   - `rust/crates/jd-cli/src/main.rs`: adds `mod schedule_watch; mod schedule_watch_cli;` and `Error::Schedule` / `Error::Watch`.
+   - `rust/crates/jd-cli/src/commands.rs`: adds `Command::Schedule(Vec<OsString>)` and `Command::Watch(Vec<OsString>)`.
+   - `rust/crates/jd-cli/src/queued.rs`: dispatches `Command::Schedule` and `Command::Watch` to `schedule_watch_cli`.
+   - `rust/crates/jd-cli/src/daemon.rs`: invokes `schedule_watch::step(root, &SystemClock, &boot_id)` on each daemon tick and respects `step.queue_paused` / `step.start_requested`.
+2. **Desktop UI wiring**:
+   - Desktop panels can invoke `jd-cli --state <DIR> schedule ...` and `jd-cli --state <DIR> watch ...` or link directly against `jd_download::schedule::ScheduleStore` and `jd_download::folderwatch::WatchStore` on `<state>/schedules.db` and `<state>/folderwatch.db`.
+3. **Remaining boundaries / non-goals**:
+   - No live-JVM replay of `SchedulerExtension` / `FolderWatchExtension` (blocked by full JDownloader/AppWork runtime coupling in `svn_trunk`).
+   - `.crawljob` extraction/password/packagizer/deep-analysis keys are reported as `UnsupportedOption` diagnostics rather than silently executed.
+   - Event automation triggers and OS power actions remain with `feature/event-actions`.

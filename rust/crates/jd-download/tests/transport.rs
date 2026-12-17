@@ -157,3 +157,104 @@ fn dropping_reader_closes_stalled_connection() -> io::Result<()> {
     drop(Client::new()?.get(&url, &HeaderMap::new())?);
     server.join().unwrap()
 }
+
+#[test]
+fn reuses_idle_connection_for_sequential_gets() -> io::Result<()> {
+    let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?;
+    let url = format!("http://{}/file", listener.local_addr()?);
+    let server = thread::spawn(move || -> io::Result<usize> {
+        let (socket, _) = listener.accept()?;
+        socket.set_read_timeout(Some(WAIT))?;
+        let mut reader = BufReader::new(socket.try_clone()?);
+        let mut writer = socket;
+        let mut served = 0;
+        for _ in 0..3 {
+            let mut request = String::new();
+            while !request.ends_with("\r\n\r\n") {
+                if reader.read_line(&mut request)? == 0 {
+                    return Ok(served);
+                }
+            }
+            writer.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")?;
+            served += 1;
+        }
+        Ok(served)
+    });
+    let client = Client::new()?;
+    for _ in 0..3 {
+        let mut body = String::new();
+        client
+            .get(&url, &HeaderMap::new())?
+            .into_body()
+            .read_to_string(&mut body)?;
+        assert_eq!(body, "ok");
+    }
+    drop(client);
+    assert_eq!(server.join().unwrap()?, 3);
+    Ok(())
+}
+
+#[test]
+fn partially_read_body_does_not_poison_next_request() -> io::Result<()> {
+    let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?;
+    let url = format!("http://{}/file", listener.local_addr()?);
+    let server = thread::spawn(move || -> io::Result<()> {
+        for _ in 0..2 {
+            let (socket, _) = listener.accept()?;
+            socket.set_read_timeout(Some(WAIT))?;
+            let mut reader = BufReader::new(socket.try_clone()?);
+            let mut request = String::new();
+            while !request.ends_with("\r\n\r\n") {
+                if reader.read_line(&mut request)? == 0 {
+                    return Err(ErrorKind::UnexpectedEof.into());
+                }
+            }
+            let mut writer = socket;
+            writer.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nabc")?;
+            let _ = writer.write_all(b"def");
+        }
+        Ok(())
+    });
+    let client = Client::new()?;
+    let mut first = client.get(&url, &HeaderMap::new())?.into_body();
+    let mut prefix = [0; 1];
+    first.read_exact(&mut prefix)?;
+    drop(first);
+    let mut body = String::new();
+    client
+        .get(&url, &HeaderMap::new())?
+        .into_body()
+        .read_to_string(&mut body)?;
+    assert_eq!(body, "abcdef");
+    server.join().unwrap()
+}
+
+#[test]
+fn unread_body_does_not_block_parallel_requests() -> io::Result<()> {
+    let (ready, started) = mpsc::channel();
+    let (slow, slow_server) = serve(move |mut socket, _| {
+        socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 131072\r\n\r\n")?;
+        socket.write_all(&vec![42; 131_072])?;
+        ready.send(()).map_err(io::Error::other)
+    })?;
+    let (fast, fast_server) =
+        serve(|mut socket, _| socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"))?;
+    let client = Client::new()?;
+    let held = client.get(&slow, &HeaderMap::new())?;
+    started.recv_timeout(WAIT).map_err(io::Error::other)?;
+    let (sent, done) = mpsc::channel();
+    let reader = thread::spawn(move || -> io::Result<()> {
+        let mut body = String::new();
+        client
+            .get(&fast, &HeaderMap::new())?
+            .into_body()
+            .read_to_string(&mut body)?;
+        sent.send(body).map_err(io::Error::other)
+    });
+    let result = done.recv_timeout(WAIT);
+    drop(held);
+    assert_eq!(result.map_err(io::Error::other)?, "ok");
+    reader.join().unwrap()?;
+    slow_server.join().unwrap()?;
+    fast_server.join().unwrap()
+}

@@ -6,14 +6,70 @@ use http::{
 use reqwest::{Url, redirect, retry};
 use std::{
     io::{self, Cursor, ErrorKind, Read},
-    sync::mpsc::{Receiver, SyncSender, sync_channel},
+    sync::{
+        Arc, Mutex, PoisonError,
+        mpsc::{SyncSender, sync_channel},
+    },
     thread,
     time::Duration,
 };
 use tokio::{runtime, sync::oneshot};
 
 #[derive(Clone)]
-pub struct Client(reqwest::Client);
+pub struct Client(Pool);
+
+pub const IDLE_PER_HOST: usize = 8;
+pub const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
+
+#[derive(Clone)]
+struct Pool {
+    http: reqwest::Client,
+    worker: Arc<Mutex<Option<Worker>>>,
+}
+
+#[derive(Clone)]
+struct Worker {
+    handle: runtime::Handle,
+    _stop: Arc<oneshot::Sender<()>>,
+}
+
+impl Worker {
+    fn start() -> io::Result<Self> {
+        let (ready, handle) = sync_channel(1);
+        let (stop, stopped) = oneshot::channel::<()>();
+        thread::Builder::new()
+            .name("jd-http-pool".into())
+            .spawn(move || {
+                let runtime = match runtime::Builder::new_current_thread().enable_all().build() {
+                    Ok(runtime) => runtime,
+                    Err(e) => {
+                        let _ = ready.send(Err(e));
+                        return;
+                    }
+                };
+                if ready.send(Ok(runtime.handle().clone())).is_ok() {
+                    let _ = runtime.block_on(stopped);
+                }
+                runtime.shutdown_background();
+            })?;
+        Ok(Self {
+            handle: handle.recv().map_err(worker_error)??,
+            _stop: Arc::new(stop),
+        })
+    }
+}
+
+impl Pool {
+    fn worker(&self) -> io::Result<Worker> {
+        let mut slot = self.worker.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(worker) = slot.as_ref() {
+            return Ok(worker.clone());
+        }
+        let worker = Worker::start()?;
+        *slot = Some(worker.clone());
+        Ok(worker)
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Timeouts {
@@ -33,10 +89,11 @@ impl Default for Timeouts {
 type Chunk = io::Result<Option<Bytes>>;
 
 struct Body {
-    chunks: Receiver<Chunk>,
+    chunks: async_channel::Receiver<Chunk>,
     current: Cursor<Bytes>,
     finished: bool,
     _cancel: oneshot::Sender<()>,
+    _worker: Worker,
 }
 
 impl Read for Body {
@@ -46,7 +103,11 @@ impl Read for Body {
             if n != 0 {
                 return Ok(n);
             }
-            match self.chunks.recv().map_err(worker_error)?? {
+            match self
+                .chunks
+                .recv_blocking()
+                .map_err(|_| io::Error::from(ErrorKind::BrokenPipe))??
+            {
                 Some(bytes) => self.current = Cursor::new(bytes),
                 None => self.finished = true,
             }
@@ -99,12 +160,14 @@ impl Client {
         if timeouts.connect.is_zero() || timeouts.stall.is_zero() {
             return Err(io::Error::new(ErrorKind::InvalidInput, "zero HTTP timeout"));
         }
-        reqwest::Client::builder()
+        let http = reqwest::Client::builder()
             .use_rustls_tls()
             .no_proxy()
             .redirect(redirect::Policy::none())
             .retry(retry::never())
-            .pool_max_idle_per_host(0)
+            .pool_max_idle_per_host(IDLE_PER_HOST)
+            .pool_idle_timeout(IDLE_TIMEOUT)
+            .tcp_nodelay(true)
             .no_gzip()
             .no_deflate()
             .no_brotli()
@@ -112,8 +175,11 @@ impl Client {
             .connect_timeout(timeouts.connect)
             .read_timeout(timeouts.stall)
             .build()
-            .map(Self)
-            .map_err(|e| redacted(&e))
+            .map_err(|e| redacted(&e))?;
+        Ok(Self(Pool {
+            http,
+            worker: Arc::default(),
+        }))
     }
 
     pub fn get(
@@ -143,6 +209,7 @@ impl Client {
         }
         let mut request = self
             .0
+            .http
             .get(checked_url(url)?)
             .header(ACCEPT_ENCODING, "identity")
             .headers(headers.clone());
@@ -150,12 +217,36 @@ impl Client {
             value.set_sensitive(true);
             request = request.header(COOKIE, value);
         }
-        Self::send(request)
+        self.pooled(request)
+    }
+
+    fn pooled(&self, request: reqwest::RequestBuilder) -> io::Result<crate::probe::Response> {
+        let worker = self.0.worker()?;
+        let (head, response) = sync_channel(1);
+        let (sender, chunks) = async_channel::bounded(1);
+        let (cancel, dropped) = oneshot::channel();
+        worker.handle.spawn(async move {
+            tokio::select! {
+                _ = dropped => (),
+                () = stream(request, head, sender) => (),
+            }
+        });
+        let head = response.recv().map_err(worker_error)??;
+        Ok(head.map(|()| {
+            Box::new(Body {
+                chunks,
+                current: Cursor::default(),
+                finished: false,
+                _cancel: cancel,
+                _worker: worker,
+            }) as Box<dyn Read + Send>
+        }))
     }
 
     pub(crate) fn gofile_account(&self) -> io::Result<crate::probe::Response> {
-        Self::send(
+        self.pooled(
             self.0
+                .http
                 .post("https://api.gofile.io/accounts")
                 .header(http::header::USER_AGENT, crate::gofile::UA)
                 .header(http::header::CONTENT_TYPE, "application/json")
@@ -169,8 +260,9 @@ impl Client {
         token: &str,
         website: &str,
     ) -> io::Result<crate::probe::Response> {
-        Self::send(
+        self.pooled(
             self.0
+                .http
                 .get(format!(
                     "https://api.gofile.io/contents/{code}?contentId={code}"
                 ))
@@ -183,52 +275,20 @@ impl Client {
     }
 
     pub(crate) fn bunkr_metadata(&self, id: u64) -> io::Result<crate::probe::Response> {
-        Self::send(
+        self.pooled(
             self.0
+                .http
                 .post("https://dl.bunkr.cr/api/_001_v2")
                 .header(http::header::CONTENT_TYPE, "application/json")
                 .body(serde_json::json!({"id":id.to_string()}).to_string()),
         )
-    }
-
-    fn send(request: reqwest::RequestBuilder) -> io::Result<crate::probe::Response> {
-        let (head, response) = sync_channel(1);
-        let (sender, chunks) = sync_channel(1);
-        let (cancel, dropped) = oneshot::channel();
-        thread::Builder::new()
-            .name("jd-http".into())
-            .spawn(move || {
-                let runtime = match runtime::Builder::new_current_thread().enable_all().build() {
-                    Ok(runtime) => runtime,
-                    Err(e) => {
-                        let _ = head.send(Err(e));
-                        return;
-                    }
-                };
-                runtime.block_on(async {
-                    tokio::select! {
-                        _ = dropped => (),
-                        () = stream(request, head, sender) => (),
-                    }
-                });
-                runtime.shutdown_background();
-            })?;
-        let head = response.recv().map_err(worker_error)??;
-        Ok(head.map(|()| {
-            Box::new(Body {
-                chunks,
-                current: Cursor::default(),
-                finished: false,
-                _cancel: cancel,
-            }) as Box<dyn Read + Send>
-        }))
     }
 }
 
 async fn stream(
     request: reqwest::RequestBuilder,
     head: SyncSender<io::Result<Response<()>>>,
-    chunks: SyncSender<Chunk>,
+    chunks: async_channel::Sender<Chunk>,
 ) {
     let mut response = match request.send().await {
         Ok(response) => response,
@@ -247,7 +307,7 @@ async fn stream(
     loop {
         let chunk = response.chunk().await.map_err(|e| redacted(&e));
         let done = !matches!(chunk, Ok(Some(_)));
-        if chunks.send(chunk).is_err() || done {
+        if chunks.send(chunk).await.is_err() || done {
             return;
         }
     }

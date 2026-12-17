@@ -6,6 +6,7 @@ license = "GPL-3.0-or-later"
 publish = false
 
 [dependencies]
+async-channel = "2.5"
 bytes = "1"
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 jd-form = { path = "../jd-form" }

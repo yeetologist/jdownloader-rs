@@ -39,3 +39,58 @@ Key observed Java behaviors:
 3. **Optional manual grouping with safety guards:** Users may explicitly group sources manually (`GroupingOrigin::Manual`), which still rejects conflicting verified sizes, conflicting digests, or provider-flagged/malicious sources.
 4. **No cross-source partial reuse without verified cryptographic equivalence:** Each mirror candidate stages in its own isolated job directory and publishes atomically to a single verified output path.
 5. **Conservative stop/cancel and failure handling:** Explicit user pause/cancel is never overridden by automatic mirror fallback. Provider cooldowns, transient errors, permanent errors, offline states, and integrity mismatches are tracked per candidate so fallback proceeds cleanly without duplicate dispatch or duplicate publication.
+
+## 2. Native Rust Implementation
+
+### Library (`jd-download::mirrors`)
+
+- `rust/crates/jd-download/src/mirrors/model.rs`: `GroupId`, `GroupingOrigin` (`Automatic`, `Manual`), `EquivalenceReason` (`ProviderMirrorId`, `VerifiedDigest`, `Manual`), `Relationship` (`UrlAlias`, `Mirror`, `Distinct`), `HashKind`, `MirrorHash`, `SourceIdentity`, `CandidateState` (`Queued`, `Active`, `MirrorLoading`, `Paused`, `Cancelled`, `Cooldown`, `Unavailable`, `FailedPermanent`, `IntegrityMismatch`, `Completed`, `FinishedMirror`), `FailureKind`, `Member`, `Group`, `GroupAggregate`, `Availability`, `MirrorHistoryEntry`, and typed `Error`.
+- `rust/crates/jd-download/src/mirrors/identify.rs`:
+  - `canonicalize_url` + `classify_relationship` distinguishing `UrlAlias` vs `Mirror` vs `Distinct`.
+  - `validate_manual_group` enforcing size/hash/alias/provider-flag safety guards on manual grouping.
+  - `JavaDecision`, `JavaMirrorSettings`, `java_is_mirror_candidate`, and `JavaMirrorBucket` matching all 49 recorded Java assertions in `rust/fixtures/mirrors-java.txt`.
+- `rust/crates/jd-download/src/mirrors/store.rs` & `store_ops.rs`:
+  - Transactional embedded Turso store (`mirrors.db`, schema v1: `mirror_groups`, `mirror_members`, `mirror_history`).
+  - `register`, `group_manual`, `ungroup`, `set_preferred`, `set_priority`, `set_member_control`, `claim_next_for_group`, `claim_next_ready`, `complete_active`, `fail_active`, `recover_after_restart`, `list_groups`, `group`, `group_for_job`, `history`.
+  - Single-active-candidate invariant per group prevents duplicate dispatch and duplicate publication; non-active eligible siblings transition to `MirrorLoading` while active, and to `FinishedMirror` on verified completion.
+  - Explicit user `Paused` / `Cancelled` stops fallback conservatively.
+- `rust/crates/jd-download/src/mirrors/hook.rs`:
+  - `verify_published_output` (cryptographic digest + verified size check; never adopts unrelated output or non-cryptographic-only matches on crash recovery).
+  - `partition_catalog_jobs` eligibility hook for isolating mirror-managed jobs from standalone queue dispatch.
+
+### Narrow CLI & Queue Integration (`jd-cli`)
+
+- `rust/crates/jd-cli/src/mirrors.rs`:
+  - `jd-cli [--state DIR] mirror add URL --output PATH [--sha256 HEX | --hash KIND:HEX] [--size BYTES] [--mirror-id ID] [--package NAME] [--priority INT] [--manual-group ID]`
+  - `jd-cli [--state DIR] mirror list [--json]`
+  - `jd-cli [--state DIR] mirror show GROUP_ID [--json]`
+  - `jd-cli [--state DIR] mirror group GROUP_ID JOB_ID`
+  - `jd-cli [--state DIR] mirror ungroup JOB_ID --output PATH`
+  - `jd-cli [--state DIR] mirror prefer GROUP_ID JOB_ID`
+  - `jd-cli [--state DIR] mirror priority JOB_ID PRIORITY`
+  - `jd-cli [--state DIR] mirror pause|resume|cancel JOB_ID`
+  - `jd-cli [--state DIR] mirror history [GROUP_ID]`
+- `rust/crates/jd-cli/src/queued.rs`:
+  - Narrow hook `start_with_mirrors` partitions mirror-managed catalog jobs via `partition_jobs` and runs `mirrors::run_groups` before draining standalone queue jobs, without rewriting the existing queue runner or daemon.
+  - `classify_error` maps `Integrity`/`Expected`/`Size` to `IntegrityMismatch`, HTTP 404/410 to `Unavailable`, HTTP 429/502/503/504 and transport errors to `Transient` cooldown, and pending pause/cancel signals to `UserPaused`/`UserCancelled`.
+
+## 3. Verification Results
+
+- Java reference harness (`rust/tools/mirrors-java.sh`): exit 0, 49/49 assertions recorded and diff-clean against `rust/fixtures/mirrors-java.txt`.
+- `cargo fmt --all -- --check`: exit 0 (clean).
+- `cargo clippy --workspace --all-targets -- -D warnings`:
+  - `Finished \`dev\` profile [unoptimized] target(s) in 0.22s` (0 warnings, 0 errors).
+- `cargo test --workspace`:
+  - 139 test suites, **784 passed, 0 failed, 0 ignored**.
+  - `jd-download` `tests/mirrors.rs`: `test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s`
+  - `jd-cli` `tests/mirrors.rs`: `test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s`
+  - `jd-cli` `tests/commands.rs`: `test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s`
+- Desktop workspace (`rust/desktop`): untouched by `feature/mirrors` (owned by `desktop-integration`).
+
+## 4. Integration Instructions for Coordinator (`desktop-integration` & `feature/daily-queue`)
+
+1. **Desktop inspection & overrides:** Shell out to `jd-cli --state <DIR> mirror list --json` and `mirror show <GROUP_ID> --json` for structured group/member views, and invoke `mirror prefer`, `mirror priority`, `mirror group`, `mirror ungroup`, `mirror pause/resume/cancel`, and `mirror history` for user actions.
+2. **Live queue hook:** In `feature/daily-queue`, call `jd_download::mirrors::partition_catalog_jobs(&mirror_store, queued_jobs)` before dispatching standalone jobs, and use `MirrorStore::claim_next_ready` / `complete_active` / `fail_active` / `recover_after_restart` to coordinate single-active-candidate dispatch and fallback per mirror group.
+3. **Remaining boundaries:**
+   - Cross-source partial byte reuse is intentionally disabled; each candidate stages in its own `mirror-<job_id>` directory and publishes atomically to `target_output`.
+   - Automatic provider-specific `getMirrorID` extraction for GoFile/Bunkr can populate `SourceIdentity::provider_mirror_id` when those providers expose a stable content/mirror identifier; until then, verified digests or explicit manual grouping govern equivalence.

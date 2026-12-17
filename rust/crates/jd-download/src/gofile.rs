@@ -385,9 +385,12 @@ fn safe_name(name: &str) -> bool {
 }
 
 fn download_link(item: &Value) -> Result<Url, Error> {
-    let link =
-        Url::parse(item["link"].as_str().ok_or(Error::Invalid)?).map_err(|_| Error::Invalid)?;
-    allowed_media(link)
+    let raw = item["link"]
+        .as_str()
+        .filter(|l| !l.is_empty())
+        .or_else(|| item["directLink"].as_str())
+        .ok_or(Error::Invalid)?;
+    allowed_media(Url::parse(raw).map_err(|_| Error::Invalid)?)
 }
 
 fn redirected(from: &Url, response: &Response) -> Option<Url> {
@@ -1254,5 +1257,20 @@ mod tests {
         assert!(api.waits.borrow().is_empty());
         assert_eq!(api.downloads.borrow().len(), 1);
         Ok(())
+    }
+
+    #[test]
+    fn direct_link_is_a_fallback_under_the_same_restrictions() {
+        let mut item = file("a", "x.bin");
+        item["link"] = json!("");
+        item["directLink"] = json!("https://store3.gofile.io/download/direct/a/x.bin");
+        assert_eq!(
+            download_link(&item).map(|u| u.host_str().map(str::to_owned)),
+            Ok(Some("store3.gofile.io".to_owned()))
+        );
+        item["directLink"] = json!("https://evil.test/download/direct/a/x.bin");
+        assert_eq!(download_link(&item), Err(Error::Invalid));
+        let primary = file("a", "x.bin");
+        assert!(download_link(&primary).is_ok());
     }
 }

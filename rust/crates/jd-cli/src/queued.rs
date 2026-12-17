@@ -139,7 +139,7 @@ pub(crate) async fn locked(root: &Path, command: Command) -> Result {
     match command {
         Command::BunkrPage(url) => {
             if grab::is_file_page(&url) {
-                return collect(root, vec![resolve_page(url)?]).await;
+                return collect(root, vec![resolve_page(url)?.stored]).await;
             }
             let text = fetch_page(&url)?;
             return collect(root, page_links(&url, &text)?).await;
@@ -166,7 +166,11 @@ pub(crate) async fn locked(root: &Path, command: Command) -> Result {
         Command::Check(id) => {
             let urls = links(root).await?;
             let url = resolve_page(link(&urls, id)?.clone())?;
-            println!("{id} {}", jd_download::metadata::check(&url)?);
+            let info = match url.dynamic {
+                Some(file) => jd_download::metadata::check_bunkr(&file)?,
+                None => jd_download::metadata::check(&url.stored)?,
+            };
+            println!("{id} {info}");
             return Ok(());
         }
         command @ (Command::Package { .. }
@@ -513,7 +517,25 @@ fn page_links(url: &Url, text: &str) -> Result<Vec<Url>> {
     }
 }
 
-pub fn resolve_page(url: Url) -> Result<Url> {
+pub struct Resolved {
+    stored: Url,
+    dynamic: Option<jd_download::bunkr::File>,
+}
+
+impl Resolved {
+    pub fn request(&self) -> Result<Url> {
+        match &self.dynamic {
+            Some(file) => Ok(file.sign()?),
+            None => Ok(self.stored.clone()),
+        }
+    }
+}
+
+pub fn resolve_page(url: Url) -> Result<Resolved> {
+    let direct = |stored| Resolved {
+        stored,
+        dynamic: None,
+    };
     if grab::is_album(&url) {
         return Err(io::Error::other("album page: use grab ALBUM_URL").into());
     }
@@ -522,12 +544,19 @@ pub fn resolve_page(url: Url) -> Result<Url> {
         return match grab::bunkr_media(&html, &url) {
             Err(grab::Error::NoMedia) => {
                 let next = grab::bunkr_intermediate(&html, &url)?;
-                Ok(grab::bunkr_media(&fetch_page(&next)?, &next)?)
+                let html = fetch_page(&next)?;
+                match grab::bunkr_media(&html, &next) {
+                    Err(grab::Error::DynamicOnly) => Ok(Resolved {
+                        stored: url,
+                        dynamic: Some(jd_download::bunkr::File::resolve(&html, &next)?),
+                    }),
+                    result => Ok(direct(result?)),
+                }
             }
-            result => Ok(result?),
+            result => Ok(direct(result?)),
         };
     }
-    Ok(url)
+    Ok(direct(url))
 }
 
 async fn grab_file(root: &Path, input: &Path, base: Option<&Url>) -> Result {
@@ -570,8 +599,9 @@ async fn enqueue(
         Source::Link(id) => link(&links(root).await?, id)?.clone(),
     };
     let url = resolve_page(url)?;
-    let plan = commands::registry()?.resolve(&url, &CancelToken::default())?;
+    let plan = commands::registry()?.resolve(&url.stored, &CancelToken::default())?;
     let mut output = output
+        .or_else(|| url.dynamic.as_ref().map(|file| PathBuf::from(file.name())))
         .or_else(|| plan.filename.map(PathBuf::from))
         .ok_or(commands::Error::Filename)?;
     let url = plan.url;

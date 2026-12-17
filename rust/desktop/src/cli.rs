@@ -32,10 +32,10 @@ pub enum Error {
         "Could not queue every link. Check filenames, existing destinations and page availability."
     )]
     Promote,
-    #[error(
-        "Bunkr needs a dynamically generated download link. This version only supports static links."
-    )]
+    #[error("Unrecognized Bunkr download page. Check whether the file is still available.")]
     Dynamic,
+    #[error("Bunkr could not provide download details. Try again later.")]
+    Service,
     #[error(
         "No supported direct file link found on the Bunkr page. Try a direct file URL instead."
     )]
@@ -82,6 +82,7 @@ impl Error {
             Some(27) => Self::Missing,
             Some(28) => Self::Http,
             Some(29) => Self::Request,
+            Some(30) => Self::Service,
             _ => self,
         }
     }

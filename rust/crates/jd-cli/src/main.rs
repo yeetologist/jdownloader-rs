@@ -198,7 +198,7 @@ fn save(
 }
 
 async fn download(job: Download) -> Result<(), Error> {
-    let url = queued::resolve_page(job.url)?;
+    let url = queued::resolve_page(job.url)?.request()?;
     let slot = reserve(&job.output)?;
     let temp = tempfile::tempdir()?;
     let db = temp.path().join("queue.db");
@@ -264,6 +264,7 @@ impl Error {
         match self {
             Self::Promotion(code) => *code,
             Self::Grab(Grab::DynamicOnly) => 20,
+            Self::Grab(Grab::Service) => 30,
             Self::Grab(Grab::NoMedia | Grab::InvalidIntermediate) => 21,
             Self::Grab(Grab::NoFiles) => 22,
             Self::Catalog(jd_download::catalog::Error::Duplicate) => 23,

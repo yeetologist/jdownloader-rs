@@ -74,10 +74,21 @@ pub fn check(url: &Url) -> Result<Metadata, Error> {
     let plan = Direct
         .resolve(url, &CancelToken::default())
         .map_err(|_| Error::InvalidUrl)?;
+    inspect(&plan.url, plan.filename)
+}
+
+pub fn check_bunkr(file: &crate::bunkr::File) -> Result<Metadata, Error> {
+    inspect(
+        &file.sign().map_err(|_| Error::Fetch)?,
+        Some(file.name().to_owned()),
+    )
+}
+
+fn inspect(url: &Url, filename: Option<String>) -> Result<Metadata, Error> {
     let mut headers = HeaderMap::new();
     headers.insert(RANGE, HeaderValue::from_static("bytes=0-0"));
     let (head, _) = Session::new()
-        .and_then(|mut session| session.get(plan.url.as_str(), &headers))
+        .and_then(|mut session| session.get(url.as_str(), &headers))
         .map_err(|_| Error::Fetch)?
         .into_parts();
     let request = Request {
@@ -97,7 +108,7 @@ pub fn check(url: &Url) -> Result<Metadata, Error> {
         available,
         length,
         content_type: None,
-        filename: plan.filename.filter(|name| safe_name(name)),
+        filename: filename.filter(|name| safe_name(name)),
     };
     if available && head.status.is_success() {
         metadata.content_type = head

@@ -37,6 +37,62 @@ struct Transfer<'a> {
     dir: &'a Path,
     token: &'a CancelToken,
     session: Session,
+    target: Target,
+}
+
+#[derive(Clone)]
+struct Target {
+    url: url::Url,
+    page: Option<url::Url>,
+}
+
+impl Target {
+    fn new(source: &str) -> Result<Self> {
+        let page = url::Url::parse(source).map_err(|_| Error::Url)?;
+        if jd_download::grab::is_file_page(&page) {
+            Ok(Self {
+                url: crate::queued::resolve_page(page.clone())?.request()?,
+                page: Some(page),
+            })
+        } else {
+            Ok(Self {
+                url: page,
+                page: None,
+            })
+        }
+    }
+
+    fn get(&mut self, session: &mut Session, headers: &HeaderMap) -> io::Result<Response> {
+        self.fetch(
+            |url| session.get(url, headers),
+            |page| crate::queued::resolve_page(page)?.request(),
+        )
+    }
+
+    fn fetch(
+        &mut self,
+        mut send: impl FnMut(&str) -> io::Result<Response>,
+        renew: impl FnOnce(url::Url) -> Result<url::Url>,
+    ) -> io::Result<Response> {
+        let mut response = send(self.url.as_str())?;
+        if let Some(page) = &self.page {
+            if matches!(response.status().as_u16(), 401 | 403 | 410) {
+                drop(response);
+                self.url = renew(page.clone())
+                    .map_err(|_| io::Error::other("Bunkr link renewal failed"))?;
+                response = send(self.url.as_str())?;
+            }
+            if response
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|s| s.to_ascii_lowercase().contains("html"))
+            {
+                return Err(io::Error::other("expected a Bunkr file response"));
+            }
+        }
+        Ok(response)
+    }
 }
 
 impl Runtime {
@@ -56,6 +112,7 @@ impl Runtime {
             dir,
             token,
             session: Session::new()?,
+            target: Target::new(&job.url)?,
         };
         let probe = probe::probe(|headers| transfer.get(headers))?;
         match probe {
@@ -85,7 +142,7 @@ impl Runtime {
 
 impl Transfer<'_> {
     fn get(&mut self, headers: &HeaderMap) -> io::Result<Response> {
-        let response = backoff::get(self.token, || self.session.get(&self.job.url, headers))?;
+        let response = backoff::get(self.token, || self.target.get(&mut self.session, headers))?;
         Ok(self.limited(response))
     }
 
@@ -117,7 +174,8 @@ impl Transfer<'_> {
             input,
             |headers| {
                 let mut session = self.session.clone();
-                backoff::get(self.token, || session.get(&self.job.url, headers))
+                let mut target = self.target.clone();
+                backoff::get(self.token, || target.get(&mut session, headers))
                     .map(|response| self.limited(response))
             },
             |position| progress.advance(position),
@@ -279,5 +337,43 @@ impl Read for Measured<'_> {
                 .advance(self.progress.position.saturating_add(n as u64));
         }
         Ok(n)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use url::Url;
+
+    #[test]
+    fn expired_target_renews_once_and_retains_the_page() {
+        let page = Url::parse("https://bunkr.cr/f/demo").unwrap();
+        let mut target = Target {
+            page: Some(page.clone()),
+            url: Url::parse("https://c1.cdn.cr/storage/demo.mp4?token=old").unwrap(),
+        };
+        let mut calls = 0;
+        let response = target
+            .fetch(
+                |url| {
+                    calls += 1;
+                    let mut response = Response::new(Box::new(io::empty()));
+                    if calls == 1 {
+                        assert!(url.ends_with("old"));
+                        *response.status_mut() = http::StatusCode::FORBIDDEN;
+                    } else {
+                        assert!(url.ends_with("new"));
+                    }
+                    Ok(response)
+                },
+                |source| {
+                    assert_eq!(source, page);
+                    Ok(Url::parse("https://c1.cdn.cr/storage/demo.mp4?token=new").unwrap())
+                },
+            )
+            .unwrap();
+        assert!(response.status().is_success());
+        assert_eq!(calls, 2);
+        assert_eq!(target.page, Some(page));
     }
 }

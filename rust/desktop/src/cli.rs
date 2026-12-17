@@ -1,7 +1,13 @@
 use crate::model::{Command, Data, Job, Link};
 use crate::settings::Defaults;
 use reqwest::Url;
-use std::{env, ffi::OsString, path::PathBuf, process::Stdio};
+use std::{
+    env,
+    ffi::OsString,
+    fs::{self, File, TryLockError},
+    path::{Path, PathBuf},
+    process::Stdio,
+};
 use tokio::{io::AsyncWriteExt, process::Command as Process};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
@@ -64,6 +70,12 @@ pub enum Error {
     Clear,
     #[error("Job control failed. Refresh and check the job state.")]
     Control,
+    #[error("JDownloader is already open with this state directory. Use that window.")]
+    Instance,
+    #[error("Cannot create or access the state directory. Check its path and permissions.")]
+    State,
+    #[error("Cannot find the user profile folder. Pass --state DIR explicitly.")]
+    Home,
 }
 
 impl Error {
@@ -108,7 +120,13 @@ impl Cli {
     }
 
     pub fn new() -> Result<Self, Error> {
-        let state = state_dir(env::args_os().skip(1))?;
+        let (state, cwd) = if let Some(state) = state_dir(env::args_os().skip(1))? {
+            (state, env::current_dir().map_err(|_| Error::Launch)?)
+        } else {
+            let (state, downloads) = locations(|name: &str| env::var_os(name))?;
+            fs::create_dir_all(&downloads).map_err(|_| Error::State)?;
+            (state, downloads)
+        };
         let path = if let Some(path) = env::var_os("JD_CLI") {
             let path = PathBuf::from(path);
             if !path.is_absolute() {
@@ -124,8 +142,12 @@ impl Cli {
             path,
             state: std::path::absolute(state).map_err(|_| Error::Usage)?,
             defaults: Defaults::default(),
-            cwd: env::current_dir().map_err(|_| Error::Launch)?,
+            cwd,
         })
+    }
+
+    pub fn claim(&self) -> Result<File, Error> {
+        claim(&self.state)
     }
 
     fn process(&self, args: &[&str], pipe: bool) -> Process {
@@ -206,6 +228,13 @@ impl Cli {
         Err(Error::Control)
     }
 
+    pub async fn poll(&self) -> Result<(crate::activity::Worker, Vec<Job>), Error> {
+        let worker = crate::activity::Worker::parse(
+            &self.call(&["daemon-status"], None, Error::Control).await?,
+        )?;
+        Ok((worker, self.status().await?))
+    }
+
     pub async fn refresh(&self) -> Result<Data, Error> {
         let mut data = Data::default();
         for line in self.call(&["list"], None, Error::Read).await?.lines() {
@@ -279,11 +308,78 @@ impl Cli {
     }
 }
 
-fn state_dir(mut args: impl Iterator<Item = OsString>) -> Result<PathBuf, Error> {
+fn state_dir(mut args: impl Iterator<Item = OsString>) -> Result<Option<PathBuf>, Error> {
     match (args.next(), args.next(), args.next()) {
-        (None, None, None) => Ok(".jd-state".into()),
-        (Some(flag), Some(dir), None) if flag == "--state" && !dir.is_empty() => Ok(dir.into()),
+        (None, None, None) => Ok(None),
+        (Some(flag), Some(dir), None) if flag == "--state" && !dir.is_empty() => {
+            Ok(Some(dir.into()))
+        }
         _ => Err(Error::Usage),
+    }
+}
+
+const APP: &str = "jdownloader-rs";
+
+fn absolute(value: Option<OsString>) -> Option<PathBuf> {
+    value.map(PathBuf::from).filter(|path| path.is_absolute())
+}
+
+pub(crate) fn locations(
+    var: impl Fn(&str) -> Option<OsString>,
+) -> Result<(PathBuf, PathBuf), Error> {
+    #[cfg(windows)]
+    let (data, home) = (
+        absolute(var("LOCALAPPDATA")).or_else(|| absolute(var("APPDATA"))),
+        absolute(var("USERPROFILE")).ok_or(Error::Home)?,
+    );
+    #[cfg(target_os = "macos")]
+    let (data, home) = {
+        let home = absolute(var("HOME")).ok_or(Error::Home)?;
+        (Some(home.join("Library/Application Support")), home)
+    };
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let (data, home) = {
+        let home = absolute(var("HOME")).ok_or(Error::Home)?;
+        (
+            absolute(var("XDG_DATA_HOME")).or_else(|| Some(home.join(".local/share"))),
+            home,
+        )
+    };
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let downloads = absolute(var("XDG_DOWNLOAD_DIR")).unwrap_or_else(|| home.join("Downloads"));
+    #[cfg(any(windows, target_os = "macos"))]
+    let downloads = home.join("Downloads");
+    Ok((data.ok_or(Error::Home)?.join(APP), downloads))
+}
+
+fn claim(state: &Path) -> Result<File, Error> {
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder
+        .recursive(true)
+        .create(state)
+        .map_err(|_| Error::State)?;
+    if !state.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+        return Err(Error::State);
+    }
+    let path = state.join("desktop.lock");
+    if path.symlink_metadata().is_ok_and(|m| !m.is_file()) {
+        return Err(Error::State);
+    }
+    let file = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(path)
+        .map_err(|_| Error::State)?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(TryLockError::WouldBlock) => Err(Error::Instance),
+        Err(TryLockError::Error(_)) => Err(Error::State),
     }
 }
 
@@ -325,10 +421,10 @@ mod tests {
     #[test]
     fn only_state_is_accepted() {
         let parse = |args: &[&str]| state_dir(args.iter().map(OsString::from));
-        assert_eq!(parse(&[]).unwrap(), PathBuf::from(".jd-state"));
+        assert_eq!(parse(&[]).unwrap(), None);
         assert_eq!(
             parse(&["--state", "queue dir"]).unwrap(),
-            PathBuf::from("queue dir")
+            Some(PathBuf::from("queue dir"))
         );
         for invalid in [
             &["--state"][..],
@@ -337,6 +433,79 @@ mod tests {
             &["start"],
         ] {
             assert_eq!(parse(invalid), Err(Error::Usage));
+        }
+    }
+
+    #[test]
+    #[cfg(not(any(windows, target_os = "macos")))]
+    fn default_locations_follow_platform_conventions() {
+        let env = |pairs: &'static [(&str, &str)]| {
+            move |name: &str| {
+                pairs
+                    .iter()
+                    .find(|(key, _)| *key == name)
+                    .map(|(_, value)| OsString::from(value))
+            }
+        };
+        assert_eq!(
+            locations(env(&[("HOME", "/home/u")])).unwrap(),
+            (
+                PathBuf::from("/home/u/.local/share/jdownloader-rs"),
+                PathBuf::from("/home/u/Downloads")
+            )
+        );
+        assert_eq!(
+            locations(env(&[
+                ("HOME", "/home/u"),
+                ("XDG_DATA_HOME", "/data"),
+                ("XDG_DOWNLOAD_DIR", "/media/dl")
+            ]))
+            .unwrap(),
+            (
+                PathBuf::from("/data/jdownloader-rs"),
+                PathBuf::from("/media/dl")
+            )
+        );
+        assert_eq!(
+            locations(env(&[
+                ("HOME", "/home/u"),
+                ("XDG_DATA_HOME", "rel"),
+                ("XDG_DOWNLOAD_DIR", "rel")
+            ]))
+            .unwrap()
+            .1,
+            PathBuf::from("/home/u/Downloads")
+        );
+        for missing in [&[][..], &[("HOME", "relative")]] {
+            assert_eq!(locations(env(missing)), Err(Error::Home));
+        }
+    }
+
+    #[test]
+    fn one_instance_per_state_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = dir.path().join("nested").join("state");
+        let first = claim(&state).unwrap();
+        assert_eq!(claim(&state).err(), Some(Error::Instance));
+        assert!(claim(&dir.path().join("other")).is_ok());
+        drop(first);
+        assert!(claim(&state).is_ok());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&state).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o700);
+        }
+        let file = dir.path().join("file");
+        fs::write(&file, b"").unwrap();
+        assert_eq!(claim(&file).err(), Some(Error::State));
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&state, dir.path().join("link")).unwrap();
+            assert_eq!(claim(&dir.path().join("link")).err(), Some(Error::State));
+            fs::remove_file(state.join("desktop.lock")).unwrap();
+            fs::create_dir(state.join("desktop.lock")).unwrap();
+            assert_eq!(claim(&state).err(), Some(Error::State));
         }
     }
 
@@ -444,7 +613,10 @@ mod tests {
                 assert!(cli.refresh().await.unwrap().jobs.is_empty());
                 assert!(cli.history().await.unwrap().iter().any(|job| job.id == 1));
                 assert!(cli.worker("daemon-status").await.unwrap() == Worker::Stopped);
+                let (idle, rows) = cli.poll().await.unwrap();
+                assert!(idle == Worker::Stopped && rows.is_empty());
                 let started = cli.worker("daemon").await;
+                assert!(cli.poll().await.unwrap().0 == Worker::Running);
                 let stopping = cli.worker("daemon-stop").await;
                 assert!(started.unwrap() == Worker::Running);
                 assert!(stopping.unwrap() == Worker::Stopping);

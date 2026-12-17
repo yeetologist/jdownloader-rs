@@ -22,6 +22,13 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let _instance = match cli.claim() {
+        Ok(lock) => lock,
+        Err(error) => {
+            eprintln!("{error}");
+            return ExitCode::FAILURE;
+        }
+    };
     let app = iced::application(move || App::boot(cli.clone()), App::update, App::view)
         .title("JDownloader")
         .theme(|app: &App| style::theme(app.settings.light))
@@ -31,6 +38,7 @@ fn main() -> ExitCode {
             icon: style::icon(),
             ..window::Settings::default()
         })
+        .exit_on_close_request(false)
         .subscription(App::subscription);
     if app.run().is_err() {
         eprintln!("Desktop session unavailable or interrupted.");
@@ -48,6 +56,7 @@ struct App {
     settings: settings::Settings,
     table: table::Table,
     model: Model,
+    closing: bool,
 }
 
 #[derive(Clone)]
@@ -67,6 +76,7 @@ enum Message {
     Finished(Command, Result<(), Error>),
     Tick,
     Snapshot(Result<Vec<Job>, Error>),
+    Close(window::Id),
 }
 
 impl std::fmt::Debug for Message {
@@ -86,17 +96,38 @@ impl App {
             table: table::Table::default(),
             cli,
             model: Model::default(),
+            closing: false,
         };
         let load = app.refresh();
-        (app, load)
+        let cli = app.cli.clone();
+        let attach = Task::perform(async move { cli.poll().await }, |r| {
+            Message::Activity(activity::Msg::Polled(r))
+        });
+        (app, Task::batch([load, attach]))
     }
 
     fn subscription(&self) -> Subscription<Message> {
-        if self.model.running {
+        let close = window::close_requests().map(Message::Close);
+        let tick = if self.model.running {
             time::every(Duration::from_secs(1)).map(|_| Message::Tick)
         } else {
             Subscription::none()
+        };
+        Subscription::batch([close, tick, self.activity_subscription()])
+    }
+
+    fn close(&mut self, id: window::Id) -> Task<Message> {
+        let busy = self.model.running || self.model.work == Work::Sending;
+        if busy && !self.closing {
+            self.closing = true;
+            self.model.notice = if self.model.running {
+                "A queue run is active and keeps going without the window. Close again to exit."
+            } else {
+                "A change is still being saved. Close again to exit anyway."
+            };
+            return Task::none();
         }
+        window::close(id)
     }
 
     fn refresh(&mut self) -> Task<Message> {
@@ -119,7 +150,9 @@ impl App {
             Message::Logs(msg) => return self.update_logs(msg),
             Message::Settings(msg) => return self.update_settings(msg),
             Message::Table(msg) => return self.update_table(msg),
+            Message::Close(id) => return self.close(id),
             Message::Select(tab) => {
+                self.closing = false;
                 self.activity.confirm = None;
                 self.folders.cancel_confirmation();
                 self.inbox.dismiss();

@@ -4,7 +4,7 @@ use crate::{
     model::{Job, Work},
 };
 use iced::{
-    Element, Fill, Task,
+    Element, Fill, Subscription, Task, time,
     widget::{button, column, container, row, scrollable, text},
 };
 
@@ -41,6 +41,7 @@ impl Worker {
 pub struct Activity {
     worker: Worker,
     history: Vec<Job>,
+    polling: bool,
     pub confirm: Option<u64>,
 }
 
@@ -53,12 +54,57 @@ pub enum Msg {
     Removed(Result<(), Error>),
     Status(Result<Worker, Error>),
     History(Result<Vec<Job>, Error>),
+    Poll,
+    Polled(Result<(Worker, Vec<Job>), Error>),
 }
 
 impl App {
+    pub fn activity_subscription(&self) -> Subscription<Message> {
+        if matches!(self.activity.worker, Worker::Running | Worker::Stopping) {
+            time::every(std::time::Duration::from_secs(2)).map(|_| Message::Activity(Msg::Poll))
+        } else {
+            Subscription::none()
+        }
+    }
+
+    fn polled(&mut self, result: Result<(Worker, Vec<Job>), Error>) -> Task<Message> {
+        self.activity.polling = false;
+        let Ok((worker, jobs)) = result else {
+            return Task::none();
+        };
+        let previous = std::mem::replace(&mut self.activity.worker, worker);
+        if !self.model.running {
+            for mut update in jobs {
+                if let Some(job) = self.model.data.jobs.get_mut(&update.id) {
+                    update.name = std::mem::take(&mut job.name);
+                    *job = update;
+                }
+            }
+        }
+        if worker == Worker::Stopped && previous != Worker::Stopped && self.model.idle() {
+            self.model.notice = "Background queue stopped.";
+            return self.refresh();
+        }
+        Task::none()
+    }
+
+    #[cfg(test)]
+    fn worker_is(&self, worker: Worker) -> bool {
+        self.activity.worker == worker
+    }
+
     pub fn activity_update(&mut self, msg: Msg) -> Task<Message> {
         let m = &mut self.model;
         match msg {
+            Msg::Poll if !self.activity.polling && m.work == Work::Idle => {
+                self.activity.polling = true;
+                let cli = self.cli.clone();
+                return Task::perform(async move { cli.poll().await }, |r| {
+                    Message::Activity(Msg::Polled(r))
+                });
+            }
+            Msg::Poll => (),
+            Msg::Polled(result) => return self.polled(result),
             Msg::History(result) => {
                 m.work = Work::Idle;
                 match result {
@@ -201,5 +247,62 @@ impl App {
             text("Removing a job clears partial data but keeps the history and published file.").size(14),
             scrollable(rows).height(Fill),
         ].spacing(12).into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::Command;
+
+    fn job(state: &str) -> Job {
+        Job::parse(&format!("1 {state} 5/10 bytes 1 B/s"), true).unwrap()
+    }
+
+    #[test]
+    fn reattaches_to_worker_and_refreshes_once_it_stops() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut app, _) = App::boot(crate::cli::Cli::isolated(dir.path()));
+        app.model.work = Work::Idle;
+        app.model
+            .data
+            .jobs
+            .insert(1, Job::parse("1 Queued a.bin", false).unwrap());
+        assert!(!app.activity.polling);
+        let _ = app.activity_update(Msg::Polled(Ok((Worker::Running, vec![job("Running")]))));
+        assert!(app.activity.worker == Worker::Running);
+        assert_eq!(app.model.data.jobs[&1].state, "Running");
+        assert_eq!(app.model.data.jobs[&1].name, "a.bin");
+        assert_eq!(app.model.data.jobs[&1].progress, Some(500));
+        let _ = app.activity_update(Msg::Poll);
+        assert!(app.activity.polling);
+        let _ = app.activity_update(Msg::Poll);
+        let _ = app.activity_update(Msg::Polled(Err(Error::Control)));
+        assert!(!app.activity.polling && app.worker_is(Worker::Running));
+        let _ = app.activity_update(Msg::Polled(Ok((Worker::Stopped, vec![]))));
+        assert!(app.worker_is(Worker::Stopped));
+        assert_eq!(app.model.notice, "Background queue stopped.");
+        assert!(app.model.work == Work::Loading);
+    }
+
+    #[test]
+    fn foreground_run_owns_snapshots_and_close_warns_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut app, _) = App::boot(crate::cli::Cli::isolated(dir.path()));
+        app.model.work = Work::Idle;
+        app.model
+            .data
+            .jobs
+            .insert(1, Job::parse("1 Queued a.bin", false).unwrap());
+        assert!(app.model.begin(Command::Start));
+        let _ = app.activity_update(Msg::Polled(Ok((Worker::Stopped, vec![job("Failed")]))));
+        assert_eq!(app.model.data.jobs[&1].state, "Queued");
+        assert_eq!(app.model.notice, "");
+        let id = iced::window::Id::unique();
+        let _ = app.update(Message::Close(id));
+        assert!(app.model.notice.contains("Close again"));
+        assert!(app.closing);
+        let _ = app.update(Message::Select(crate::model::Tab::Links));
+        assert!(!app.closing);
     }
 }

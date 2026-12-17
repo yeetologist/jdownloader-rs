@@ -5,7 +5,8 @@ use super::{
 use crate::checkpoint::JobId;
 use std::{
     collections::HashSet,
-    path::Path,
+    fs::File,
+    path::{Path, PathBuf},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use turso::{Builder, Connection, Database, transaction::TransactionBehavior};
@@ -41,7 +42,10 @@ const QUEUE_EVENTS: &str = "CREATE TABLE IF NOT EXISTS queue_events (\
 const KEY_STOP_MARK: &str = "stop_mark";
 
 #[derive(Clone)]
-pub struct LiveQueueStore(Database);
+pub struct LiveQueueStore {
+    db: Database,
+    lock_path: PathBuf,
+}
 
 impl LiveQueueStore {
     pub async fn open(path: &Path) -> Result<Self> {
@@ -50,19 +54,29 @@ impl LiveQueueStore {
         {
             return Err(Error::InvalidPath);
         }
+        let lock_path = PathBuf::from(format!("{name}.lock"));
+        let _guard = lock_file(&lock_path)?;
         let db = Builder::new_local(name).build().await?;
-        let store = Self(db);
-        store.write(initialize).await?;
+        let store = Self { db, lock_path };
+        store.write_locked(initialize).await?;
         Ok(store)
     }
 
     fn connect(&self) -> Result<Connection> {
-        let conn = self.0.connect()?;
+        let conn = self.db.connect()?;
         conn.busy_timeout(Duration::from_secs(2))?;
         Ok(conn)
     }
 
     async fn write<T>(&self, apply: impl AsyncFnOnce(&Connection) -> Result<T>) -> Result<T> {
+        let _guard = lock_file(&self.lock_path)?;
+        self.write_locked(apply).await
+    }
+
+    async fn write_locked<T>(
+        &self,
+        apply: impl AsyncFnOnce(&Connection) -> Result<T>,
+    ) -> Result<T> {
         let mut conn = self.connect()?;
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -413,6 +427,38 @@ impl LiveQueueStore {
         Ok(Some(row.get::<String>(0)?))
     }
 
+    pub async fn submit(path: &Path, command: &QueueCommand) -> Result<i64> {
+        let name = path.to_str().ok_or(Error::InvalidPath)?;
+        if name.is_empty() || name == ":memory:" || name.starts_with("file:") || name.contains('\0')
+        {
+            return Err(Error::InvalidPath);
+        }
+        let lock_path = PathBuf::from(format!("{name}.lock"));
+        let _guard = lock_file(&lock_path)?;
+        let db = Builder::new_local(name).build().await?;
+        let store = Self { db, lock_path };
+        store.write_locked(initialize).await?;
+        let payload = serde_json::to_string(command).map_err(|_| Error::Serialization)?;
+        let kind = command.kind_name();
+        let now = now_ms();
+        store
+            .write_locked(async |conn| {
+                conn.execute(
+                    "INSERT INTO queue_commands (kind, payload, state, created_ms) VALUES (?, ?, 0, ?)",
+                    (kind, payload.as_str(), now),
+                )
+                .await?;
+                let seq = conn
+                    .prepare("SELECT last_insert_rowid()")
+                    .await?
+                    .query_row(())
+                    .await?
+                    .get::<i64>(0)?;
+                Ok(seq)
+            })
+            .await
+    }
+
     pub async fn enqueue_command(&self, command: &QueueCommand) -> Result<i64> {
         let payload = serde_json::to_string(command).map_err(|_| Error::Serialization)?;
         let kind = command.kind_name();
@@ -712,4 +758,14 @@ async fn decode_jobs(rows: &mut turso::Rows) -> Result<Vec<JobOrderEntry>> {
         });
     }
     Ok(out)
+}
+
+fn lock_file(path: &Path) -> Result<File> {
+    let file = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(path)?;
+    file.lock()?;
+    Ok(file)
 }

@@ -1,4 +1,11 @@
 use crate::{Error, commands, queued};
+use jd_download::{
+    catalog::Catalog,
+    live_queue::{
+        ApplyReport, GlobalControl, GlobalMode, LiveQueueStore, QueueCoordinator, StopMark,
+    },
+    packages::Packages,
+};
 use std::{
     fs::{File, TryLockError},
     io::{self, Read},
@@ -57,6 +64,31 @@ fn stamp(path: &Path) -> io::Result<Option<(SystemTime, u64)>> {
     }
 }
 
+pub async fn drain_live_commands(
+    root: &Path,
+    global: &mut GlobalControl,
+) -> Result<(ApplyReport, StopMark), Error> {
+    let store = LiveQueueStore::open(&root.join("live_queue.db"))
+        .await
+        .map_err(|err| Error::from(io::Error::other(err.to_string())))?;
+    let catalog = Catalog::open(&root.join("catalog.db"))
+        .await
+        .map_err(|err| Error::from(io::Error::other(err.to_string())))?;
+    let packages = Packages::open(&root.join("packages.db"))
+        .await
+        .map_err(|err| Error::from(io::Error::other(err.to_string())))?;
+    let mut coordinator = QueueCoordinator::new(root, &catalog, &packages, &store, global);
+    let report = coordinator
+        .drain_pending(64)
+        .await
+        .map_err(|err| Error::from(io::Error::other(err.to_string())))?;
+    let stop_mark = store
+        .stop_mark()
+        .await
+        .map_err(|err| Error::from(io::Error::other(err.to_string())))?;
+    Ok((report, stop_mark))
+}
+
 pub async fn run(root: &Path) -> Result<(), Error> {
     defaults(root)?;
     let control = control(root)?;
@@ -65,8 +97,24 @@ pub async fn run(root: &Path) -> Result<(), Error> {
     control.unlock()?;
     let mut previous = None;
     let mut checked = Instant::now();
+    let mut global = GlobalControl {
+        mode: GlobalMode::Running,
+        ..GlobalControl::default()
+    };
     while control.metadata()?.len() == 0 {
-        if let Some(db) = stamp(&root.join("catalog.db"))? {
+        let mut stop_blocked = false;
+        if stamp(&root.join("live_queue.db"))?.is_some() {
+            let (report, stop_mark) = drain_live_commands(root, &mut global).await?;
+            if report.applied > 0 {
+                previous = None;
+            }
+            if matches!(stop_mark, StopMark::Hidden) {
+                stop_blocked = true;
+            }
+        }
+        let dispatch_allowed =
+            matches!(global.mode, GlobalMode::Running | GlobalMode::Paused) && !stop_blocked;
+        if dispatch_allowed && let Some(db) = stamp(&root.join("catalog.db"))? {
             let revision = (db, stamp(&root.join("catalog.db-wal"))?);
             if previous != Some(revision) || checked.elapsed() >= Duration::from_secs(30) {
                 let command = defaults(root)?;

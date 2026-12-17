@@ -1,5 +1,8 @@
 mod check;
+pub(crate) mod clipboard;
+pub(crate) mod filtered;
 mod naming;
+pub(crate) mod rules;
 mod sift;
 
 use crate::{
@@ -8,6 +11,8 @@ use crate::{
     model::{Command, Link, Model, Work},
 };
 use check::{Checks, Status};
+use clipboard::{ClipboardMsg, ClipboardState};
+use filtered::{FilteredMsg, FilteredState};
 use iced::{
     Alignment::Center,
     Element, Fill, Task,
@@ -15,11 +20,27 @@ use iced::{
         Button, button, checkbox, column, container, pick_list, row, scrollable, text, text_input,
     },
 };
+use rules::{RulesMsg, RulesState};
 use sift::{ALL_HOSTS, Availability, Kind};
 use std::collections::{BTreeMap, BTreeSet};
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum SubView {
+    #[default]
+    Links,
+    Filtered,
+    Rules,
+    Clipboard,
+}
+
 #[derive(Default)]
 pub(crate) struct State {
+    view: SubView,
+    grouped: bool,
+    collapsed: BTreeSet<String>,
+    clipboard: ClipboardState,
+    filtered: FilteredState,
+    rules: RulesState,
     search: String,
     host: Option<String>,
     kind: Kind,
@@ -37,6 +58,12 @@ pub(crate) struct State {
 
 #[derive(Clone)]
 pub(crate) enum Msg {
+    SubView(SubView),
+    ToggleGrouped(bool),
+    TogglePackageCollapse(String),
+    Clipboard(ClipboardMsg),
+    Filtered(FilteredMsg),
+    Rules(RulesMsg),
     Preview,
     Search(String),
     Host(String),
@@ -68,7 +95,17 @@ pub(crate) enum Operation {
 impl State {
     pub(crate) fn reset(&mut self) {
         let checks = std::mem::take(&mut self.checks);
+        let clipboard = std::mem::take(&mut self.clipboard);
+        let filtered = std::mem::take(&mut self.filtered);
+        let rules = std::mem::take(&mut self.rules);
+        let collapsed = std::mem::take(&mut self.collapsed);
         *self = Self {
+            view: self.view,
+            grouped: self.grouped,
+            collapsed,
+            clipboard,
+            filtered,
+            rules,
             search: std::mem::take(&mut self.search),
             host: self.host.take(),
             kind: self.kind,
@@ -78,6 +115,21 @@ impl State {
             checks,
             ..Self::default()
         };
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn clipboard_status_label(&self) -> &'static str {
+        self.clipboard.status_label(clipboard::now_epoch_ms())
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn clipboard_tray_badge(&self) -> &'static str {
+        self.clipboard.tray_badge(clipboard::now_epoch_ms())
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn notify_collected(&self, count: usize) -> bool {
+        self.clipboard.notify_collected(count)
     }
 
     pub(crate) fn dismiss(&mut self) {
@@ -318,6 +370,44 @@ impl App {
         let m = &mut self.model;
         let state = &mut self.inbox;
         match msg {
+            Msg::SubView(view) => {
+                state.view = view;
+                return Task::none();
+            }
+            Msg::ToggleGrouped(on) => {
+                state.grouped = on;
+                return Task::none();
+            }
+            Msg::TogglePackageCollapse(pkg) => {
+                if !state.collapsed.remove(&pkg) {
+                    state.collapsed.insert(pkg);
+                }
+                return Task::none();
+            }
+            Msg::Clipboard(cmsg) => {
+                if let Some(ids) =
+                    state
+                        .clipboard
+                        .handle(cmsg, Some(&self.cli.state), clipboard::now_epoch_ms())
+                {
+                    state.select(ids.into_iter().collect());
+                    return self.send_inbox(Operation::Queue);
+                }
+                return Task::none();
+            }
+            Msg::Filtered(fmsg) => {
+                let restored = state.filtered.handle(fmsg);
+                if !restored.is_empty() {
+                    m.notice = "Restored filtered link(s) bypassing only their ordinary filter.";
+                }
+                return Task::none();
+            }
+            Msg::Rules(rmsg) => {
+                state
+                    .rules
+                    .handle(rmsg, &m.data.links, Some(&self.cli.state));
+                return Task::none();
+            }
             Msg::Checked(generation, name, result) => {
                 state.checks.record(generation, name, result);
                 return Task::none();
@@ -439,6 +529,16 @@ impl App {
     }
 }
 
+fn sub_tab(label: impl Into<String>, active: bool, view: SubView) -> Button<'static, Message> {
+    button(text(label.into()).size(14))
+        .style(if active {
+            button::primary
+        } else {
+            button::secondary
+        })
+        .on_press(Message::Inbox(Msg::SubView(view)))
+}
+
 fn action(label: &'static str, enabled: bool, msg: Msg) -> Button<'static, Message> {
     button(label)
         .style(button::secondary)
@@ -495,10 +595,68 @@ fn entry(m: &Model, previewing: bool) -> Element<'_, Message> {
 }
 
 impl App {
+    fn inbox_sub_tabs(&self) -> Element<'_, Message> {
+        let state = &self.inbox;
+        row![
+            sub_tab("Links", state.view == SubView::Links, SubView::Links),
+            sub_tab(
+                format!("Filtered ({})", state.filtered.entries.len()),
+                state.view == SubView::Filtered,
+                SubView::Filtered
+            ),
+            sub_tab(
+                format!("Rules ({})", state.rules.rules.len()),
+                state.view == SubView::Rules,
+                SubView::Rules
+            ),
+            sub_tab(
+                state.clipboard.status_label(clipboard::now_epoch_ms()),
+                state.view == SubView::Clipboard,
+                SubView::Clipboard
+            ),
+            checkbox(state.grouped)
+                .label("Group by package")
+                .on_toggle(|v| Message::Inbox(Msg::ToggleGrouped(v)))
+        ]
+        .spacing(8)
+        .align_y(Center)
+        .into()
+    }
+
     pub(crate) fn inbox(&self) -> Element<'_, Message> {
         let m = &self.model;
         let state = &self.inbox;
+        let sub_tabs = self.inbox_sub_tabs();
+        if state.view == SubView::Filtered {
+            return column![
+                sub_tabs,
+                state
+                    .filtered
+                    .view(|fmsg| Message::Inbox(Msg::Filtered(fmsg)))
+            ]
+            .spacing(8)
+            .into();
+        }
+        if state.view == SubView::Rules {
+            return column![
+                sub_tabs,
+                state.rules.view(|rmsg| Message::Inbox(Msg::Rules(rmsg)))
+            ]
+            .spacing(8)
+            .into();
+        }
+        if state.view == SubView::Clipboard {
+            return column![
+                sub_tabs,
+                state
+                    .clipboard
+                    .view(|cmsg| Message::Inbox(Msg::Clipboard(cmsg)))
+            ]
+            .spacing(8)
+            .into();
+        }
         let mut body = column![
+            sub_tabs,
             entry(m, state.preview.is_some()),
             text("Preview, filters and naming are local. Collect stays local. Grab all detects direct, Bunkr and GoFile links, deduplicates them and expands albums and shares online. Check and queueing file pages can contact sites.").size(14)
         ].spacing(8);
@@ -506,16 +664,34 @@ impl App {
             body = body.push(text(info).size(14));
         }
         let dups = sift::duplicates(&m.data.links);
-        let mut shown = 0;
-        let mut links = column![].spacing(6).padding([0, 12]);
-        for link in m
+        let matching_links: Vec<&Link> = m
             .data
             .links
             .iter()
             .filter(|link| state.matches(link, &dups))
-        {
-            shown += 1;
-            links = links.push(card(m, state, link, dups.get(&link.id)));
+            .collect();
+        let shown = matching_links.len();
+        let mut links = column![].spacing(6).padding([0, 12]);
+        if state.grouped {
+            for (pkg, items) in filtered::group_by_package(&matching_links) {
+                let collapsed = state.collapsed.contains(&pkg);
+                let marker = if collapsed { "+" } else { "-" };
+                let toggle_pkg = pkg.clone();
+                links = links.push(
+                    button(text(format!("{marker}  {pkg}  ({})", items.len())).size(15))
+                        .style(button::secondary)
+                        .on_press(Message::Inbox(Msg::TogglePackageCollapse(toggle_pkg))),
+                );
+                if !collapsed {
+                    for link in items {
+                        links = links.push(card(m, state, link, dups.get(&link.id)));
+                    }
+                }
+            }
+        } else {
+            for link in matching_links {
+                links = links.push(card(m, state, link, dups.get(&link.id)));
+            }
         }
         body = body
             .push(self.inbox_toolbar(shown))

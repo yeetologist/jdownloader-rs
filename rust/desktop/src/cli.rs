@@ -317,6 +317,12 @@ impl Cli {
             }
             data.links.push(link);
         }
+        for line in self.call(&["filtered"], None, Error::Read).await?.lines() {
+            let (id, rest) = line.split_once(' ').ok_or(Error::Format)?;
+            let (url, rule) = rest.split_once(' ').unwrap_or((rest, ""));
+            let link = Link::parse(&format!("{id} {url}"))?;
+            data.filtered.push((link, rule.to_owned()));
+        }
         for line in self.call(&["packages"], None, Error::Read).await?.lines() {
             let (priority, label) = line.split_once(' ').ok_or(Error::Format)?;
             data.packages.push((
@@ -372,6 +378,11 @@ impl Cli {
     pub async fn media_list(&self) -> Result<String, Error> {
         self.call(&["media", "list", "--json"], None, Error::Read)
             .await
+    }
+
+    pub async fn filtered(&self, args: &[String]) -> Result<String, Error> {
+        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        self.call(&refs, None, Error::Control).await
     }
 
     pub async fn queue_command(&self, args: &[String]) -> Result<String, Error> {
@@ -668,6 +679,106 @@ mod tests {
         ] {
             assert_eq!(page(raw), Err(Error::Page));
         }
+    }
+
+    #[test]
+    #[ignore = "requires JD_DESKTOP_TEST_CLI pointing at a built jd-cli"]
+    fn synthetic_clipboard_text_is_collected_filtered_and_armed() {
+        use crate::inbox::{Msg as InboxMsg, clipboard::ClipboardMsg};
+        let dir = tempfile::tempdir().unwrap();
+        let cli = Cli {
+            path: PathBuf::from(env::var_os("JD_DESKTOP_TEST_CLI").unwrap())
+                .canonicalize()
+                .unwrap(),
+            ..Cli::isolated(dir.path())
+        };
+        std::fs::create_dir_all(&cli.state).unwrap();
+        std::fs::write(
+            cli.state.join("collection-rules.json"),
+            r#"{"schema_version":1,"rules":[{"id":"d","name":"No thumbs","kind":"deny_filter","enabled":true,"op":"wildcard","pattern":"*thumb*","package_name":"","folder":"","rename":"","priority":0}]}"#,
+        )
+        .unwrap();
+        let (mut app, _) = crate::App::boot(cli.clone());
+        app.model.work = crate::model::Work::Idle;
+        let _ = app.update_inbox(InboxMsg::Clipboard(ClipboardMsg::ToggleEnabled(true)));
+        let _ = app.update_inbox(InboxMsg::Clipboard(ClipboardMsg::ToggleAutoConfirm(true)));
+        let _ = app.update_inbox(InboxMsg::ClipboardText(Some(
+            "https://example.test/old.bin".into(),
+        )));
+        let text = "see https://example.test/a.bin and https://example.test/thumb_1.jpg";
+        assert!(
+            app.inbox
+                .clipboard
+                .accept(text, crate::inbox::clipboard::now_epoch_ms())
+        );
+        let data = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(async {
+                cli.run(Command::Grab, text.into()).await.unwrap();
+                cli.refresh().await
+            });
+        let _ = app.update_inbox(InboxMsg::ClipboardCollected(data, Vec::new()));
+        assert_eq!(app.model.data.links.len(), 1);
+        assert_eq!(app.model.data.links[0].name, "example.test/a.bin");
+        assert_eq!(app.model.data.filtered.len(), 1);
+        assert!(app.inbox.clipboard.counting());
+    }
+
+    #[test]
+    #[ignore = "requires JD_DESKTOP_TEST_CLI pointing at a built jd-cli"]
+    fn rule_editor_filters_reach_the_cli_and_restore() {
+        use crate::inbox::rules::{MatchOp, RuleKind, RulesState, UiRule};
+        let dir = tempfile::tempdir().unwrap();
+        let cli = Cli {
+            path: PathBuf::from(env::var_os("JD_DESKTOP_TEST_CLI").unwrap())
+                .canonicalize()
+                .unwrap(),
+            ..Cli::isolated(dir.path())
+        };
+        let mut rules = RulesState::default();
+        rules.rules.push(UiRule {
+            id: "deny-1".into(),
+            name: "No samples".into(),
+            kind: RuleKind::DenyFilter,
+            enabled: true,
+            op: MatchOp::Contains,
+            pattern: "sample".into(),
+            package_name: String::new(),
+            folder: String::new(),
+            rename: String::new(),
+            priority: 0,
+        });
+        std::fs::create_dir_all(&cli.state).unwrap();
+        rules.save(&cli.state).unwrap();
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(async {
+                cli.run(
+                    Command::Grab,
+                    "https://example.test/a.bin\nhttps://example.test/sample.bin".into(),
+                )
+                .await
+                .unwrap();
+                let data = cli.refresh().await.unwrap();
+                assert_eq!(data.links.len(), 1);
+                assert_eq!(data.filtered.len(), 1);
+                assert_eq!(data.filtered[0].0.name, "example.test/sample.bin");
+                assert_eq!(data.filtered[0].1, "No samples");
+                let mut state = crate::inbox::filtered::FilteredState::default();
+                state.sync(&data.filtered);
+                let restored = state.handle(crate::inbox::filtered::FilteredMsg::RestoreAll);
+                let ids: Vec<String> = restored.iter().map(|l| l.id.to_string()).collect();
+                cli.filtered(&["restore-filtered".into(), ids.join(",")])
+                    .await
+                    .unwrap();
+                let data = cli.refresh().await.unwrap();
+                assert_eq!(data.links.len(), 2);
+                assert!(data.filtered.is_empty());
+            });
     }
 
     #[test]

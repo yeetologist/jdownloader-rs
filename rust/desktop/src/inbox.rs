@@ -38,7 +38,7 @@ pub(crate) struct State {
     view: SubView,
     grouped: bool,
     collapsed: BTreeSet<String>,
-    clipboard: ClipboardState,
+    pub(crate) clipboard: ClipboardState,
     filtered: FilteredState,
     rules: RulesState,
     search: String,
@@ -83,6 +83,9 @@ pub(crate) enum Msg {
     Checked(u64, String, Result<String, Error>),
     Finished(u64),
     Cancel,
+    ClipboardTick,
+    ClipboardText(Option<String>),
+    ClipboardCollected(Result<crate::model::Data, Error>, Vec<u64>),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -93,6 +96,10 @@ pub(crate) enum Operation {
 }
 
 impl State {
+    pub fn sync_filtered(&mut self, items: &[(crate::model::Link, String)]) {
+        self.filtered.sync(items);
+    }
+
     pub(crate) fn load(state: &std::path::Path) -> Self {
         Self {
             clipboard: ClipboardState {
@@ -128,19 +135,21 @@ impl State {
         };
     }
 
-    #[allow(dead_code)]
     pub(crate) fn clipboard_status_label(&self) -> &'static str {
         self.clipboard.status_label(clipboard::now_epoch_ms())
     }
 
-    #[allow(dead_code)]
-    pub(crate) fn clipboard_tray_badge(&self) -> &'static str {
-        self.clipboard.tray_badge(clipboard::now_epoch_ms())
-    }
-
-    #[allow(dead_code)]
     pub(crate) fn notify_collected(&self, count: usize) -> bool {
         self.clipboard.notify_collected(count)
+    }
+
+    pub(crate) fn subscription(&self) -> iced::Subscription<Message> {
+        if self.clipboard.listening(clipboard::now_epoch_ms()) || self.clipboard.counting() {
+            iced::time::every(std::time::Duration::from_secs(1))
+                .map(|_| Message::Inbox(Msg::ClipboardTick))
+        } else {
+            iced::Subscription::none()
+        }
     }
 
     pub(crate) fn dismiss(&mut self) {
@@ -406,12 +415,24 @@ impl App {
                 }
                 return Task::none();
             }
+            msg @ (Msg::ClipboardTick | Msg::ClipboardText(_) | Msg::ClipboardCollected(..)) => {
+                return self.update_clipboard(msg);
+            }
             Msg::Filtered(fmsg) => {
                 let restored = state.filtered.handle(fmsg);
-                if !restored.is_empty() {
+                let args = if matches!(fmsg, FilteredMsg::Clear) {
+                    vec!["clear-filtered".to_owned()]
+                } else if restored.is_empty() {
+                    return Task::none();
+                } else {
                     m.notice = "Restored filtered link(s) bypassing only their ordinary filter.";
-                }
-                return Task::none();
+                    let ids: Vec<String> = restored.iter().map(|l| l.id.to_string()).collect();
+                    vec!["restore-filtered".to_owned(), ids.join(",")]
+                };
+                let cli = self.cli.clone();
+                return Task::perform(async move { cli.filtered(&args).await }, |_| {
+                    Message::Refresh
+                });
             }
             Msg::Rules(rmsg) => {
                 state
@@ -487,6 +508,60 @@ impl App {
             .abortable();
         state.checks.attach(handle);
         task
+    }
+
+    fn update_clipboard(&mut self, msg: Msg) -> Task<Message> {
+        let m = &mut self.model;
+        let state = &mut self.inbox;
+        match msg {
+            Msg::ClipboardTick => {
+                if let Some(ids) = state.clipboard.tick() {
+                    state.select(ids.into_iter().collect());
+                    return self.send_inbox(Operation::Queue);
+                }
+                if !state.clipboard.listening(clipboard::now_epoch_ms()) {
+                    return Task::none();
+                }
+                return iced::clipboard::read().map(|v| Message::Inbox(Msg::ClipboardText(v)));
+            }
+            Msg::ClipboardText(Some(text)) => {
+                if !m.idle() || !state.clipboard.accept(&text, clipboard::now_epoch_ms()) {
+                    return Task::none();
+                }
+                let known: Vec<u64> = m.data.links.iter().map(|l| l.id).collect();
+                let cli = self.cli.clone();
+                return Task::perform(
+                    async move {
+                        cli.run(crate::model::Command::Grab, text).await?;
+                        cli.refresh().await
+                    },
+                    move |data| Message::Inbox(Msg::ClipboardCollected(data, known)),
+                );
+            }
+            Msg::ClipboardText(None) => return Task::none(),
+            Msg::ClipboardCollected(result, known) => {
+                match result {
+                    Ok(data) => {
+                        let fresh: Vec<u64> = data
+                            .links
+                            .iter()
+                            .map(|l| l.id)
+                            .filter(|id| !known.contains(id))
+                            .collect();
+                        m.data = data;
+                        state.sync_filtered(&m.data.filtered);
+                        if !fresh.is_empty() {
+                            state.notify_collected(fresh.len());
+                            state.clipboard.arm_countdown(fresh);
+                        }
+                    }
+                    Err(error) => m.error = Some(error),
+                }
+                return Task::none();
+            }
+            _ => (),
+        }
+        Task::none()
     }
 
     fn send_inbox(&mut self, op: Operation) -> Task<Message> {

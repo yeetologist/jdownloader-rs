@@ -37,7 +37,6 @@ impl SuspendMode {
         }
     }
 
-    #[allow(dead_code)]
     pub(crate) const fn on_restart(self) -> Self {
         match self {
             Self::UntilRestart => Self::Active,
@@ -81,7 +80,6 @@ impl Default for Prefs {
 }
 
 impl Prefs {
-    #[allow(dead_code)]
     pub(crate) fn load(state_dir: &Path) -> Self {
         let Ok(bytes) = fs::read(state_dir.join(FILE)) else {
             return Self::default();
@@ -125,7 +123,6 @@ impl Prefs {
     }
 }
 
-#[allow(dead_code)]
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Countdown {
     #[default]
@@ -143,7 +140,11 @@ pub(crate) struct ClipboardState {
     pub(crate) restricted_fallback: bool,
     pub(crate) status_note: Option<String>,
     pub(crate) countdown: Countdown,
+    pub(crate) seen: Option<u64>,
+    pub(crate) primed: bool,
 }
+
+const MAX_CLIPBOARD_BYTES: usize = 1 << 20;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum ClipboardMsg {
@@ -188,7 +189,52 @@ impl ClipboardState {
         }
     }
 
-    #[allow(dead_code)]
+    pub(crate) fn listening(&self, now_ms: u64) -> bool {
+        self.prefs.clipboard_enabled
+            && self.prefs.suspend.is_active(now_ms)
+            && !self.restricted_fallback
+    }
+
+    pub(crate) fn counting(&self) -> bool {
+        matches!(self.countdown, Countdown::Counting { .. })
+    }
+
+    pub(crate) fn accept(&mut self, text: &str, now_ms: u64) -> bool {
+        use std::hash::{Hash, Hasher};
+        if !self.listening(now_ms) || text.len() > MAX_CLIPBOARD_BYTES {
+            return false;
+        }
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        text.hash(&mut hasher);
+        let fingerprint = hasher.finish();
+        if self.seen == Some(fingerprint) {
+            return false;
+        }
+        self.seen = Some(fingerprint);
+        if !self.primed {
+            self.primed = true;
+            return false;
+        }
+        text.contains("://")
+    }
+
+    pub(crate) fn tick(&mut self) -> Option<Vec<u64>> {
+        let Countdown::Counting {
+            remaining_secs,
+            eligible_ids,
+        } = &mut self.countdown
+        else {
+            return None;
+        };
+        *remaining_secs = remaining_secs.saturating_sub(1);
+        if *remaining_secs > 0 {
+            return None;
+        }
+        let ids = std::mem::take(eligible_ids);
+        self.countdown = Countdown::Idle;
+        Some(ids)
+    }
+
     pub(crate) fn arm_countdown(&mut self, eligible_ids: Vec<u64>) {
         if !self.prefs.auto_confirm || eligible_ids.is_empty() {
             self.countdown = Countdown::Idle;
@@ -367,6 +413,34 @@ pub(crate) fn now_epoch_ms() -> u64 {
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[test]
+    fn synthetic_clipboard_skips_startup_content_dedupes_and_counts_down() {
+        let mut state = ClipboardState::default();
+        assert!(!state.accept("https://example.test/a.bin", 1));
+        state.prefs.clipboard_enabled = true;
+        assert!(!state.accept("https://example.test/a.bin", 1));
+        assert!(!state.accept("https://example.test/a.bin", 2));
+        assert!(state.accept("https://example.test/b.bin https://example.test/c.bin", 3));
+        assert!(!state.accept("https://example.test/b.bin https://example.test/c.bin", 4));
+        assert!(!state.accept("plain words only", 5));
+        state.prefs.suspend = SuspendMode::Permanent;
+        assert!(!state.accept("https://example.test/d.bin", 6));
+        state.prefs.suspend = SuspendMode::Active;
+        state.restricted_fallback = true;
+        assert!(!state.listening(7));
+        state.restricted_fallback = false;
+        assert!(!state.accept(&"x".repeat(MAX_CLIPBOARD_BYTES + 1), 8));
+
+        state.prefs.auto_confirm = true;
+        state.prefs.auto_confirm_secs = 2;
+        state.arm_countdown(vec![4, 5]);
+        assert!(state.counting());
+        assert_eq!(state.tick(), None);
+        assert_eq!(state.tick(), Some(vec![4, 5]));
+        assert!(!state.counting());
+        assert_eq!(state.tick(), None);
+    }
 
     #[test]
     fn defaults_off_and_persists_suspend_across_restart() {

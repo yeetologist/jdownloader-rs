@@ -137,6 +137,7 @@ impl App {
             close,
             tick,
             self.activity_subscription(),
+            self.inbox.subscription(),
         ])
     }
 
@@ -256,6 +257,7 @@ impl App {
                 match result {
                     Ok(data) => {
                         model.data = data;
+                        self.inbox.sync_filtered(&model.data.filtered);
                         self.table.reconcile(model);
                     }
                     Err(error) => model.error = Some(error),

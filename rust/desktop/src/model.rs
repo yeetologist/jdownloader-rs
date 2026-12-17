@@ -136,6 +136,7 @@ pub struct Data {
     pub jobs: BTreeMap<u64, Job>,
     pub links: Vec<Link>,
     pub packages: Vec<(i32, String)>,
+    pub filtered: Vec<(Link, String)>,
 }
 
 #[derive(Clone, Copy, Default, Eq, PartialEq)]

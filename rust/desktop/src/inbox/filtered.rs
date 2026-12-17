@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_FILTERED: usize = 2_000;
 
-#[allow(dead_code)]
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DisplaySize {
     Unknown,
@@ -16,7 +16,7 @@ pub(crate) enum DisplaySize {
     Verified(u64),
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
 impl DisplaySize {
     pub(crate) fn format(self) -> String {
         match self {
@@ -27,7 +27,7 @@ impl DisplaySize {
     }
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
 fn human_bytes(bytes: u64) -> String {
     const UNITS: [&str; 4] = ["B", "KiB", "MiB", "GiB"];
     let mut value = bytes;
@@ -50,7 +50,6 @@ pub(crate) struct FilteredItem {
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct FilteredState {
-    #[allow(dead_code)]
     next_id: u64,
     pub(crate) entries: Vec<FilteredItem>,
     pub(crate) selected: BTreeSet<u64>,
@@ -66,7 +65,19 @@ pub(crate) enum FilteredMsg {
 }
 
 impl FilteredState {
-    #[allow(dead_code)]
+    pub(crate) fn sync(&mut self, items: &[(Link, String)]) {
+        let selected = std::mem::take(&mut self.selected);
+        self.entries.clear();
+        self.next_id = 0;
+        for (link, rule) in items {
+            self.push(link.clone(), String::new(), rule.clone(), rule.clone());
+        }
+        self.selected = selected
+            .into_iter()
+            .filter(|id| self.entries.iter().any(|item| item.id == *id))
+            .collect();
+    }
+
     pub(crate) fn push(&mut self, link: Link, rule_id: String, rule_name: String, reason: String) {
         self.next_id += 1;
         self.entries.push(FilteredItem {

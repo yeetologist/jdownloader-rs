@@ -256,7 +256,6 @@ pub(crate) fn default_templates() -> Vec<UiRule> {
 }
 
 impl RulesState {
-    #[allow(dead_code)]
     pub(crate) fn load(state_dir: &Path) -> Self {
         let rules = fs::read(state_dir.join(FILE))
             .ok()

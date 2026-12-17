@@ -1,4 +1,5 @@
 mod commands;
+mod daemon;
 mod queued;
 mod transfer;
 use http::{HeaderMap, Response, StatusCode, header};
@@ -56,6 +57,10 @@ enum Error {
     Metadata(#[from] jd_download::metadata::Error),
     #[error("one or more selected links could not be queued")]
     Promotion,
+    #[error("daemon already running")]
+    DaemonRunning,
+    #[error("queue busy")]
+    QueueBusy,
     #[error("one or more downloads failed")]
     Failed,
     #[error("expected an HTTP or HTTPS URL without credentials")]

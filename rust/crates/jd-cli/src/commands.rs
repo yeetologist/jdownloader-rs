@@ -16,6 +16,7 @@ pub const USAGE: &str =
        jd-cli [--state DIR] edit-package NAME [--name NAME] [--folder DIR] [--priority INTEGER]
        jd-cli [--state DIR] remove-package NAME
        jd-cli [--state DIR] unbind JOB_ID
+       jd-cli [--state DIR] daemon|daemon-stop|daemon-status
        jd-cli [--state DIR] serve PORT [--start]
        jd-cli extract ARCHIVE DEST
        jd-cli download-temporary --output PATH < URL_FILE
@@ -67,6 +68,9 @@ pub enum Command {
     },
     RemovePackage(String),
     Unbind(u64),
+    Daemon,
+    DaemonStop,
+    DaemonStatus,
     Serve {
         port: u16,
         start: bool,
@@ -152,6 +156,9 @@ pub fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Args, Error> {
         Some("remove-links") => Command::RemoveLinks(text(&mut args)?),
         Some("remove-package") => Command::RemovePackage(text(&mut args)?),
         Some("unbind") => Command::Unbind(job_id(args.next().as_deref())?),
+        Some("daemon") => Command::Daemon,
+        Some("daemon-stop") => Command::DaemonStop,
+        Some("daemon-status") => Command::DaemonStatus,
         Some("serve") => {
             let port = text(&mut args)?.parse().map_err(|_| Error::Usage)?;
             let start = match args.next() {

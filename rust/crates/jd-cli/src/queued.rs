@@ -77,6 +77,9 @@ pub async fn run(args: Args) -> Result {
     }
     let root = directory(&args.root)?;
     match &args.command {
+        Command::Daemon => return crate::daemon::run(&root).await,
+        Command::DaemonStatus => crate::daemon::status(&root, false)?,
+        Command::DaemonStop => crate::daemon::status(&root, true)?,
         Command::Serve { port, start } => return serve(&root, *port, *start).await,
         Command::Status => print!("{}", monitor::status(&root)?),
         Command::Events => print!("{}", monitor::events(&root)?),
@@ -117,7 +120,7 @@ fn link(urls: &[Url], id: u64) -> Result<&Url> {
         .ok_or_else(|| io::Error::other("unknown link").into())
 }
 
-async fn locked(root: &Path, command: Command) -> Result {
+pub(crate) async fn locked(root: &Path, command: Command) -> Result {
     let lock = File::options()
         .create(true)
         .truncate(false)
@@ -127,7 +130,7 @@ async fn locked(root: &Path, command: Command) -> Result {
         Ok(()) => (),
         Err(TryLockError::Error(e)) => return Err(e.into()),
         Err(TryLockError::WouldBlock) => {
-            let (id, signal) = control(&command).ok_or_else(|| io::Error::other("queue busy"))?;
+            let (id, signal) = control(&command).ok_or(Error::QueueBusy)?;
             signals::send(&root.join(id.to_string()), signal)?;
             println!("{id} {signal:?} requested");
             return Ok(());
@@ -289,6 +292,9 @@ async fn dispatch(root: &Path, command: Command) -> Result {
             connections,
             extract,
         } => {
+            if !jobs.iter().any(|job| job.state == State::Queued) {
+                return Ok(());
+            }
             let bindings = Packages::open(&root.join("packages.db"))
                 .await?
                 .assignments()

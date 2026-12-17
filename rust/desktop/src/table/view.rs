@@ -486,7 +486,10 @@ impl App {
                 ),
             small("Show only this ID")
                 .style(button::secondary)
-                .on_press(msg(Msg::Filter(format!("#{id}"))))
+                .on_press(msg(Msg::Filter(format!("#{id}")))),
+            small("Open folder")
+                .style(button::secondary)
+                .on_press(Message::Desktop(crate::desktop::Msg::Reveal(id)))
         ]
         .spacing(6);
         for (action, label) in ACTIONS {
@@ -505,7 +508,7 @@ impl App {
                 );
             }
         }
-        container(actions)
+        container(actions.wrap())
             .style(container::bordered_box)
             .padding(9)
             .width(Fill)

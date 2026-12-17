@@ -1,5 +1,6 @@
 mod activity;
 mod cli;
+mod desktop;
 mod folders;
 mod inbox;
 mod logs;
@@ -50,6 +51,7 @@ fn main() -> ExitCode {
 struct App {
     activity: activity::Activity,
     cli: Cli,
+    desktop: desktop::Desktop,
     folders: folders::State,
     inbox: inbox::State,
     logs: logs::Logs,
@@ -62,6 +64,7 @@ struct App {
 #[derive(Clone)]
 enum Message {
     Activity(activity::Msg),
+    Desktop(desktop::Msg),
     Folders(folders::Msg),
     Inbox(inbox::Msg),
     Logs(logs::Msg),
@@ -89,6 +92,7 @@ impl App {
     fn boot(mut cli: Cli) -> (Self, Task<Message>) {
         let mut app = Self {
             activity: activity::Activity::default(),
+            desktop: desktop::Desktop::load(&cli.state),
             settings: settings::Settings::load(&mut cli),
             folders: folders::State::default(),
             inbox: inbox::State::default(),
@@ -113,7 +117,13 @@ impl App {
         } else {
             Subscription::none()
         };
-        Subscription::batch([table::listen(), close, tick, self.activity_subscription()])
+        Subscription::batch([
+            table::listen(),
+            self.desktop.subscription(),
+            close,
+            tick,
+            self.activity_subscription(),
+        ])
     }
 
     fn close(&mut self, id: window::Id) -> Task<Message> {
@@ -142,8 +152,25 @@ impl App {
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
+        if self.desktop.prefs.notify
+            && matches!(
+                message,
+                Message::Loaded(_)
+                    | Message::Snapshot(_)
+                    | Message::Activity(activity::Msg::Polled(_))
+            )
+        {
+            let before = desktop::states(&self.model.data.jobs);
+            let task = self.dispatch(message);
+            return Task::batch([task, self.desktop.announce(&before, &self.model.data.jobs)]);
+        }
+        self.dispatch(message)
+    }
+
+    fn dispatch(&mut self, message: Message) -> Task<Message> {
         let model = &mut self.model;
         match message {
+            Message::Desktop(msg) => return self.desktop_update(msg),
             Message::Activity(msg) => return self.activity_update(msg),
             Message::Folders(msg) => return self.update_folders(msg),
             Message::Inbox(msg) => return self.update_inbox(msg),

@@ -621,6 +621,13 @@ mod tests {
                         .trim_end(),
                     format!("1 Queued {}", expected.display())
                 );
+                assert_eq!(
+                    crate::desktop::locate(&cli, 1).await,
+                    Ok(crate::desktop::Target::Folder(
+                        downloads.canonicalize().unwrap()
+                    ))
+                );
+                assert!(crate::desktop::locate(&cli, 9).await.is_err());
                 for (action, state) in [
                     (Action::Pause, "Paused"),
                     (Action::Resume, "Queued"),

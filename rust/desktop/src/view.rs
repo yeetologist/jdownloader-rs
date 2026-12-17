@@ -36,7 +36,9 @@ impl App {
             Tab::Downloads => self.downloads(),
             Tab::Links => self.inbox(),
             Tab::Packages => self.packages(),
-            Tab::Settings => self.settings(),
+            Tab::Settings => column![self.integration(), self.settings()]
+                .spacing(16)
+                .into(),
             Tab::Activity => self.activity(),
             Tab::Logs => self.logs(),
         };

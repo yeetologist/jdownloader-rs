@@ -2,7 +2,7 @@ use crate::{
     contentrange::{self, Segment},
     integrity::{self, Digest},
     ranges::{ByteRange, PlanError, Segments},
-    writecancel,
+    space, writecancel,
 };
 use jd_form::cancel::{CancelToken, Cancellable};
 use std::{
@@ -103,8 +103,10 @@ impl Assembly {
         if dir.as_os_str().is_empty() {
             return Err(Error::Create(io::ErrorKind::InvalidInput.into()));
         }
+        let file = NamedTempFile::new_in(dir).map_err(Error::Create)?;
+        space::preallocate(file.as_file(), total).map_err(Error::Create)?;
         Ok(Self {
-            file: NamedTempFile::new_in(dir).map_err(Error::Create)?,
+            file,
             total,
             segment_size,
             digest,

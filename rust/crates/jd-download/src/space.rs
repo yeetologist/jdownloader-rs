@@ -1,5 +1,6 @@
 use std::{
     fmt,
+    fs::File,
     io::{self, ErrorKind},
     path::Path,
 };
@@ -46,4 +47,55 @@ pub fn used(dir: &Path) -> io::Result<u64> {
         }
     }
     Ok(total)
+}
+
+#[cfg(unix)]
+fn device(dir: &Path) -> io::Result<Option<u64>> {
+    use std::os::unix::fs::MetadataExt;
+    Ok(Some(std::fs::metadata(dir)?.dev()))
+}
+
+#[cfg(not(unix))]
+fn device(_dir: &Path) -> io::Result<Option<u64>> {
+    Ok(None)
+}
+
+pub fn combine(demands: &[(&Path, u64)]) -> io::Result<Vec<(usize, u64)>> {
+    let mut groups: Vec<(Option<u64>, usize, u64)> = Vec::new();
+    for (index, (dir, needed)) in demands.iter().enumerate() {
+        let dev = device(dir)?;
+        match groups
+            .iter_mut()
+            .find(|(known, _, _)| dev.is_some() && *known == dev)
+        {
+            Some(group) => group.2 = group.2.saturating_add(*needed),
+            None => groups.push((dev, index, *needed)),
+        }
+    }
+    Ok(groups
+        .into_iter()
+        .map(|(_, index, needed)| (index, needed))
+        .collect())
+}
+
+pub fn ensure_all(demands: &[(&Path, u64)]) -> io::Result<()> {
+    for (index, needed) in combine(demands)? {
+        if let Some((dir, _)) = demands.get(index) {
+            ensure(dir, needed)?;
+        }
+    }
+    Ok(())
+}
+
+pub fn preallocate(file: &File, len: u64) -> io::Result<()> {
+    if len == 0 {
+        return Ok(());
+    }
+    match fs4::FileExt::allocate(file, len) {
+        Err(e) if e.kind() == ErrorKind::StorageFull => {
+            Err(io::Error::new(ErrorKind::StorageFull, e))
+        }
+        Err(e) if matches!(e.kind(), ErrorKind::Unsupported | ErrorKind::InvalidInput) => Ok(()),
+        result => result,
+    }
 }

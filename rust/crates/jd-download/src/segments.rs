@@ -2,9 +2,9 @@ mod cache;
 
 use crate::{
     assembly::{self, Assembly},
-    contentrange::{self, Segment},
+    contentrange::{self, ContentRange, Segment},
     integrity::Digest,
-    ranges::{ByteRange, Segments},
+    ranges::{ByteRange, ClosedRange, Segments},
     retry::{Disposition, Failure, Transport},
     validators::{self, Validator},
 };
@@ -102,52 +102,70 @@ impl From<assembly::Error> for Error {
     }
 }
 
-fn download(
-    validator: &Validator,
-    total: u64,
-    token: &CancelToken,
-    fetch: &impl Fn(&HeaderMap) -> io::Result<Response>,
-    range: ByteRange,
-    stop: &CancelToken,
-) -> Result<(Segment, Vec<u8>), Error> {
-    let ByteRange::Closed(bounds) = range else {
-        return Err(Error::Request);
-    };
-    let mut headers = HeaderMap::new();
-    range
-        .apply(&Method::GET, &mut headers)
-        .map_err(|_| Error::Request)?;
-    headers.insert(IF_RANGE, validator.if_range().map_err(Error::Validator)?);
-    let response = fetch(&headers).map_err(|e| Error::Fetch(e.kind()))?;
-    let (parts, body) = response.into_parts();
-    let decision = validator
-        .check(parts.status, &parts.headers)
-        .map_err(Error::Validator)?;
-    if decision != validators::Decision::Matched {
-        return Err(Error::Restart);
+fn whole(bounds: ClosedRange, total: u64) -> Result<Segment, Error> {
+    match format!("bytes {}-{}/{total}", bounds.first(), bounds.last()).parse() {
+        Ok(ContentRange::Satisfied(segment)) => Ok(segment),
+        _ => Err(Error::Request),
     }
-    let request = contentrange::Request {
-        start: bounds.first(),
-        end_inclusive: Some(bounds.last()),
-        expected_total: Some(total),
-    };
-    let contentrange::Decision::Append(segment) = request
-        .decide(parts.status, &parts.headers)
-        .map_err(Error::Range)?
-    else {
-        return Err(Error::Restart);
-    };
-    let limit = segment.length() + 1;
-    let mut bytes = Vec::with_capacity(usize::try_from(limit).map_err(|_| Error::Request)?);
-    let reader = Cancellable::new(body, token.clone());
-    Cancellable::new(reader, stop.clone())
-        .take(limit)
-        .read_to_end(&mut bytes)
-        .map_err(|e| Error::Read(e.kind()))?;
-    segment
-        .check_delivered(bytes.len() as u64)
-        .map_err(Error::Range)?;
-    Ok((segment, bytes))
+}
+
+struct Fetch<'a, F> {
+    validator: &'a Validator,
+    total: u64,
+    token: &'a CancelToken,
+    stop: &'a CancelToken,
+    request: &'a F,
+}
+
+impl<F: Fn(&HeaderMap) -> io::Result<Response>> Fetch<'_, F> {
+    fn download(&self, bounds: ClosedRange, bytes: &mut Vec<u8>) -> Result<Segment, Error> {
+        let full = whole(bounds, self.total)?;
+        let held = bytes.len() as u64;
+        if held >= full.length() {
+            bytes.truncate(usize::try_from(full.length()).map_err(|_| Error::Request)?);
+            return Ok(full);
+        }
+        let start = bounds.first() + held;
+        let range = ByteRange::closed(start, bounds.last()).map_err(|_| Error::Request)?;
+        let mut headers = HeaderMap::new();
+        range
+            .apply(&Method::GET, &mut headers)
+            .map_err(|_| Error::Request)?;
+        headers.insert(
+            IF_RANGE,
+            self.validator.if_range().map_err(Error::Validator)?,
+        );
+        let response = (self.request)(&headers).map_err(|e| Error::Fetch(e.kind()))?;
+        let (parts, body) = response.into_parts();
+        let decision = self
+            .validator
+            .check(parts.status, &parts.headers)
+            .map_err(Error::Validator)?;
+        if decision != validators::Decision::Matched {
+            return Err(Error::Restart);
+        }
+        let request = contentrange::Request {
+            start,
+            end_inclusive: Some(bounds.last()),
+            expected_total: Some(self.total),
+        };
+        let contentrange::Decision::Append(segment) = request
+            .decide(parts.status, &parts.headers)
+            .map_err(Error::Range)?
+        else {
+            return Err(Error::Restart);
+        };
+        bytes.reserve(usize::try_from(segment.length()).map_err(|_| Error::Request)?);
+        let reader = Cancellable::new(body, self.token.clone());
+        Cancellable::new(reader, self.stop.clone())
+            .take(segment.length() + 1)
+            .read_to_end(bytes)
+            .map_err(|e| Error::Read(e.kind()))?;
+        segment
+            .check_delivered(bytes.len() as u64 - held)
+            .map_err(Error::Range)?;
+        Ok(full)
+    }
 }
 
 pub fn run(
@@ -166,30 +184,37 @@ pub fn resume(
     execute(input, fetch, progress, true)
 }
 
-fn recover(
+fn recover<F: Fn(&HeaderMap) -> io::Result<Response>>(
     cache: &Cache,
-    range: ByteRange,
-    token: &CancelToken,
-    stop: &CancelToken,
-    request: impl Fn() -> Result<(Segment, Vec<u8>), Error>,
+    bounds: ClosedRange,
+    fetch: &Fetch<'_, F>,
 ) -> Result<(Segment, Vec<u8>), Error> {
-    let ByteRange::Closed(bounds) = range else {
-        return Err(Error::Request);
-    };
     if let Some(chunk) = cache.load(bounds)? {
         return Ok(chunk);
     }
+    let length = bounds.last() - bounds.first() + 1;
+    let mut bytes = cache.load_partial(bounds)?;
     let mut retries = 2;
     loop {
-        if token.is_cancelled() || stop.is_cancelled() {
+        if fetch.token.is_cancelled() || fetch.stop.is_cancelled() {
             return Err(Error::Cancelled);
         }
-        match request() {
-            Err(e) if retries > 0 && e.retryable() => retries -= 1,
-            Err(e) => return Err(e),
-            Ok((segment, bytes)) => {
+        let held = bytes.len();
+        match fetch.download(bounds, &mut bytes) {
+            Ok(segment) => {
                 cache.store(segment, &bytes)?;
                 return Ok((segment, bytes));
+            }
+            Err(e) => {
+                if bytes.len() as u64 >= length {
+                    bytes.truncate(held);
+                } else if bytes.len() > held {
+                    cache.store_partial(bounds.first(), &bytes)?;
+                }
+                if retries == 0 || !e.retryable() {
+                    return Err(e);
+                }
+                retries -= 1;
             }
         }
     }
@@ -227,12 +252,21 @@ fn execute(
                 break;
             };
             let result = catch_unwind(AssertUnwindSafe(|| {
-                let request =
-                    || download(&validator, input.total, input.token, &fetch, range, &stop);
-                match &cache {
-                    Some(cache) => recover(cache, range, input.token, &stop, request),
-                    None => request(),
+                let ByteRange::Closed(bounds) = range else {
+                    return Err(Error::Request);
+                };
+                let fetch = Fetch {
+                    validator: &validator,
+                    total: input.total,
+                    token: input.token,
+                    stop: &stop,
+                    request: &fetch,
+                };
+                if let Some(cache) = &cache {
+                    return recover(cache, bounds, &fetch);
                 }
+                let mut bytes = Vec::new();
+                fetch.download(bounds, &mut bytes).map(|s| (s, bytes))
             }))
             .unwrap_or(Err(Error::Worker));
             if stop.is_cancelled() {

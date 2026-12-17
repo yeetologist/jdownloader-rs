@@ -160,7 +160,8 @@ impl Reservation {
     pub fn stage(self, expected: u64) -> Result<Staged, Error> {
         let parent = self.path.parent().ok_or(Error::RelativeRoot)?;
         check_directory(parent)?;
-        let stage = Stage::new(parent, expected).map_err(Error::Stage)?;
+        let mut stage = Stage::new(parent, expected).map_err(Error::Stage)?;
+        stage.preallocate(expected).map_err(Error::Stage)?;
         Ok(Staged {
             stage,
             reservation: self,

@@ -319,3 +319,24 @@ fn large_body_uses_bounded_reads_and_retries_interrupts() -> Result {
     job.seal(&token)?;
     Ok(())
 }
+
+#[test]
+fn assembly_reserves_full_length_before_segments_arrive() -> Result {
+    let dir = tempfile::tempdir()?;
+    let token = CancelToken::default();
+    let data = vec![7u8; 3 * 4096 + 5];
+    let total = u64::try_from(data.len())?;
+    let mut job = Assembly::new(dir.path(), total, 4096, digest(&data))?;
+    let staged: u64 = fs::read_dir(dir.path())?
+        .map(|entry| entry.and_then(|e| e.metadata()).map(|m| m.len()))
+        .sum::<io::Result<u64>>()?;
+    assert_eq!(staged, total);
+    for (index, chunk) in data.chunks(4096).enumerate().rev() {
+        let first = index * 4096;
+        let spec = format!("bytes {first}-{}/{total}", first + chunk.len() - 1);
+        job.write(segment(&spec)?, &mut &chunk[..], &token)?;
+    }
+    let sealed = job.seal(&token)?;
+    assert_eq!(fs::read(sealed.path())?, data);
+    Ok(())
+}

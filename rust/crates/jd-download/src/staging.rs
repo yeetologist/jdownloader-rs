@@ -114,6 +114,17 @@ impl Stage {
         self.poisoned
     }
 
+    pub fn preallocate(&mut self, len: u64) -> Result<(), Error> {
+        if self.written != 0 && !self.poisoned {
+            self.poisoned = true;
+            return Err(Error::NotEmpty);
+        }
+        self.begin(len)?;
+        retry(|| crate::space::preallocate(self.file.as_file(), len)).map_err(Error::Create)?;
+        self.poisoned = false;
+        Ok(())
+    }
+
     fn begin(&mut self, attempted: u64) -> Result<(), Error> {
         if self.poisoned {
             return Err(Error::Poisoned);

@@ -419,10 +419,13 @@ fn cancelled_progress_is_durable_and_corrupt_chunk_is_repaired() -> Result {
     let attempts = AtomicUsize::new(0);
     let result = resume(
         job,
-        |_| match attempts.fetch_add(1, SeqCst) {
+        |headers| match attempts.fetch_add(1, SeqCst) {
             0 => Err(io::ErrorKind::TimedOut.into()),
             1 => part("bytes 0-2/3", &b"ab"[..]),
-            _ => part("bytes 0-2/3", &b"abc"[..]),
+            _ => {
+                assert_eq!(headers[RANGE], "bytes=2-2");
+                part("bytes 2-2/3", &b"c"[..])
+            }
         },
         |_| token.cancel(),
     );

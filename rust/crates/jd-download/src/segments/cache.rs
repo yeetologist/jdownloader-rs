@@ -12,6 +12,31 @@ use std::{
 
 const DIRECTORY: &str = "segments";
 const TEMP: &str = ".pending-";
+const PARTIAL: &str = ".part";
+
+fn random(suffix: &str) -> bool {
+    suffix.len() == 6 && suffix.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
+fn temporary(name: &str) -> bool {
+    name.strip_prefix(TEMP).is_some_and(random)
+}
+
+fn sweep(dir: &Path) -> io::Result<()> {
+    let mut removed = false;
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if name.to_str().is_some_and(temporary) && regular(&entry.path())?.is_some() {
+            fs::remove_file(entry.path())?;
+            removed = true;
+        }
+    }
+    if removed {
+        sync_dir(dir)?;
+    }
+    Ok(())
+}
 
 fn sync_dir(dir: &Path) -> io::Result<()> {
     if cfg!(unix) {
@@ -53,16 +78,13 @@ pub fn cleanup(dir: &Path) -> io::Result<()> {
         let entry = entry?;
         let name = entry.file_name();
         let Some(name) = name.to_str() else { continue };
-        let chunk = name.strip_suffix(".chunk").is_some_and(|offset| {
-            offset.len() == 16 && offset.bytes().all(|b| b.is_ascii_hexdigit())
+        let chunk = [".chunk", PARTIAL].iter().any(|suffix| {
+            name.strip_suffix(suffix).is_some_and(|offset| {
+                offset.len() == 16 && offset.bytes().all(|b| b.is_ascii_hexdigit())
+            })
         });
-        let temporary = name
-            .strip_prefix(".tmp")
-            .or_else(|| name.strip_prefix(TEMP))
-            .is_some_and(|suffix| {
-                suffix.len() == 6 && suffix.bytes().all(|b| b.is_ascii_alphanumeric())
-            });
-        if (chunk || temporary) && regular(&entry.path())?.is_some() {
+        let stale = temporary(name) || name.strip_prefix(".tmp").is_some_and(random);
+        if (chunk || stale) && regular(&entry.path())?.is_some() {
             fs::remove_file(entry.path())?;
         }
     }
@@ -86,6 +108,7 @@ impl Cache {
             fs::create_dir(&dir)?;
             sync_dir(input.dir)?;
         }
+        sweep(&dir)?;
         let condition = input.validator.if_range().map_err(Error::Validator)?;
         let identity = Sha256::new()
             .chain_update(b"jd-segments-v1")
@@ -108,9 +131,18 @@ impl Cache {
         self.dir.join(format!("{offset:016x}.chunk"))
     }
 
+    fn partial_path(&self, offset: u64) -> PathBuf {
+        self.dir.join(format!("{offset:016x}{PARTIAL}"))
+    }
+
     fn checksum(&self, offset: u64, bytes: &[u8]) -> [u8; 32] {
+        self.seal(b"", offset, bytes)
+    }
+
+    fn seal(&self, domain: &[u8], offset: u64, bytes: &[u8]) -> [u8; 32] {
         self.identity
             .clone()
+            .chain_update(domain)
             .chain_update(offset.to_be_bytes())
             .chain_update(bytes)
             .finalize()
@@ -143,13 +175,56 @@ impl Cache {
 
     pub(super) fn store(&self, segment: Segment, bytes: &[u8]) -> io::Result<()> {
         let offset = segment.offset();
+        self.persist(&self.path(offset), &self.checksum(offset, bytes), bytes)?;
+        self.discard_partial(offset)
+    }
+
+    pub(super) fn load_partial(&self, range: ClosedRange) -> Result<Vec<u8>, Error> {
+        let first = range.first();
+        let length = range.last() - first + 1;
+        let path = self.partial_path(first);
+        let Some(size) = regular(&path)? else {
+            return Ok(Vec::new());
+        };
+        if size <= 32 || size >= 32 + length {
+            return Ok(Vec::new());
+        }
+        let mut file = File::open(path)?;
+        let mut checksum = [0; 32];
+        file.read_exact(&mut checksum)?;
+        let mut bytes = vec![0; usize::try_from(size - 32).map_err(|_| Error::Request)?];
+        file.read_exact(&mut bytes)?;
+        if self.seal(b"partial", first, &bytes) != checksum {
+            return Ok(Vec::new());
+        }
+        Ok(bytes)
+    }
+
+    pub(super) fn store_partial(&self, offset: u64, bytes: &[u8]) -> io::Result<()> {
+        if bytes.is_empty() {
+            return Ok(());
+        }
+        let checksum = self.seal(b"partial", offset, bytes);
+        self.persist(&self.partial_path(offset), &checksum, bytes)
+    }
+
+    fn discard_partial(&self, offset: u64) -> io::Result<()> {
+        let path = self.partial_path(offset);
+        if regular(&path)?.is_none() {
+            return Ok(());
+        }
+        fs::remove_file(path)?;
+        sync_dir(&self.dir)
+    }
+
+    fn persist(&self, path: &Path, checksum: &[u8; 32], bytes: &[u8]) -> io::Result<()> {
         let mut temp = tempfile::Builder::new()
             .prefix(TEMP)
             .tempfile_in(&self.dir)?;
-        temp.write_all(&self.checksum(offset, bytes))?;
+        temp.write_all(checksum)?;
         temp.write_all(bytes)?;
         temp.as_file().sync_all()?;
-        temp.persist(self.path(offset)).map_err(|e| e.error)?;
+        temp.persist(path).map_err(|e| e.error)?;
         sync_dir(&self.dir)
     }
 }

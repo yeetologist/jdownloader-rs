@@ -27,6 +27,8 @@ use std::{
 
 type Result<T = ()> = std::result::Result<T, Error>;
 
+const STREAM_BUFFER: usize = 256 * 1024;
+
 pub struct Runtime {
     pub limits: Limits,
     pub monitor: Monitor,
@@ -189,8 +191,8 @@ impl Transfer<'_> {
             Probe::Ranges { total, .. } => {
                 std::fs::create_dir_all(self.dir)?;
                 let staged = space::used(self.dir)?;
-                space::ensure(self.dir, total.saturating_sub(staged))?;
-                *total
+                space::ensure_all(&[(self.dir, total.saturating_sub(staged)), (parent, *total)])?;
+                return Ok(());
             }
         };
         space::ensure(parent, total)?;
@@ -301,7 +303,7 @@ impl Transfer<'_> {
         let stage = Stage::new(parent, u64::MAX / 8).map_err(destination::Error::Stage)?;
         let mut writer = HashWriter::new(stage);
         let mut reader = Cancellable::new(body, self.token.clone());
-        let mut buffer = [0; 8192];
+        let mut buffer = vec![0; STREAM_BUFFER];
         loop {
             let n = reader.read(&mut buffer)?;
             if n == 0 {

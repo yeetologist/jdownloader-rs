@@ -317,3 +317,52 @@ fn reader_cannot_claim_more_bytes_than_requested() -> Test {
     stage.abort()?;
     Ok(())
 }
+
+#[test]
+fn preallocated_stage_seals_only_at_reserved_length() -> Test {
+    let dir = tempdir()?;
+    let mut stage = Stage::new(dir.path(), 8)?;
+    stage.preallocate(8)?;
+    stage.write_all(b"abcd")?;
+    assert!(matches!(
+        stage.seal(8),
+        Err(Error::Length {
+            expected: 8,
+            actual: 4
+        })
+    ));
+    let mut stage = Stage::new(dir.path(), 8)?;
+    stage.preallocate(8)?;
+    stage.write_all(b"abcdefgh")?;
+    let sealed = stage.seal(8)?;
+    assert_eq!(fs::read(sealed.path())?, b"abcdefgh");
+    Ok(())
+}
+
+#[test]
+fn preallocation_respects_limit_and_requires_empty_stage() -> Test {
+    let dir = tempdir()?;
+    let mut stage = Stage::new(dir.path(), 4)?;
+    assert!(matches!(stage.preallocate(5), Err(Error::Limit { .. })));
+    let mut stage = Stage::new(dir.path(), 4)?;
+    stage.write_all(b"a")?;
+    assert!(matches!(stage.preallocate(4), Err(Error::NotEmpty)));
+    Ok(())
+}
+
+#[test]
+fn length_accounting_spans_beyond_four_gib() -> Test {
+    let dir = tempdir()?;
+    let large = (5u64 << 30) + 3;
+    let mut stage = Stage::new(dir.path(), large)?;
+    stage.write_all(b"xyz")?;
+    assert!(matches!(
+        stage.seal(large),
+        Err(Error::Length { expected, actual: 3 }) if expected == large
+    ));
+    let mut stage = Stage::new(dir.path(), u64::from(u32::MAX) + 2)?;
+    stage.write_all(b"x")?;
+    assert_eq!(stage.progress(), 1);
+    assert!(stage.seal(1).is_ok());
+    Ok(())
+}

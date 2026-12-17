@@ -1,0 +1,20 @@
+priority_values HIGHEST=3,HIGHER=2,HIGH=1,DEFAULT=0,LOW=-1,LOWER=-2,LOWEST=-3
+priority_clamp -5->-3,-4->-3,-3->-3,-2->-2,-1->-1,0->0,1->1,2->2,3->3,4->3,5->3
+priority_sort c,a,e,d,b
+settings_defaults pause_speed=10240 max_downloads=3 max_forced=5 max_per_host=1 per_host_enabled=false speed_limit_enabled=false speed_limit=51200
+stopmark_none set=false reached=false
+stopmark_hidden set=true reached=true
+stopmark_random_idle mark=HIDDEN reached=true
+stopmark_toggle_random_off mark=NONE set=false
+stopmark_link_active is_l1=true is_l2=false is_pkg=true reached=false
+stopmark_link_disabled reached=true
+stopmark_link_skipped reached=true
+stopmark_link_finished reached=true
+stopmark_link_ip_blocked_fresh reached=false
+stopmark_link_ip_blocked_stale reached=true
+stopmark_link_history_finished reached=true
+stopmark_pkg_two_open is_pkg=true is_l1=false reached=false
+stopmark_pkg_one_done reached=false
+stopmark_pkg_all_done reached=true
+stopmark_restart_unreached carried=true
+stopmark_restart_reached mark=NONE

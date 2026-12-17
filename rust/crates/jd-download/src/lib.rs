@@ -19,6 +19,7 @@ pub mod gofile;
 pub mod grab;
 pub mod integrity;
 pub mod lifecycle;
+pub mod live_queue;
 pub mod local;
 pub mod metadata;
 pub mod monitor;

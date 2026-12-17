@@ -1,4 +1,6 @@
+mod history;
 use crate::{checkpoint::JobId, integrity::Digest};
+pub use history::HistoryEntry;
 use reqwest::Url;
 use std::{
     fmt, fs, io,
@@ -98,16 +100,25 @@ impl Catalog {
     pub async fn open(path: &Path) -> Result<Self> {
         let name = local_name(path)?;
         let catalog = Self(Builder::new_local(name).build().await?);
-        let mut conn = catalog.connect()?;
+        catalog.write(initialize).await?;
+        Ok(catalog)
+    }
+
+    async fn write<T>(&self, apply: impl AsyncFnOnce(&Connection) -> Result<T>) -> Result<T> {
+        let mut conn = self.connect()?;
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .await?;
-        if let Err(error) = initialize(&tx).await {
-            tx.finish().await?;
-            return Err(error);
+        match apply(&tx).await {
+            Ok(value) => {
+                tx.commit().await?;
+                Ok(value)
+            }
+            Err(error) => {
+                tx.finish().await?;
+                Err(error)
+            }
         }
-        tx.commit().await?;
-        Ok(catalog)
     }
 
     fn connect(&self) -> Result<Connection> {
@@ -119,24 +130,40 @@ impl Catalog {
     pub async fn add(&self, url: &str, output: &Path, digest: Option<Digest>) -> Result<Job> {
         validate_url(url)?;
         let output = destination(output)?;
-        let conn = self.connect()?;
-        let changed = conn
-            .execute(
-                "INSERT INTO catalog_jobs (url, output, digest, state) VALUES (?, ?, ?, ?) \
-             ON CONFLICT(output) DO NOTHING",
-                (
-                    url,
-                    output.to_str().ok_or(Error::InvalidOutput)?,
-                    digest.map(|d| d.to_string()),
-                    State::Queued as i64,
-                ),
-            )
+        let id = self
+            .write(async |conn| {
+                let highest = conn
+                    .prepare(
+                        "SELECT max(coalesce((SELECT max(id) FROM catalog_jobs), 0), \
+                         coalesce((SELECT max(job) FROM catalog_history), 0))",
+                    )
+                    .await?
+                    .query_row(())
+                    .await?
+                    .get::<i64>(0)?;
+                let id = highest.checked_add(1).ok_or(Error::Database)?;
+                let insert = "INSERT INTO catalog_jobs (id, url, output, digest, state) \
+                              VALUES (?, ?, ?, ?, ?) ON CONFLICT(output) DO NOTHING";
+                let changed = conn
+                    .execute(
+                        insert,
+                        (
+                            id,
+                            url,
+                            output.to_str().ok_or(Error::InvalidOutput)?,
+                            digest.map(|d| d.to_string()),
+                            State::Queued as i64,
+                        ),
+                    )
+                    .await?;
+                if changed == 0 {
+                    return Err(Error::Duplicate);
+                }
+                job_id(id)
+            })
             .await?;
-        if changed == 0 {
-            return Err(Error::Duplicate);
-        }
         Ok(Job {
-            id: job_id(conn.last_insert_rowid())?,
+            id,
             url: url.to_owned(),
             output,
             digest,
@@ -164,17 +191,52 @@ impl Catalog {
             return Err(Error::InvalidTransition);
         }
         let id = i64::try_from(id.0).map_err(|_| Error::Stale)?;
-        let changed = self
-            .connect()?
-            .execute(
-                "UPDATE catalog_jobs SET state = ? WHERE id = ? AND state = ?",
-                [to as i64, id, from as i64],
-            )
-            .await?;
-        if changed != 1 {
-            return Err(Error::Stale);
-        }
-        Ok(())
+        self.write(async |conn| {
+            let changed = conn
+                .execute(
+                    "UPDATE catalog_jobs SET state = ? WHERE id = ? AND state = ?",
+                    [to as i64, id, from as i64],
+                )
+                .await?;
+            if changed != 1 {
+                return Err(Error::Stale);
+            }
+            if matches!(to, State::Cancelled | State::Completed | State::Failed) {
+                history::record(conn, id).await?;
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    pub async fn history(&self) -> Result<Vec<HistoryEntry>> {
+        history::list(&self.connect()?).await
+    }
+
+    pub async fn forget(&self, id: JobId) -> Result<()> {
+        let id = i64::try_from(id.0).map_err(|_| Error::Stale)?;
+        self.write(async |conn| {
+            let mut rows = conn
+                .query("SELECT state FROM catalog_jobs WHERE id = ?", [id])
+                .await?;
+            let state = rows.next().await?.ok_or(Error::Stale)?.get::<i64>(0)?;
+            drop(rows);
+            if !matches!(state, 3 | 4) {
+                return Err(Error::InvalidTransition);
+            }
+            let changed = conn
+                .execute(
+                    "DELETE FROM catalog_jobs WHERE id = ? AND state = ? AND EXISTS \
+                     (SELECT 1 FROM catalog_history WHERE job = ? AND state = ?)",
+                    [id, state, id, state],
+                )
+                .await?;
+            if changed != 1 {
+                return Err(Error::Corrupt);
+            }
+            Ok(())
+        })
+        .await
     }
 }
 
@@ -215,25 +277,39 @@ async fn initialize(conn: &Connection) -> Result<()> {
     let mut schema = conn
         .query("SELECT sql FROM sqlite_schema ORDER BY name", ())
         .await?;
-    match version {
-        0 if schema.next().await?.is_none() => {
-            drop(schema);
-            conn.execute(JOBS, ()).await?;
-            conn.execute(OUTPUT, ()).await?;
-            conn.execute("PRAGMA user_version = 1", ()).await?;
-        }
-        1 => {
-            for expected in [JOBS, OUTPUT] {
-                let row = schema.next().await?.ok_or(Error::InvalidSchema)?;
-                if row.get::<String>(0)? != expected {
-                    return Err(Error::InvalidSchema);
-                }
-            }
-            if schema.next().await?.is_some() {
-                return Err(Error::InvalidSchema);
-            }
-        }
+    let expected: &[&str] = match version {
+        0 => &[],
+        1 => &[JOBS, OUTPUT],
+        2 => &[history::TABLE, history::INDEX, JOBS, OUTPUT],
         _ => return Err(Error::InvalidSchema),
+    };
+    for &statement in expected {
+        let row = schema.next().await?.ok_or(Error::InvalidSchema)?;
+        if row.get::<String>(0)? != statement {
+            return Err(Error::InvalidSchema);
+        }
+    }
+    if schema.next().await?.is_some() {
+        return Err(Error::InvalidSchema);
+    }
+    drop(schema);
+    if version == 0 {
+        conn.execute(JOBS, ()).await?;
+        conn.execute(OUTPUT, ()).await?;
+    }
+    if version == 1 {
+        let mut rows = conn
+            .query(
+                "SELECT id, url, output, digest, state FROM catalog_jobs",
+                (),
+            )
+            .await?;
+        while let Some(row) = rows.next().await? {
+            decode(&row).map_err(|_| Error::Corrupt)?;
+        }
+    }
+    if version < 2 {
+        history::migrate(conn).await?;
     }
     Ok(())
 }

@@ -572,7 +572,14 @@ async fn run_playlist(
 }
 
 async fn run_list_media(root: &Path, json: bool) -> Result<(), Error> {
-    let catalog = Catalog::open(&root.join("catalog.db")).await?;
+    let db = root.join("catalog.db");
+    if !db.exists() {
+        if json {
+            println!("[]");
+        }
+        return Ok(());
+    }
+    let catalog = Catalog::open(&db).await?;
     let records = catalog.list_media().await?;
     if json {
         let items: Vec<serde_json::Value> = records

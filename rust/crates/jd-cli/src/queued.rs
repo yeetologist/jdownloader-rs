@@ -372,6 +372,12 @@ fn requested(dir: &Path) -> io::Result<Option<State>> {
 fn cleanup(dir: &Path, state: State) -> io::Result<()> {
     if matches!(state, State::Completed | State::Cancelled) {
         jd_download::segments::cleanup(dir)?;
+        if let (Some(root), Some(id)) = (dir.parent(), dir.file_name().and_then(|n| n.to_str())) {
+            let staging = root.join("media-staging").join(format!("media-job-{id}"));
+            if staging.exists() {
+                let _ = fs::remove_dir_all(staging);
+            }
+        }
     }
     Ok(())
 }

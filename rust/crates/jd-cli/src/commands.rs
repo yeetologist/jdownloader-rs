@@ -1,5 +1,6 @@
 use jd_download::{
-    direct::Direct, integrity::Digest, plugin::Registry, publish::validate_name, throttle,
+    backoff, direct::Direct, integrity::Digest, plugin::Registry, publish::validate_name,
+    retry::Policy, throttle, transport::Timeouts,
 };
 use jd_form::cancel::CancelToken;
 use std::{ffi::OsString, path::PathBuf};
@@ -27,6 +28,7 @@ pub const USAGE: &str =
        jd-cli [--state DIR] limit RATE [--job ID]
        jd-cli [--state DIR] list
        jd-cli [--state DIR] start [--jobs N] [--per-host N] [--connections N] [--extract]
+             [--connect-timeout SECS] [--stall-timeout SECS] [--retries N] [--retry-window SECS]
        jd-cli [--state DIR] history
        jd-cli [--state DIR] forget ID
        jd-cli [--state DIR] pause ID
@@ -102,6 +104,8 @@ pub enum Command {
         per_host: usize,
         connections: usize,
         extract: bool,
+        timeouts: Timeouts,
+        retry: Policy,
     },
     Pause(u64),
     Resume(u64),
@@ -126,6 +130,10 @@ pub enum Error {
     Limit,
     #[error("expected 1–16 connections and at most 256 connections across jobs")]
     Connections,
+    #[error(
+        "expected timeouts of 1–3600 seconds, 1–100 attempts and a retry window of 1–86400 seconds"
+    )]
+    Network,
     #[error(transparent)]
     Rate(#[from] throttle::Error),
 }
@@ -300,30 +308,79 @@ pub fn start(args: &mut impl Iterator<Item = OsString>) -> Result<Command, Error
     let mut per_host = None;
     let mut connections = None;
     let mut extract = false;
+    let mut network = [None; 4];
     while let Some(flag) = args.next() {
-        let slot = match flag.to_str() {
+        let (slot, max) = match flag.to_str() {
             Some("--extract") if !extract => {
                 extract = true;
                 continue;
             }
-            Some("--connections") if connections.is_none() => &mut connections,
-            Some("--jobs") if jobs.is_none() => &mut jobs,
-            Some("--per-host") if per_host.is_none() => &mut per_host,
-            _ => return Err(Error::Usage),
+            Some("--connections") if connections.is_none() => (&mut connections, 256),
+            Some("--jobs") if jobs.is_none() => (&mut jobs, 256),
+            Some("--per-host") if per_host.is_none() => (&mut per_host, 256),
+            Some(name) => {
+                let index = network_flag(name).ok_or(Error::Usage)?;
+                let value = args.next().ok_or(Error::Usage)?;
+                if network[index].is_some() {
+                    return Err(Error::Usage);
+                }
+                network[index] = Some(
+                    number(&value)
+                        .filter(|&n| n <= NETWORK_LIMITS[index])
+                        .ok_or(Error::Network)?,
+                );
+                continue;
+            }
+            None => return Err(Error::Usage),
         };
         let value = args.next().ok_or(Error::Usage)?;
-        *slot = Some(number(&value).filter(|&n| n <= 256).ok_or(Error::Limit)?);
+        *slot = Some(number(&value).filter(|&n| n <= max).ok_or(Error::Limit)?);
     }
     let connections = connections.unwrap_or(1);
     if connections > 16 || jobs.unwrap_or(3) * connections > 256 {
         return Err(Error::Connections);
     }
+    let (timeouts, retry) = network_settings(network)?;
     Ok(Command::Start {
         extract,
         connections: usize::try_from(connections).map_err(|_| Error::Connections)?,
         jobs: usize::try_from(jobs.unwrap_or(3)).map_err(|_| Error::Limit)?,
         per_host: usize::try_from(per_host.unwrap_or(1)).map_err(|_| Error::Limit)?,
+        timeouts,
+        retry,
     })
+}
+
+const NETWORK_FLAGS: [&str; 4] = [
+    "--connect-timeout",
+    "--stall-timeout",
+    "--retries",
+    "--retry-window",
+];
+const NETWORK_LIMITS: [u64; 4] = [3600, 3600, 100, 86_400];
+
+fn network_flag(name: &str) -> Option<usize> {
+    NETWORK_FLAGS.iter().position(|&flag| flag == name)
+}
+
+fn network_settings(values: [Option<u64>; 4]) -> Result<(Timeouts, Policy), Error> {
+    use std::time::Duration;
+    let mut timeouts = Timeouts::default();
+    let mut retry = backoff::policy();
+    let [connect, stall, attempts, window] = values;
+    if let Some(secs) = connect {
+        timeouts.connect = Duration::from_secs(secs);
+    }
+    if let Some(secs) = stall {
+        timeouts.stall = Duration::from_secs(secs);
+    }
+    if let Some(count) = attempts {
+        retry.max_attempts = u32::try_from(count).map_err(|_| Error::Network)?;
+    }
+    if let Some(secs) = window {
+        retry.max_elapsed = Duration::from_secs(secs);
+    }
+    Ok((timeouts, retry))
 }
 
 fn queued_url(raw: &str) -> Result<Url, Error> {

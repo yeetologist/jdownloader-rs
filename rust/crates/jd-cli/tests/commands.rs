@@ -37,6 +37,7 @@ fn parses_all_controls_and_limits() -> Result<(), Error> {
             per_host: 2,
             connections: 1,
             extract: false,
+            ..
         }
     ));
     assert!(matches!(
@@ -58,6 +59,7 @@ fn parses_all_controls_and_limits() -> Result<(), Error> {
             per_host: 1,
             connections: 1,
             extract: false,
+            ..
         }
     ));
     assert!(matches!(
@@ -224,5 +226,51 @@ fn history_and_forget_have_strict_arguments() -> Result<(), Error> {
     assert!(parsed(&["forget"]).is_err());
     assert!(parsed(&["forget", "0"]).is_err());
     assert!(parsed(&["forget", "1", "2"]).is_err());
+    Ok(())
+}
+
+#[test]
+fn parses_network_timeouts_and_retry_policy() -> Result<(), Error> {
+    use std::time::Duration;
+    let args = parsed(&[
+        "start",
+        "--connect-timeout",
+        "4",
+        "--stall-timeout",
+        "7",
+        "--retries",
+        "9",
+        "--retry-window",
+        "60",
+    ])?;
+    let Command::Start {
+        timeouts, retry, ..
+    } = args.command
+    else {
+        return Err(Error::Usage);
+    };
+    assert_eq!(timeouts.connect, Duration::from_secs(4));
+    assert_eq!(timeouts.stall, Duration::from_secs(7));
+    assert_eq!(retry.max_attempts, 9);
+    assert_eq!(retry.max_elapsed, Duration::from_secs(60));
+    let Command::Start {
+        timeouts, retry, ..
+    } = parsed(&["start"])?.command
+    else {
+        return Err(Error::Usage);
+    };
+    assert_eq!(timeouts.stall, Duration::from_secs(30));
+    assert_eq!(retry.max_attempts, 3);
+    for bad in [
+        &["start", "--stall-timeout", "0"][..],
+        &["start", "--stall-timeout", "3601"],
+        &["start", "--retries", "101"],
+        &["start", "--retry-window", "86401"],
+        &["start", "--retries", "2", "--retries", "2"],
+        &["start", "--retries"],
+        &["start", "--bogus", "1"],
+    ] {
+        assert!(parsed(bad).is_err(), "{bad:?}");
+    }
     Ok(())
 }

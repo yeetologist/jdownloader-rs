@@ -1,4 +1,4 @@
-use crate::transport::Client;
+use crate::transport::{Client, Timeouts};
 use http::{
     HeaderMap, HeaderValue, Response,
     header::{IF_RANGE, LOCATION, RANGE, SET_COOKIE},
@@ -77,8 +77,12 @@ pub struct Session {
 
 impl Session {
     pub fn new() -> io::Result<Self> {
+        Self::with_timeouts(Timeouts::default())
+    }
+
+    pub fn with_timeouts(timeouts: Timeouts) -> io::Result<Self> {
         Ok(Self {
-            client: Client::new()?,
+            client: Client::with_timeouts(timeouts)?,
             origin: None,
             cookies: Cache::new(WallClock, COOKIE_LIMIT),
         })

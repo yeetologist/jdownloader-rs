@@ -714,3 +714,76 @@ fn forget_refuses_links_and_keeps_reservation_for_retry() -> io::Result<()> {
     assert_eq!(fs::read(output)?, b"preserve");
     Ok(())
 }
+
+fn queued(directory: &Path, name: &str) -> io::Result<(std::path::PathBuf, TcpListener)> {
+    let state = directory.join("state");
+    let listener = listener()?;
+    let added = add(&state, &url(&listener, "/file")?, &directory.join(name))?;
+    assert!(added.status.success());
+    Ok((state, listener))
+}
+
+fn accept(listener: &TcpListener) -> io::Result<TcpStream> {
+    let started = Instant::now();
+    loop {
+        match listener.accept() {
+            Ok((mut stream, _)) => {
+                stream.set_nonblocking(false)?;
+                request_path(&mut stream)?;
+                return Ok(stream);
+            }
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock && started.elapsed() < TIMEOUT => {
+                thread::sleep(Duration::from_millis(5));
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+#[test]
+fn stalled_body_fails_after_configured_timeout() -> io::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let (state, listener) = queued(directory.path(), "stalled.bin")?;
+    let child = cli(&state, &["start", "--stall-timeout", "1", "--retries", "1"]).spawn()?;
+    let started = Instant::now();
+    let mut stream = accept(&listener)?;
+    stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nabc")?;
+    let output = finish(child)?;
+    assert!(!output.status.success());
+    assert!(started.elapsed() < Duration::from_secs(6));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("timeout"));
+    assert!(list(&state)?.contains("Failed"));
+    assert!(!directory.path().join("stalled.bin").exists());
+    drop(stream);
+    Ok(())
+}
+
+#[test]
+fn retry_count_limits_requests_after_server_delay() -> io::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let (state, listener) = queued(directory.path(), "busy.bin")?;
+    let busy = "HTTP/1.1 503 Service Unavailable\r\nRetry-After: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+    let server = serve(listener, vec![busy.to_owned(), busy.to_owned()]);
+    let started = Instant::now();
+    let output = run(&state, &["start", "--retries", "2"])?;
+    assert!(!output.status.success());
+    assert!(started.elapsed() >= Duration::from_secs(1));
+    assert_eq!(server.join().map_err(|_| io::ErrorKind::Other)??.len(), 2);
+    assert!(list(&state)?.contains("Failed"));
+    Ok(())
+}
+
+#[test]
+fn insufficient_disk_space_fails_before_writing() -> io::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let (state, listener) = queued(directory.path(), "huge.bin")?;
+    let child = cli(&state, &["start", "--retries", "1"]).spawn()?;
+    let mut stream = accept(&listener)?;
+    stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1125899906842624\r\n\r\nabc")?;
+    let output = finish(child)?;
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("insufficient disk space"));
+    assert!(!directory.path().join("huge.bin").exists());
+    drop(stream);
+    Ok(())
+}

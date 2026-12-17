@@ -15,6 +15,21 @@ use tokio::{runtime, sync::oneshot};
 #[derive(Clone)]
 pub struct Client(reqwest::Client);
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Timeouts {
+    pub connect: Duration,
+    pub stall: Duration,
+}
+
+impl Default for Timeouts {
+    fn default() -> Self {
+        Self {
+            connect: Duration::from_secs(10),
+            stall: Duration::from_secs(30),
+        }
+    }
+}
+
 type Chunk = io::Result<Option<Bytes>>;
 
 struct Body {
@@ -77,6 +92,13 @@ fn checked_url(input: &str) -> io::Result<Url> {
 
 impl Client {
     pub fn new() -> io::Result<Self> {
+        Self::with_timeouts(Timeouts::default())
+    }
+
+    pub fn with_timeouts(timeouts: Timeouts) -> io::Result<Self> {
+        if timeouts.connect.is_zero() || timeouts.stall.is_zero() {
+            return Err(io::Error::new(ErrorKind::InvalidInput, "zero HTTP timeout"));
+        }
         reqwest::Client::builder()
             .use_rustls_tls()
             .no_proxy()
@@ -87,8 +109,8 @@ impl Client {
             .no_deflate()
             .no_brotli()
             .no_zstd()
-            .connect_timeout(Duration::from_secs(10))
-            .read_timeout(Duration::from_secs(30))
+            .connect_timeout(timeouts.connect)
+            .read_timeout(timeouts.stall)
             .build()
             .map(Self)
             .map_err(|e| redacted(&e))

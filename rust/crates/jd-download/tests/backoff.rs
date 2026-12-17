@@ -217,3 +217,19 @@ fn cancellation_interrupts_server_wait_without_another_attempt() -> io::Result<(
         .map_err(|_| io::Error::other("server failed"))??;
     Ok(())
 }
+
+#[test]
+fn configured_policy_limits_attempts() -> io::Result<()> {
+    let (url, server) = serve(&["HTTP/1.1 503 Unavailable\r\nContent-Length: 0\r\n\r\n"])?;
+    let client = Client::new()?;
+    let policy = jd_download::retry::Policy {
+        max_attempts: 1,
+        ..jd_download::backoff::policy()
+    };
+    let response = jd_download::backoff::get_with(policy, &CancelToken::default(), || {
+        client.get(&url, &HeaderMap::new())
+    })?;
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(server.join().map_err(|_| ErrorKind::Other)??.len(), 1);
+    Ok(())
+}

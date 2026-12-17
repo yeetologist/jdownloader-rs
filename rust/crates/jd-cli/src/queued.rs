@@ -300,6 +300,8 @@ async fn dispatch(root: &Path, command: Command) -> Result {
             per_host,
             connections,
             extract,
+            timeouts,
+            retry,
         } => {
             if !jobs.iter().any(|job| job.state == State::Queued) {
                 return Ok(());
@@ -313,6 +315,8 @@ async fn dispatch(root: &Path, command: Command) -> Result {
                 monitor,
                 connections,
                 extract,
+                timeouts,
+                retry,
             };
             start(root, &catalog, jobs, limit, per_host, &runtime, &bindings).await?;
         }

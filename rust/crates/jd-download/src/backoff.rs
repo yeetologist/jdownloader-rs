@@ -45,15 +45,27 @@ fn wait(token: &CancelToken, delay: Duration) -> io::Result<()> {
     }
 }
 
-pub fn get(
-    token: &CancelToken,
-    mut fetch: impl FnMut() -> io::Result<Response<Box<dyn Read + Send>>>,
-) -> io::Result<Response<Box<dyn Read + Send>>> {
-    let policy = Policy {
+#[must_use]
+pub fn policy() -> Policy {
+    Policy {
         max_attempts: 3,
         max_elapsed: Duration::from_secs(5),
         ..Policy::default()
-    };
+    }
+}
+
+pub fn get(
+    token: &CancelToken,
+    fetch: impl FnMut() -> io::Result<Response<Box<dyn Read + Send>>>,
+) -> io::Result<Response<Box<dyn Read + Send>>> {
+    get_with(policy(), token, fetch)
+}
+
+pub fn get_with(
+    policy: Policy,
+    token: &CancelToken,
+    mut fetch: impl FnMut() -> io::Result<Response<Box<dyn Read + Send>>>,
+) -> io::Result<Response<Box<dyn Read + Send>>> {
     let seed = u64::from(
         SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)

@@ -9,11 +9,14 @@ use jd_download::{
     monitor::Monitor,
     probe::{self, Probe, Response},
     publish::{self, Collision},
-    rangeget, reconcile, segments,
+    rangeget, reconcile,
+    retry::Policy,
+    segments,
     session::Session,
-    signals,
+    signals, space,
     staging::Stage,
     throttle::Limits,
+    transport::Timeouts,
     validators::Validator,
 };
 use jd_form::cancel::{CancelToken, Cancellable};
@@ -29,6 +32,8 @@ pub struct Runtime {
     pub monitor: Monitor,
     pub connections: usize,
     pub extract: bool,
+    pub timeouts: Timeouts,
+    pub retry: Policy,
 }
 
 struct Transfer<'a> {
@@ -126,10 +131,11 @@ impl Runtime {
             job,
             dir,
             token,
-            session: Session::new()?,
+            session: Session::with_timeouts(self.timeouts)?,
             target: Target::new(&job.url)?,
         };
         let probe = probe::probe(|headers| transfer.get(headers))?;
+        transfer.reserve_space(&probe, &slot)?;
         match probe {
             Probe::Full(response) if !response.headers().contains_key(header::CONTENT_LENGTH) => {
                 transfer.stream(&slot, response.into_body())
@@ -157,8 +163,28 @@ impl Runtime {
 
 impl Transfer<'_> {
     fn get(&mut self, headers: &HeaderMap) -> io::Result<Response> {
-        let response = backoff::get(self.token, || self.target.get(&mut self.session, headers))?;
+        let response = backoff::get_with(self.runtime.retry, self.token, || {
+            self.target.get(&mut self.session, headers)
+        })?;
         Ok(self.limited(response))
+    }
+
+    fn reserve_space(&self, probe: &Probe, slot: &Reservation) -> Result {
+        let parent = slot.path().parent().ok_or(Error::Path)?;
+        let total = match probe {
+            Probe::Full(response) => match response.headers().get(header::CONTENT_LENGTH) {
+                Some(_) => length(response)?,
+                None => return Ok(()),
+            },
+            Probe::Ranges { total, .. } => {
+                std::fs::create_dir_all(self.dir)?;
+                let staged = space::used(self.dir)?;
+                space::ensure(self.dir, total.saturating_sub(staged))?;
+                *total
+            }
+        };
+        space::ensure(parent, total)?;
+        Ok(())
     }
 
     fn limited(&self, response: Response) -> Response {
@@ -190,8 +216,10 @@ impl Transfer<'_> {
             |headers| {
                 let mut session = self.session.clone();
                 let mut target = self.target.clone();
-                backoff::get(self.token, || target.get(&mut session, headers))
-                    .map(|response| self.limited(response))
+                backoff::get_with(self.runtime.retry, self.token, || {
+                    target.get(&mut session, headers)
+                })
+                .map(|response| self.limited(response))
             },
             |position| progress.advance(position),
         )?;

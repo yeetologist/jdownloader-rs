@@ -1,4 +1,6 @@
-use super::{ACTIONS, Column, Group, Head, Item, LIST, Msg, Page, Table, permille, split};
+use super::{
+    ACTIONS, Column, Group, Head, Item, LIST, Msg, Page, Table, controls, permille, split,
+};
 use crate::{
     App, Message,
     model::{Action, Command, Job, Tab},
@@ -82,7 +84,11 @@ impl App {
             .height(Fill)
             .into()
         };
-        let mut main = column![self.toolbar()];
+        let metrics = controls::ToolbarMetrics::from_jobs(self.model.data.jobs.values());
+        let mut main = column![
+            controls::toolbar_view(&self.table.toolbar, &metrics, |ev| msg(Msg::Toolbar(ev))),
+            self.toolbar()
+        ];
         if self.table.options {
             main = main.push(self.table.options());
         }
@@ -95,6 +101,28 @@ impl App {
         let mut layout = row![main].spacing(10);
         if let Some(pane) = self.detail() {
             layout = layout.push(pane);
+        }
+        if let Some(draft) = &self.table.properties {
+            layout = layout.push(controls::properties_summary_view(draft));
+        }
+        if let Some(menu_id) = self.table.menu
+            && let Some(job) = self.model.data.jobs.get(&menu_id)
+        {
+            let target = controls::ContextMenuTarget {
+                status: controls::RuntimeBadge::from_state(&job.state),
+                selection: if self.table.selected.len() > 1 {
+                    controls::SelectionKind::Multiple
+                } else {
+                    controls::SelectionKind::Single
+                },
+                has_file: job.state == "Completed",
+                has_url: job.name.starts_with("http"),
+                is_stop_mark: self.table.toolbar.stop_mark == controls::StopMarkBadge::Job(menu_id),
+            };
+            let items = controls::context_menu_entries(target);
+            layout = layout.push(controls::context_menu_view(&items, move |act| {
+                msg(Msg::Context(menu_id, act))
+            }));
         }
         layout.into()
     }

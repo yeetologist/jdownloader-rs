@@ -637,6 +637,10 @@ pub fn resolve_page(url: Url) -> Result<Resolved> {
     Ok(direct(url))
 }
 
+fn stored_page(url: &Url) -> Option<Url> {
+    grab::canonical(url).filter(grab::is_file_page)
+}
+
 async fn grab_file(root: &Path, input: &Path, base: Option<&Url>, expand: bool) -> Result {
     let source: Box<dyn Read> = if input == Path::new("-") {
         Box::new(io::stdin())
@@ -722,6 +726,7 @@ async fn enqueue(
             (link(&inbox.list().await?, id)?.clone(), folder)
         }
     };
+    let page = stored_page(&url);
     let url = resolve_page(url)?;
     let plan = commands::registry()?.resolve(&url.stored, &CancelToken::default())?;
     let mut output = output
@@ -730,7 +735,7 @@ async fn enqueue(
         .or_else(|| jd_download::bunkr::name(&url.stored).map(PathBuf::from))
         .ok_or(commands::Error::Filename)?;
     let folder = folder.filter(|_| !explicit).unwrap_or_default();
-    let url = plan.url;
+    let url = page.unwrap_or(plan.url);
     let binding = if let Some(name) = package {
         if output.file_name() != Some(output.as_os_str()) {
             return Err(Error::Path);
@@ -773,6 +778,28 @@ async fn enqueue(
 #[cfg(test)]
 mod bunkr_page_tests {
     use super::*;
+
+    #[test]
+    fn file_pages_keep_their_identity_for_restart() {
+        for raw in [
+            "https://bunkr.si/f/demo",
+            "https://bunkr.cr/v/demo/",
+            "https://bunkr.ac/i/demo",
+        ] {
+            let url = Url::parse(raw).unwrap();
+            let page = stored_page(&url);
+            assert!(page.as_ref().is_some_and(grab::is_file_page), "{raw}");
+            let target = page.unwrap();
+            assert_eq!(target.host_str(), Some("bunkr.cr"));
+        }
+        for raw in [
+            "https://c1.bunkr.si/storage/demo.mp4",
+            "https://example.test/f/demo",
+            "https://bunkr.cr/a/album",
+        ] {
+            assert_eq!(stored_page(&Url::parse(raw).unwrap()), None, "{raw}");
+        }
+    }
 
     #[test]
     fn page_state_reports_maintenance_and_disabled() {

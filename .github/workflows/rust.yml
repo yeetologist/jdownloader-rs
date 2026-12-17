@@ -55,6 +55,7 @@ jobs:
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
+            /flake.lock
             /rust/
             /svn_trunk/ressourcen/license.txt
             /svn_trunk/ressourcen/licenses/lgplv2.txt
@@ -64,6 +65,7 @@ jobs:
       - run: rustup update stable --no-self-update
       - run: rustup default stable
       - run: python -B rust/packaging/test_bundle.py
+      - run: python -B rust/packaging/test_workflows.py
       - run: cargo build --locked --bin jd-cli --manifest-path rust/Cargo.toml
       - run: cargo build --locked --manifest-path rust/desktop/Cargo.toml
       - name: Desktop CLI integration
@@ -74,8 +76,13 @@ jobs:
           pair="$RUNNER_TEMP/pair"
           mkdir "$pair"
           cp rust/target/debug/jd-cli rust/desktop/target/debug/jd-desktop "$pair/"
-          python rust/packaging/bundle.py --debug-dir "$pair" --out "$RUNNER_TEMP/bundles"
-          python -B rust/packaging/smoke_bundle.py "$RUNNER_TEMP"/bundles/*.tar.gz --jobs 1000
+          python rust/packaging/bundle.py --debug-dir "$pair" --variant all --write-checksums --out "$RUNNER_TEMP/bundles"
+          for archive in "$RUNNER_TEMP"/bundles/*-debug.tar.gz; do
+            case "$archive" in
+              *-media-debug.tar.gz) python -B rust/packaging/smoke_bundle.py "$archive" --jobs 50 ;;
+              *) python -B rust/packaging/smoke_bundle.py "$archive" --jobs 1000 ;;
+            esac
+          done
   nix:
     runs-on: ubuntu-latest
     timeout-minutes: 60

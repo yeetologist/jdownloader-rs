@@ -379,6 +379,7 @@ fn bunkr_mirrors_canonicalize_and_albums_deduplicate() -> Result {
         "https://bunkr.si/v/clip-1",
         "https://www.bunkr.la/i/pic_2",
         "https://bunkr.cr/f/abc/",
+        "https://bunkr.si/d/legacy-name.mp4",
     ] {
         let url = Url::parse(raw)?;
         assert!(is_file_page(&url));

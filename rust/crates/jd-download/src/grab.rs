@@ -254,7 +254,7 @@ fn bunkr_id<'a>(url: &'a Url, prefixes: &[&str]) -> Option<&'a str> {
 }
 
 const ALBUM: [&str; 1] = ["/a/"];
-const FILE: [&str; 3] = ["/f/", "/v/", "/i/"];
+const FILE: [&str; 4] = ["/f/", "/v/", "/i/", "/d/"];
 
 #[must_use]
 pub fn is_album(url: &Url) -> bool {

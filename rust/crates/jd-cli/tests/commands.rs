@@ -362,3 +362,12 @@ fn mirror_forwards_subcommand_arguments() -> Result<(), Error> {
     assert_eq!(args.len(), 2);
     Ok(())
 }
+
+#[test]
+fn parses_schedule_and_watch_subcommands() -> Result<(), Error> {
+    let s = parsed(&["schedule", "list"])?;
+    assert!(matches!(s.command, Command::Schedule(ref v) if v.len() == 1));
+    let w = parsed(&["watch", "list"])?;
+    assert!(matches!(w.command, Command::Watch(ref v) if v.len() == 1));
+    Ok(())
+}

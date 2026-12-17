@@ -78,6 +78,7 @@ pub async fn drain_live_commands(
     let packages = Packages::open(&root.join("packages.db"))
         .await
         .map_err(|err| Error::from(io::Error::other(err.to_string())))?;
+    crate::schedule_watch::release_on_start(root, &store).await?;
     let mut coordinator = QueueCoordinator::new(root, &catalog, &packages, &store, global);
     let report = coordinator
         .drain_pending(64)
@@ -103,6 +104,11 @@ pub async fn run(root: &Path) -> Result<(), Error> {
     let _instance = claim(root)?.ok_or(Error::DaemonRunning)?;
     control.set_len(0)?;
     control.unlock()?;
+    let boot_id = format!(
+        "boot-{}-{}",
+        std::process::id(),
+        chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
+    );
     let mut previous = None;
     let mut checked = Instant::now();
     let shared = Arc::new(Mutex::new(GlobalControl {
@@ -110,6 +116,8 @@ pub async fn run(root: &Path) -> Result<(), Error> {
         ..GlobalControl::default()
     }));
     while control.metadata()?.len() == 0 {
+        let step = crate::schedule_watch::step(root, &jd_download::schedule::SystemClock, &boot_id)
+            .await?;
         let mut stop_blocked = false;
         let mut global = *shared.lock().unwrap_or_else(PoisonError::into_inner);
         if stamp(&root.join("live_queue.db"))?.is_some() {
@@ -122,11 +130,15 @@ pub async fn run(root: &Path) -> Result<(), Error> {
                 stop_blocked = true;
             }
         }
-        let dispatch_allowed =
-            matches!(global.mode, GlobalMode::Running | GlobalMode::Paused) && !stop_blocked;
+        let dispatch_allowed = matches!(global.mode, GlobalMode::Running | GlobalMode::Paused)
+            && !stop_blocked
+            && !step.queue_paused;
         if dispatch_allowed && let Some(db) = stamp(&root.join("catalog.db"))? {
             let revision = (db, stamp(&root.join("catalog.db-wal"))?);
-            if previous != Some(revision) || checked.elapsed() >= Duration::from_secs(30) {
+            if step.start_requested
+                || previous != Some(revision)
+                || checked.elapsed() >= Duration::from_secs(30)
+            {
                 let command = defaults(root)?;
                 match queued::locked_with(root, command, Some(Arc::clone(&shared))).await {
                     Ok(()) | Err(Error::Failed) => {

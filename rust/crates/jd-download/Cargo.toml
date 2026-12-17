@@ -21,6 +21,9 @@ sha1_smol = "1"
 crc32c = "0.6"
 base64 = "0.22"
 serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+chrono-tz = "0.10"
+url = "2"
 percent-encoding = "2"
 tar = { version = "0.4.46", default-features = false }
 tempfile = "3"

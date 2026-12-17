@@ -113,6 +113,7 @@ impl Live {
             .filter(|job| job.state == State::Running)
             .map(|job| job.id)
             .collect();
+        crate::schedule_watch::release_on_start(root, &store).await?;
         let mut global = *control.lock().unwrap_or_else(PoisonError::into_inner);
         let mut coordinator = QueueCoordinator::new(root, catalog, packages, &store, &mut global);
         coordinator.active_jobs = active;

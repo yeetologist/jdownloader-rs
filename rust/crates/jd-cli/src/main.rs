@@ -1,3 +1,4 @@
+mod automation;
 mod commands;
 mod daemon;
 mod diagnostics;
@@ -56,6 +57,8 @@ enum Error {
     Bulk(#[from] jd_download::bulk::Error),
     #[error(transparent)]
     Archive(#[from] jd_download::archive::Error),
+    #[error(transparent)]
+    Automation(#[from] jd_download::automation::AutomationError),
     #[error(transparent)]
     Metadata(#[from] jd_download::metadata::Error),
     #[error("one or more selected links could not be queued")]

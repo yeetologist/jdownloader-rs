@@ -337,3 +337,16 @@ fn logs_accepts_an_optional_job_filter() -> Result<(), Error> {
     assert!(parsed(&["logs", "1", "2"]).is_err());
     Ok(())
 }
+
+#[test]
+fn parses_rules_subcommand() -> Result<(), Error> {
+    let args = parsed(&["--state", "/tmp/state", "rules", "list"])?;
+    assert_eq!(args.root, std::path::Path::new("/tmp/state"));
+    match args.command {
+        Command::Rules(rest) => {
+            assert_eq!(rest, vec![OsString::from("list")]);
+        }
+        _ => return Err(Error::Usage),
+    }
+    Ok(())
+}

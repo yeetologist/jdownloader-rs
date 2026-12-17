@@ -77,6 +77,7 @@ pub enum Command {
     Daemon,
     DaemonStop,
     DaemonStatus,
+    Rules(Vec<OsString>),
     Serve {
         port: u16,
         start: bool,
@@ -167,6 +168,7 @@ pub fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Args, Error> {
         Some("daemon") => Command::Daemon,
         Some("daemon-stop") => Command::DaemonStop,
         Some("daemon-status") => Command::DaemonStatus,
+        Some("rules") => Command::Rules(args.by_ref().collect()),
         Some("serve") => {
             let port = text(&mut args)?.parse().map_err(|_| Error::Usage)?;
             let start = match args.next() {

@@ -78,6 +78,10 @@ pub async fn run(args: Args) -> Result {
             return Ok(());
         }
         Command::Temporary(path) => return crate::temporary(path),
+        Command::Rules(rule_args) => {
+            let root = directory(&args.root)?;
+            return crate::automation::run(&root, rule_args);
+        }
         _ => (),
     }
     let root = directory(&args.root)?;
@@ -411,6 +415,7 @@ async fn start(
 ) -> Result {
     let mut hosts = HashMap::new();
     let mut tasks = Vec::new();
+    let mut started_jobs = Vec::new();
     for job in jobs.into_iter().filter(|j| j.state == State::Queued) {
         let url = Url::parse(&job.url).map_err(|_| Error::Url)?;
         let name = url
@@ -423,6 +428,7 @@ async fn start(
         catalog
             .transition(job.id, State::Queued, State::Running)
             .await?;
+        started_jobs.push(job.clone());
         tasks.push(Task {
             job: job.id,
             host,
@@ -448,6 +454,7 @@ async fn start(
     )?;
     let mut failed = false;
     let mut extraction_error = None;
+    let mut outcomes = Vec::new();
     for (id, outcome) in results {
         let dir = root.join(id.0.to_string());
         let state = match &outcome {
@@ -466,6 +473,7 @@ async fn start(
         crate::diagnostics::outcome(root, id, state, outcome.as_ref().err());
         cleanup(&dir, state)?;
         signals::clear(&dir)?;
+        outcomes.push((id, state));
         println!("{} {state:?}", id.0);
         if runtime.extract
             && let Ok(path) = outcome
@@ -474,6 +482,8 @@ async fn start(
             extraction_error = Some(error);
         }
     }
+    crate::automation::dispatch_queue_batch(root, catalog, &started_jobs, bindings, &outcomes)
+        .await?;
     if failed {
         return Err(Error::Failed);
     }

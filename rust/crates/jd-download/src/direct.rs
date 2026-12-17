@@ -128,7 +128,7 @@ impl Inbox {
     }
 
     pub async fn insert_in(&self, url: &Url, folder: Option<&str>) -> Result<bool, InboxError> {
-        if !Direct.matches(url) {
+        if !inbox_allowed(url) {
             return Err(InboxError::InvalidUrl);
         }
         if folder.is_some_and(|f| relative_folder(f).is_none()) {
@@ -180,13 +180,19 @@ impl Inbox {
         while let Some(row) = rows.next().await? {
             let stored = row.get::<String>(0)?;
             let url = Url::parse(&stored).map_err(|_| InboxError::Corrupt)?;
-            if url.as_str() != stored || !Direct.matches(&url) {
+            if url.as_str() != stored || !inbox_allowed(&url) {
                 return Err(InboxError::Corrupt);
             }
             urls.push(url);
         }
         Ok(urls)
     }
+}
+
+fn inbox_allowed(url: &Url) -> bool {
+    Direct.matches(url)
+        || crate::pixeldrain::is_alt_album(url)
+        || crate::pixeldrain::has_selected_item(url)
 }
 
 #[must_use]

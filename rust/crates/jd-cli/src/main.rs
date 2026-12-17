@@ -100,6 +100,10 @@ enum Error {
     #[error(transparent)]
     GoFile(#[from] jd_download::gofile::Error),
     #[error(transparent)]
+    Pixeldrain(#[from] jd_download::pixeldrain::Error),
+    #[error(transparent)]
+    Filester(#[from] jd_download::filester::Error),
+    #[error(transparent)]
     LegacyImport(#[from] jd_download::legacy_import::Error),
     #[error("{0}")]
     LegacyImportUsage(String),
@@ -243,6 +247,10 @@ async fn download(job: Download) -> Result<(), Error> {
     let client = transport::Client::new()?;
     let response = if jd_download::gofile::is_entry(&url)? {
         jd_download::gofile::File::resolve(&url)?.get(&client, &HeaderMap::new())
+    } else if jd_download::pixeldrain::is_entry(&url) {
+        jd_download::pixeldrain::File::resolve(&url)?.get(&client, &HeaderMap::new())
+    } else if jd_download::filester::is_file(&url) {
+        jd_download::filester::File::resolve(&url)?.get(&client, &HeaderMap::new())
     } else {
         client.get(url.as_str(), &HeaderMap::new())
     }
@@ -327,7 +335,10 @@ fn run() -> Result<(), Error> {
 
 impl Error {
     fn desktop_code(&self) -> u8 {
-        use jd_download::{gofile::Error as GoFile, grab::Error as Grab};
+        use jd_download::{
+            filester::Error as Filester, gofile::Error as GoFile, grab::Error as Grab,
+            pixeldrain::Error as Pixeldrain,
+        };
         match self {
             Self::Promotion(code) => *code,
             Self::Grab(Grab::DynamicOnly) => 20,
@@ -352,6 +363,25 @@ impl Error {
             Self::GoFile(GoFile::Limit) => 38,
             Self::GoFile(GoFile::Page) => 39,
             Self::GoFile(GoFile::Flagged) => 40,
+            Self::Pixeldrain(Pixeldrain::Request) => 41,
+            Self::Pixeldrain(Pixeldrain::Invalid) => 42,
+            Self::Pixeldrain(Pixeldrain::Missing) => 43,
+            Self::Pixeldrain(Pixeldrain::Empty) => 44,
+            Self::Pixeldrain(Pixeldrain::RateLimited) => 45,
+            Self::Pixeldrain(Pixeldrain::CaptchaRequired) => 46,
+            Self::Pixeldrain(Pixeldrain::Limit) => 47,
+            Self::Pixeldrain(Pixeldrain::Page) => 48,
+            Self::Pixeldrain(Pixeldrain::InvalidIndex) => 49,
+            Self::Pixeldrain(Pixeldrain::Blocked) => 50,
+            Self::Filester(Filester::Request) => 51,
+            Self::Filester(Filester::Invalid) => 52,
+            Self::Filester(Filester::Missing) => 53,
+            Self::Filester(Filester::Password) => 54,
+            Self::Filester(Filester::Empty) => 55,
+            Self::Filester(Filester::RateLimited) => 56,
+            Self::Filester(Filester::Unavailable) => 57,
+            Self::Filester(Filester::Limit) => 58,
+            Self::Filester(Filester::Page) => 59,
             _ => 1,
         }
     }

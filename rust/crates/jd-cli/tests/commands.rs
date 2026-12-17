@@ -128,7 +128,7 @@ fn parses_collection_and_runtime_flags() -> Result<(), Error> {
         matches!(parsed(&["add-link","3","--package","files"])?.command,Command::Add{source:commands::Source::Link(3),package:Some(name),..} if name=="files")
     );
     assert!(
-        matches!(parsed(&["grab","-","--base","https://example.test/"])?.command,Command::Grab{input,base:Some(base),expand:false} if input==std::path::Path::new("-") && base.host_str()==Some("example.test"))
+        matches!(parsed(&["grab","-","--base","https://example.test/"])?.command,Command::Grab{input,base:Some(base),expand:false,selected:false} if input==std::path::Path::new("-") && base.host_str()==Some("example.test"))
     );
     assert!(
         matches!(parsed(&["add-package","docs","--priority","-4"])?.command,Command::Package{name,folder,priority:-4} if name=="docs" && folder==std::path::Path::new("."))

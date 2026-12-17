@@ -55,6 +55,8 @@ struct Target {
     url: url::Url,
     page: Option<url::Url>,
     gofile: Option<jd_download::gofile::File>,
+    pixeldrain: Option<jd_download::pixeldrain::File>,
+    filester: Option<jd_download::filester::File>,
 }
 
 impl Target {
@@ -65,11 +67,23 @@ impl Target {
                 url: crate::queued::resolve_page(page.clone())?.request()?,
                 page: Some(page),
                 gofile: None,
+                pixeldrain: None,
+                filester: None,
             })
         } else {
             Ok(Self {
                 gofile: if jd_download::gofile::is_entry(&page)? {
                     Some(jd_download::gofile::File::resolve(&page)?)
+                } else {
+                    None
+                },
+                pixeldrain: if jd_download::pixeldrain::is_entry(&page) {
+                    Some(jd_download::pixeldrain::File::resolve(&page)?)
+                } else {
+                    None
+                },
+                filester: if jd_download::filester::is_file(&page) {
+                    Some(jd_download::filester::File::resolve(&page)?)
                 } else {
                     None
                 },
@@ -79,9 +93,23 @@ impl Target {
         }
     }
 
+    fn provider_sha256(&self) -> Option<Digest> {
+        self.pixeldrain
+            .as_ref()
+            .and_then(|f| f.sha256())
+            .or_else(|| self.filester.as_ref().and_then(|f| f.sha256()))
+            .and_then(|s| s.parse().ok())
+    }
+
     fn get(&mut self, session: &mut Session, headers: &HeaderMap) -> io::Result<Response> {
         if let Some(file) = &self.gofile {
             return session.get_gofile(file, headers);
+        }
+        if let Some(file) = &self.pixeldrain {
+            return session.get_pixeldrain(file, headers);
+        }
+        if let Some(file) = &self.filester {
+            return session.get_filester(file, headers);
         }
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -170,13 +198,15 @@ impl Runtime {
                     body: response.into_body(),
                     progress: Progress::new(&self.monitor, job.id, total, 0),
                 };
-                transfer.publish(slot, body, total, job.digest)
+                let digest = job.digest.or_else(|| transfer.target.provider_sha256());
+                transfer.publish(slot, body, total, digest)
             }
             Probe::Ranges {
                 total, validator, ..
             } => {
+                let effective_digest = job.digest.or_else(|| transfer.target.provider_sha256());
                 if connections > 1
-                    && let Some(digest) = job.digest
+                    && let Some(digest) = effective_digest
                 {
                     transfer.parallel(slot, total, validator, digest)
                 } else {
@@ -210,7 +240,10 @@ impl Transfer<'_> {
             Probe::Full(response) => (response.status(), response.headers()),
             Probe::Ranges { headers, .. } => (http::StatusCode::PARTIAL_CONTENT, headers),
         };
-        let direct = self.target.page.is_none() && self.target.gofile.is_none();
+        let direct = self.target.page.is_none()
+            && self.target.gofile.is_none()
+            && self.target.pixeldrain.is_none()
+            && self.target.filester.is_none();
         if direct && expect::looks_like_page(headers) {
             return Err(Error::WebPage);
         }
@@ -222,11 +255,33 @@ impl Transfer<'_> {
                 self.expected_size = Some(size);
             }
         }
+        if let Some(size) = self
+            .target
+            .pixeldrain
+            .as_ref()
+            .and_then(jd_download::pixeldrain::File::size)
+            .or_else(|| {
+                self.target
+                    .filester
+                    .as_ref()
+                    .and_then(jd_download::filester::File::size)
+            })
+            && let Probe::Full(response) = probe
+            && !response.headers().contains_key(header::CONTENT_LENGTH)
+        {
+            self.expected_size = Some(size);
+        }
         self.checks.add(expect::from_headers(status, headers));
         Ok(())
     }
 
     fn connections(&self) -> usize {
+        if let Some(file) = &self.target.pixeldrain {
+            return file.max_chunks(self.runtime.connections);
+        }
+        if let Some(file) = &self.target.filester {
+            return file.max_chunks(self.runtime.connections);
+        }
         provider_limit(
             self.runtime.connections,
             self.target.page.is_some(),
@@ -350,7 +405,7 @@ impl Transfer<'_> {
         let dir = self.dir;
         let token = self.token;
         let monitor = &self.runtime.monitor;
-        let expected = self.job.digest;
+        let expected = self.job.digest.or_else(|| self.target.provider_sha256());
         let checks = self.checks.clone();
         let md5 = self
             .target
@@ -358,8 +413,11 @@ impl Transfer<'_> {
             .as_ref()
             .and_then(|file| file.md5())
             .map(str::to_owned);
-        let stream =
-            (self.target.gofile.is_some() || self.target.page.is_some()) && expected.is_none();
+        let stream = (self.target.gofile.is_some()
+            || self.target.page.is_some()
+            || self.target.pixeldrain.is_some()
+            || self.target.filester.is_some())
+            && expected.is_none();
         let fetch = |headers: &HeaderMap| {
             if stream {
                 return self.get(headers);
@@ -608,6 +666,8 @@ mod tests {
         Target {
             page: Some(page()),
             gofile: None,
+            pixeldrain: None,
+            filester: None,
             url: Url::parse(&url).unwrap(),
         }
     }
@@ -711,6 +771,8 @@ mod tests {
         let mut direct = Target {
             page: None,
             gofile: None,
+            pixeldrain: None,
+            filester: None,
             url: Url::parse("https://example.test/a.html").unwrap(),
         };
         let response = direct
@@ -893,6 +955,8 @@ mod tests {
                 url: Url::parse(&job.url).unwrap(),
                 page: None,
                 gofile: None,
+                pixeldrain: None,
+                filester: None,
             },
             checks,
             expected_size,

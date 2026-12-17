@@ -161,6 +161,24 @@ pub(crate) async fn locked_with(root: &Path, command: Command, global: Control) 
             if jd_download::gofile::is_share(&url) {
                 return collect(root, shared(&url)?).await;
             }
+            if jd_download::pixeldrain::is_expandable(&url) {
+                return collect(
+                    root,
+                    pixeldrain_items(&url, jd_download::pixeldrain::Selection::Selected)?,
+                )
+                .await;
+            }
+            if jd_download::pixeldrain::is_entry(&url) {
+                let canon = jd_download::pixeldrain::canonical(&url).unwrap_or(url);
+                return collect(root, vec![canon.into()]).await;
+            }
+            if jd_download::filester::is_folder(&url) {
+                return collect(root, filester_items(&url)?).await;
+            }
+            if jd_download::filester::is_file(&url) {
+                let canon = jd_download::filester::canonical(&url).unwrap_or(url);
+                return collect(root, vec![canon.into()]).await;
+            }
             if grab::is_file_page(&url) {
                 return collect(root, vec![resolve_page(url)?.stored.into()]).await;
             }
@@ -174,7 +192,8 @@ pub(crate) async fn locked_with(root: &Path, command: Command, global: Control) 
             input,
             base,
             expand,
-        } => return grab_file(root, &input, base.as_ref(), expand).await,
+            selected,
+        } => return grab_file(root, &input, base.as_ref(), expand, selected).await,
         Command::Links(selection) => {
             let urls = links(root).await?;
             let ids = match selection {
@@ -804,6 +823,8 @@ fn album_links(url: &Url) -> Result<Vec<Url>> {
 pub struct Resolved {
     stored: Url,
     dynamic: Option<jd_download::bunkr::File>,
+    filename: Option<String>,
+    digest: Option<Digest>,
 }
 
 impl Resolved {
@@ -819,8 +840,34 @@ pub fn resolve_page(url: Url) -> Result<Resolved> {
     let direct = |stored| Resolved {
         stored,
         dynamic: None,
+        filename: None,
+        digest: None,
     };
     jd_download::gofile::is_entry(&url)?;
+    if jd_download::pixeldrain::is_expandable(&url) {
+        return Err(jd_download::pixeldrain::Error::Page.into());
+    }
+    if jd_download::pixeldrain::is_entry(&url) {
+        let file = jd_download::pixeldrain::File::resolve(&url)?;
+        return Ok(Resolved {
+            stored: jd_download::pixeldrain::canonical(&url).unwrap_or(url),
+            dynamic: None,
+            filename: file.name().map(str::to_owned),
+            digest: file.sha256().and_then(|s| s.parse().ok()),
+        });
+    }
+    if jd_download::filester::is_folder(&url) {
+        return Err(jd_download::filester::Error::Page.into());
+    }
+    if jd_download::filester::is_file(&url) {
+        let file = jd_download::filester::File::resolve(&url)?;
+        return Ok(Resolved {
+            stored: jd_download::filester::canonical(&url).unwrap_or(url),
+            dynamic: None,
+            filename: file.name().map(str::to_owned),
+            digest: file.sha256().and_then(|s| s.parse().ok()),
+        });
+    }
     let url = grab::canonical(&url).unwrap_or(url);
     if grab::is_album(&url) {
         return Err(io::Error::other("album page: use grab ALBUM_URL").into());
@@ -835,6 +882,8 @@ pub fn resolve_page(url: Url) -> Result<Resolved> {
                     Err(grab::Error::DynamicOnly) => Ok(Resolved {
                         stored: url,
                         dynamic: Some(jd_download::bunkr::File::resolve(&html, &next)?),
+                        filename: None,
+                        digest: None,
                     }),
                     result => Ok(direct(result?)),
                 }
@@ -846,7 +895,11 @@ pub fn resolve_page(url: Url) -> Result<Resolved> {
 }
 
 fn header_name(url: &Url) -> Option<PathBuf> {
-    if grab::is_file_page(url) || jd_download::gofile::is_entry(url).unwrap_or(true) {
+    if grab::is_file_page(url)
+        || jd_download::gofile::is_entry(url).unwrap_or(true)
+        || jd_download::pixeldrain::is_entry(url)
+        || jd_download::filester::is_file(url)
+    {
         return None;
     }
     jd_download::metadata::check(url)
@@ -858,7 +911,13 @@ fn stored_page(url: &Url) -> Option<Url> {
     grab::canonical(url).filter(grab::is_file_page)
 }
 
-async fn grab_file(root: &Path, input: &Path, base: Option<&Url>, expand: bool) -> Result {
+async fn grab_file(
+    root: &Path,
+    input: &Path,
+    base: Option<&Url>,
+    expand: bool,
+    selected: bool,
+) -> Result {
     let source: Box<dyn Read> = if input == Path::new("-") {
         Box::new(io::stdin())
     } else {
@@ -873,8 +932,17 @@ async fn grab_file(root: &Path, input: &Path, base: Option<&Url>, expand: bool) 
     if !expand {
         return collect(root, plain(urls)).await;
     }
+    let selection = if selected {
+        jd_download::pixeldrain::Selection::Selected
+    } else {
+        jd_download::pixeldrain::Selection::All
+    };
     let gathered = crate::unified::gather(urls, |kind, url| match kind {
         crate::unified::Kind::GoFileShare => shared(url),
+        crate::unified::Kind::PixeldrainList
+        | crate::unified::Kind::PixeldrainAltAlbum
+        | crate::unified::Kind::PixeldrainDir => pixeldrain_items(url, selection),
+        crate::unified::Kind::FilesterFolder => filester_items(url),
         _ => Ok(plain(album_links(url)?)),
     });
     println!("{}", gathered.summary);
@@ -913,6 +981,29 @@ fn shared(url: &Url) -> Result<Vec<Collected>> {
         .collect())
 }
 
+fn pixeldrain_items(
+    url: &Url,
+    selection: jd_download::pixeldrain::Selection,
+) -> Result<Vec<Collected>> {
+    Ok(jd_download::pixeldrain::collect(url, selection)?
+        .into_iter()
+        .map(|entry| Collected {
+            folder: (!entry.folder.is_empty()).then(|| entry.folder.join("/")),
+            url: entry.stored,
+        })
+        .collect())
+}
+
+fn filester_items(url: &Url) -> Result<Vec<Collected>> {
+    Ok(jd_download::filester::collect(url)?
+        .into_iter()
+        .map(|entry| Collected {
+            folder: (!entry.folder.is_empty()).then(|| entry.folder.join("/")),
+            url: entry.stored,
+        })
+        .collect())
+}
+
 async fn collect(root: &Path, items: Vec<Collected>) -> Result {
     let registry = commands::registry()?;
     let rules = collection::Rules::load(root).await?;
@@ -921,7 +1012,17 @@ async fn collect(root: &Path, items: Vec<Collected>) -> Result {
     let inbox = Inbox::open(&root.join("links.db")).await?;
     let mut count = 0;
     for item in items {
-        let plan = registry.resolve(&item.url, &CancelToken::default())?;
+        let resolved_url = if jd_download::pixeldrain::is_alt_album(&item.url)
+            || jd_download::pixeldrain::has_selected_item(&item.url)
+        {
+            item.url.clone()
+        } else {
+            registry.resolve(&item.url, &CancelToken::default())?.url
+        };
+        let plan = jd_download::plugin::Plan {
+            url: resolved_url,
+            filename: None,
+        };
         match rules.filter(&plan.url)? {
             collection::Verdict::Allowed => (),
             collection::Verdict::Filtered(entry) => {
@@ -1007,8 +1108,10 @@ async fn enqueue(
     let page = stored_page(&url);
     let url = resolve_page(url)?;
     let plan = commands::registry()?.resolve(&url.stored, &CancelToken::default())?;
+    let digest = digest.or(url.digest);
     let mut output = output
         .or(renamed)
+        .or_else(|| url.filename.clone().map(PathBuf::from))
         .or_else(|| url.dynamic.as_ref().map(|file| PathBuf::from(file.name())))
         .or_else(|| plan.filename.map(PathBuf::from))
         .or_else(|| jd_download::bunkr::name(&url.stored).map(PathBuf::from))

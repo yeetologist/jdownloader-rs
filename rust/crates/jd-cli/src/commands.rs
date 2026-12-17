@@ -8,8 +8,8 @@ use url::Url;
 
 pub const USAGE: &str =
     "Usage: jd-cli [--state DIR] add URL [--output PATH] [--sha256 HEX] [--package NAME]
-       jd-cli [--state DIR] grab FILE|- [--base URL] [--expand]
-       jd-cli [--state DIR] grab BUNKR_OR_GOFILE_URL
+       jd-cli [--state DIR] grab FILE|- [--base URL] [--expand] [--selected]
+       jd-cli [--state DIR] grab PROVIDER_URL
        jd-cli [--state DIR] links [SELECTION]
        jd-cli [--state DIR] check ID
        jd-cli [--state DIR] add-links SELECTION [--package NAME]
@@ -63,6 +63,7 @@ pub enum Command {
         input: PathBuf,
         base: Option<Url>,
         expand: bool,
+        selected: bool,
     },
     Links(Option<String>),
     Check(u64),
@@ -225,33 +226,7 @@ pub fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Args, Error> {
             };
             Command::Limit { rate, job }
         }
-        Some("grab") => {
-            let input = args.next().ok_or(Error::Usage)?;
-            if let Some(raw) = input.to_str().filter(|s| s.contains("://")) {
-                remote_page(raw)?
-            } else {
-                let input = if input == "-" {
-                    input.into()
-                } else {
-                    path_arg(input)?
-                };
-                let (mut base, mut expand) = (None, false);
-                while let Some(flag) = args.next() {
-                    match flag.to_str() {
-                        Some("--base") if base.is_none() => {
-                            base = Some(queued_url(&text(&mut args)?)?);
-                        }
-                        Some("--expand") if !expand => expand = true,
-                        _ => return Err(Error::Usage),
-                    }
-                }
-                Command::Grab {
-                    input,
-                    base,
-                    expand,
-                }
-            }
-        }
+        Some("grab") => grab_cmd(&mut args)?,
         Some("list") => Command::List,
         Some("history") => Command::History,
         Some("logs") => Command::Logs(optional_id(&mut args)?),
@@ -267,6 +242,38 @@ pub fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Args, Error> {
         return Err(Error::Usage);
     }
     Ok(Args { root, command })
+}
+
+fn grab_cmd(args: &mut impl Iterator<Item = OsString>) -> Result<Command, Error> {
+    let input = args.next().ok_or(Error::Usage)?;
+    if let Some(raw) = input.to_str().filter(|s| s.contains("://")) {
+        return remote_page(raw);
+    }
+    let input = if input == "-" {
+        input.into()
+    } else {
+        path_arg(input)?
+    };
+    let (mut base, mut expand, mut selected) = (None, false, false);
+    while let Some(flag) = args.next() {
+        match flag.to_str() {
+            Some("--base") if base.is_none() => {
+                base = Some(queued_url(&text(args)?)?);
+            }
+            Some("--expand") if !expand => expand = true,
+            Some("--selected") if !selected => selected = true,
+            _ => return Err(Error::Usage),
+        }
+    }
+    if selected && !expand {
+        return Err(Error::Usage);
+    }
+    Ok(Command::Grab {
+        input,
+        base,
+        expand,
+        selected,
+    })
 }
 
 fn text(args: &mut impl Iterator<Item = OsString>) -> Result<String, Error> {
@@ -454,6 +461,15 @@ fn network_settings(values: [Option<u64>; 4]) -> Result<(Timeouts, Policy), Erro
 }
 
 fn remote_page(raw: &str) -> Result<Command, Error> {
+    if let Ok(parsed) = Url::parse(raw)
+        && !raw.contains('\\')
+        && !raw.chars().any(|c| c.is_control() || c.is_whitespace())
+        && (jd_download::pixeldrain::parse_target(&parsed).is_some()
+            || jd_download::filester::is_folder(&parsed)
+            || jd_download::filester::is_file(&parsed))
+    {
+        return Ok(Command::RemotePage(parsed));
+    }
     let url = queued_url(raw)?;
     if !jd_download::gofile::is_share(&url)
         && !jd_download::grab::is_album(&url)

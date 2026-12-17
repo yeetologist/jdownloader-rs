@@ -3,6 +3,8 @@
 A native iced 0.14 front end using tiny-skia (no wgpu). The GUI is a separate Cargo workspace. It launches the matching [jd-cli](../crates/jd-cli/README.md) directly, without a shell, and does not open the databases itself.
 
 ## Build and run
+From the repository root, `python3 rust/tools/test-local.py` builds both binaries and opens a fresh queue with a loopback ZIP sample. The terminal prints the temporary downloads directory, which is kept after closing. Add `--self-test` to verify download and extraction without a display and remove the test directory. Use `--bin-dir DIR` to test a prebuilt pair instead.
+
 
 On NixOS, run `nix run .#jd-desktop` from the repository root. For an isolated session run `nix run .#jd-desktop -- --state "$(mktemp -d)"` from a trusted working directory.
 

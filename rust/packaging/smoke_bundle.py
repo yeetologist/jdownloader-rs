@@ -197,6 +197,12 @@ def check_offline_download_and_extract(cli, state_dir, downloads_dir, archive_na
                 timeout=60,
             )
             subprocess.run(
+                [str(cli), "--state", str(state_dir), "remove-links", "all"],
+                cwd=downloads_dir,
+                check=True,
+                timeout=60,
+            )
+            subprocess.run(
                 [str(cli), "--state", str(state_dir), "start", "--extract"],
                 cwd=downloads_dir,
                 check=True,

@@ -26,6 +26,7 @@ pub enum Failure {
     Maintenance,
     Disabled,
     Expired,
+    Mismatch,
 }
 
 impl fmt::Display for Failure {
@@ -37,6 +38,7 @@ impl fmt::Display for Failure {
             Self::Maintenance => "Bunkr media temporarily unavailable due to server maintenance",
             Self::Disabled => "Bunkr download temporarily disabled by the server",
             Self::Expired => "Bunkr signed link expired",
+            Self::Mismatch => "Bunkr link renewal resolved a different file",
         })
     }
 }
@@ -60,6 +62,15 @@ fn page_failure(text: &str, fallback: Failure) -> Failure {
     }
 }
 
+fn json_failure(bytes: &[u8]) -> Failure {
+    let text = String::from_utf8_lossy(bytes).to_ascii_lowercase();
+    if text.contains("maintenance") {
+        Failure::Maintenance
+    } else {
+        Failure::Json
+    }
+}
+
 pub fn check(response: Response) -> Result<Response, Failure> {
     if !response.status().is_success() {
         return Ok(response);
@@ -80,8 +91,29 @@ pub fn check(response: Response) -> Result<Response, Failure> {
         Failure::Html | Failure::Text => {
             Err(page_failure(&String::from_utf8_lossy(&bytes), failure))
         }
-        other => Err(other),
+        _ => Err(json_failure(&bytes)),
     }
+}
+
+#[must_use]
+pub fn name(url: &Url) -> Option<String> {
+    let safe = |s: &str| !s.starts_with(['.', '-']) && !s.contains('%') && validate_name(s).is_ok();
+    let mut values = url.query_pairs().filter(|(k, _)| k == "n");
+    let signed = values
+        .next()
+        .filter(|_| values.next().is_none())
+        .map(|(_, v)| v.into_owned())
+        .filter(|s| safe(s));
+    signed.or_else(|| {
+        let leaf = url.path_segments()?.next_back()?;
+        let leaf = percent_decode_str(leaf).decode_utf8().ok()?;
+        (grab::media_path(url) && safe(&leaf)).then(|| leaf.into_owned())
+    })
+}
+
+#[must_use]
+pub fn same_file(old: &Url, new: &Url) -> bool {
+    old.path() == new.path() || name(old).is_some_and(|n| name(new).as_deref() == Some(&n))
 }
 
 #[must_use]

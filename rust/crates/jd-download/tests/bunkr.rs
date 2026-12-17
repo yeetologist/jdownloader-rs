@@ -153,4 +153,34 @@ mod cases {
         }
         assert!(!bunkr::maintenance(&url("https://c1.cdn.cr/storage/a.mp4")));
     }
+
+    #[test]
+    fn recovers_names_and_detects_renewal_mismatch() {
+        let url = |s: &str| Url::parse(s).unwrap();
+        let signed = url("https://c7.cdn.cr/storage/x/a.mp4?n=Real%20Name.mp4&token=t&ex=9");
+        assert_eq!(bunkr::name(&signed).as_deref(), Some("Real Name.mp4"));
+        let bare = url("https://c7.cdn.cr/storage/x/b%20c.mp4");
+        assert_eq!(bunkr::name(&bare).as_deref(), Some("b c.mp4"));
+        let bad = url("https://c7.cdn.cr/storage/x/a.mp4?n=../x&n=y");
+        assert_eq!(bunkr::name(&bad).as_deref(), Some("a.mp4"));
+        assert_eq!(
+            bunkr::name(&url("https://c7.cdn.cr/storage/x/page.html")),
+            None
+        );
+        let moved = url("https://c9.cdn.cr/storage/x/a.mp4?n=Real%20Name.mp4&token=u&ex=10");
+        assert!(bunkr::same_file(&signed, &moved));
+        let other = url("https://c9.cdn.cr/storage/y/z.mp4?n=Other.mp4&token=u&ex=10");
+        assert!(!bunkr::same_file(&signed, &other));
+    }
+
+    #[test]
+    fn json_errors_classify_maintenance() {
+        for (body, failure) in [
+            (r#"{"error":"server maintenance"}"#, Failure::Maintenance),
+            (r#"{"error":"nope"}"#, Failure::Json),
+        ] {
+            let error = bunkr::check(reply(200, Some("application/json"), body)).err();
+            assert_eq!(error, Some(failure));
+        }
+    }
 }

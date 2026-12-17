@@ -204,32 +204,87 @@ fn bunkr_origin(url: &Url, host: &str) -> bool {
         && url.password().is_none()
 }
 
-fn bunkr_path(url: &Url, prefix: &str) -> bool {
-    bunkr_origin(url, "bunkr.cr")
-        && url.path().strip_prefix(prefix).is_some_and(|id| {
+const MIRRORS: [&str; 16] = [
+    "bunkr.cr",
+    "bunkr.si",
+    "bunkr.la",
+    "bunkr.su",
+    "bunkr.ru",
+    "bunkr.is",
+    "bunkr.ws",
+    "bunkr.ph",
+    "bunkr.ps",
+    "bunkr.fi",
+    "bunkr.ac",
+    "bunkr.sk",
+    "bunkr.pk",
+    "bunkr.ax",
+    "bunkr.black",
+    "bunkr.media",
+];
+
+fn mirror(url: &Url) -> bool {
+    url.host_str().is_some_and(|host| {
+        let host = host.strip_prefix("www.").unwrap_or(host);
+        MIRRORS.contains(&host)
+    }) && url.scheme() == "https"
+        && url.port().is_none()
+        && url.query().is_none()
+        && url.fragment().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+}
+
+fn bunkr_id<'a>(url: &'a Url, prefixes: &[&str]) -> Option<&'a str> {
+    if !mirror(url) {
+        return None;
+    }
+    let path = url.path().strip_suffix('/').unwrap_or_else(|| url.path());
+    prefixes
+        .iter()
+        .find_map(|prefix| path.strip_prefix(prefix))
+        .filter(|id| {
             !id.is_empty()
+                && id.len() <= 128
                 && id
                     .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+                && !id.starts_with('.')
         })
 }
 
+const ALBUM: [&str; 1] = ["/a/"];
+const FILE: [&str; 3] = ["/f/", "/v/", "/i/"];
+
 #[must_use]
 pub fn is_album(url: &Url) -> bool {
-    bunkr_path(url, "/a/")
+    bunkr_id(url, &ALBUM).is_some()
 }
 
 #[must_use]
 pub fn is_file_page(url: &Url) -> bool {
-    bunkr_path(url, "/f/")
+    bunkr_id(url, &FILE).is_some()
+}
+
+#[must_use]
+pub fn canonical(url: &Url) -> Option<Url> {
+    let (prefix, id) = bunkr_id(url, &ALBUM)
+        .map(|id| ("a", id))
+        .or_else(|| bunkr_id(url, &FILE).map(|id| ("f", id)))?;
+    Url::parse(&format!("https://bunkr.cr/{prefix}/{id}")).ok()
 }
 
 pub fn album(input: &str, base: &Url) -> Result<Vec<Url>, Error> {
     if !is_album(base) {
         return Err(Error::InvalidBase);
     }
-    let mut urls = scan(input, Some(base), true)?;
-    urls.retain(is_file_page);
+    let mut seen = HashSet::new();
+    let urls: Vec<Url> = scan(input, Some(base), true)?
+        .iter()
+        .filter(|url| is_file_page(url))
+        .filter_map(canonical)
+        .filter(|url| seen.insert(url.clone()))
+        .collect();
     if urls.is_empty() {
         return Err(Error::NoFiles);
     }
@@ -405,9 +460,9 @@ pub(crate) fn media_url(url: &Url) -> bool {
         || url.as_str().len() > MAX_URL
         || host.split('.').any(str::is_empty)
         || !(host == "bunkr.cr"
-            || host.ends_with(".bunkr.cr")
-            || host.ends_with(".bunkr.ru")
-            || host.ends_with(".bunkr.is"))
+            || MIRRORS
+                .iter()
+                .any(|m| host.strip_suffix(m).is_some_and(|sub| sub.ends_with('.'))))
     {
         return false;
     }

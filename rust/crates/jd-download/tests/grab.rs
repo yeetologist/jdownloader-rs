@@ -371,3 +371,35 @@ fn bunkr_intermediate_media_uses_static_links_only() -> Result {
     }
     Ok(())
 }
+
+#[test]
+fn bunkr_mirrors_canonicalize_and_albums_deduplicate() -> Result {
+    use jd_download::grab::{album, canonical, is_album, is_file_page};
+    for raw in [
+        "https://bunkr.si/v/clip-1",
+        "https://www.bunkr.la/i/pic_2",
+        "https://bunkr.cr/f/abc/",
+    ] {
+        let url = Url::parse(raw)?;
+        assert!(is_file_page(&url));
+        assert_eq!(
+            canonical(&url).map(|u| u.host_str().map(str::to_owned)),
+            Some(Some("bunkr.cr".into()))
+        );
+    }
+    for raw in [
+        "https://bunkr.example/f/a",
+        "http://bunkr.si/f/a",
+        "https://bunkr.si:8443/f/a",
+        "https://bunkr.si/f/../x",
+        "https://evil.bunkr.si/f/a",
+    ] {
+        assert!(!is_file_page(&Url::parse(raw)?), "{raw}");
+    }
+    let base = Url::parse("https://bunkr.su/a/demo")?;
+    assert!(is_album(&base));
+    let page = "<a href='/f/one'>1</a><a href='https://bunkr.si/v/one'>1</a><a href='/i/two'>2</a>";
+    let got: Vec<String> = album(page, &base)?.into_iter().map(String::from).collect();
+    assert_eq!(got, ["https://bunkr.cr/f/one", "https://bunkr.cr/f/two"]);
+    Ok(())
+}

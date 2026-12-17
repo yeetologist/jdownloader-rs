@@ -104,11 +104,15 @@ impl Target {
             let renew = renew
                 .take()
                 .ok_or_else(|| io::Error::other(bunkr::Failure::Expired))?;
-            target.url =
+            let url =
                 renew(page.clone()).map_err(|_| io::Error::other("Bunkr link renewal failed"))?;
-            if bunkr::maintenance(&target.url) {
+            if bunkr::maintenance(&url) {
                 return Err(io::Error::other(bunkr::Failure::Maintenance));
             }
+            if !bunkr::same_file(&target.url, &url) {
+                return Err(io::Error::other(bunkr::Failure::Mismatch));
+            }
+            target.url = url;
             Ok(())
         };
         if bunkr::stale(&self.url, now) {
@@ -577,6 +581,27 @@ mod tests {
             )
             .unwrap();
         assert!(response.status().is_success());
+    }
+
+    #[test]
+    fn foreign_renewal_is_rejected() {
+        let mut target = signed("old", NOW + 3600);
+        let error =
+            target
+                .fetch(
+                    |_| Ok(reply(403, "", Vec::new())),
+                    |_| {
+                        Ok(Url::parse(
+                            "https://c7.cdn.cr/storage/y/other.mp4?n=Other.mp4&token=x&ex=9",
+                        )
+                        .unwrap())
+                    },
+                    NOW,
+                )
+                .err()
+                .unwrap();
+        assert_eq!(error.to_string(), Failure::Mismatch.to_string());
+        assert_eq!(token(target.url.as_str()), "old");
     }
 
     #[test]

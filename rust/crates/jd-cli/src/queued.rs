@@ -530,7 +530,19 @@ fn fetch_page(url: &Url) -> Result<String> {
         .into_body()
         .take((1 << 20) + 1)
         .read_to_string(&mut text)?;
+    page_state(&text)?;
     Ok(text)
+}
+
+fn page_state(text: &str) -> Result {
+    let lower = text.to_ascii_lowercase();
+    if lower.contains("under maintenance") || lower.contains("ongoing server maintenance") {
+        return Err(io::Error::other(jd_download::bunkr::Failure::Maintenance).into());
+    }
+    if lower.contains("down_disabled") {
+        return Err(io::Error::other(jd_download::bunkr::Failure::Disabled).into());
+    }
+    Ok(())
 }
 
 fn page_links(url: &Url, text: &str) -> Result<Vec<Url>> {
@@ -561,6 +573,7 @@ pub fn resolve_page(url: Url) -> Result<Resolved> {
         dynamic: None,
     };
     jd_download::gofile::is_entry(&url)?;
+    let url = grab::canonical(&url).unwrap_or(url);
     if grab::is_album(&url) {
         return Err(io::Error::other("album page: use grab ALBUM_URL").into());
     }
@@ -628,6 +641,7 @@ async fn enqueue(
     let mut output = output
         .or_else(|| url.dynamic.as_ref().map(|file| PathBuf::from(file.name())))
         .or_else(|| plan.filename.map(PathBuf::from))
+        .or_else(|| jd_download::bunkr::name(&url.stored).map(PathBuf::from))
         .ok_or(commands::Error::Filename)?;
     let url = plan.url;
     let binding = if let Some(name) = package {
@@ -661,4 +675,27 @@ async fn enqueue(
         return Err(error.into());
     }
     Ok(job)
+}
+
+#[cfg(test)]
+mod bunkr_page_tests {
+    use super::*;
+
+    #[test]
+    fn page_state_reports_maintenance_and_disabled() {
+        assert!(page_state("<a id=download-btn data-id=4>ok</a>").is_ok());
+        for (page, failure) in [
+            (
+                "<h1>Ongoing server maintenance</h1>",
+                jd_download::bunkr::Failure::Maintenance,
+            ),
+            (
+                "<div class='down_disabled'></div>",
+                jd_download::bunkr::Failure::Disabled,
+            ),
+        ] {
+            let error = page_state(page).err().map(|e| e.to_string());
+            assert!(error.is_some_and(|e| e.contains(&failure.to_string())));
+        }
+    }
 }

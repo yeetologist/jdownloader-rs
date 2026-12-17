@@ -1,23 +1,34 @@
 use crate::{probe::Response, publish::validate_name, transport::Client};
-use http::{HeaderMap, HeaderValue, header};
+use http::{HeaderMap, HeaderValue, StatusCode, header};
 use reqwest::Url;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
+    collections::{HashSet, VecDeque},
     io::{self, Read},
-    time::SystemTime,
+    sync::{Arc, Mutex},
+    time::{Duration, SystemTime},
 };
 
 pub(crate) const UA: &str = "JDownloader<->Gofile";
+pub const PASSWORD_VAR: &str = "JD_GOFILE_PASSWORD";
 const LIMIT: u64 = 8 << 20;
+const ATTEMPTS: u32 = 4;
+const MAX_WAIT: Duration = Duration::from_secs(60);
+const MAX_DEPTH: usize = 8;
+const MAX_FOLDERS: usize = 64;
+const MAX_FILES: usize = 10_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
     Invalid,
     Restricted,
+    Password,
     Empty,
     Missing,
     Request,
+    RateLimited,
+    Limit,
     Page,
 }
 
@@ -25,15 +36,138 @@ impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::Invalid => "Invalid or oversized GoFile response",
-            Self::Restricted => "GoFile requires a password or account",
+            Self::Restricted => "GoFile requires an account or premium access",
+            Self::Password => "GoFile password missing or wrong; set JD_GOFILE_PASSWORD",
             Self::Empty => "No downloadable files in this GoFile folder",
             Self::Missing => "GoFile file or folder unavailable",
             Self::Request => "GoFile request failed",
+            Self::RateLimited => "GoFile rate limit reached; retry later",
+            Self::Limit => "GoFile folder tree exceeds depth, folder or file bounds",
             Self::Page => "Use grab https://gofile.io/d/CODE before queueing",
         })
     }
 }
 impl std::error::Error for Error {}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Fault {
+    Fatal(Error),
+    Expired,
+    Busy(Option<Duration>),
+}
+
+impl From<Error> for Fault {
+    fn from(error: Error) -> Self {
+        Self::Fatal(error)
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct Password(String);
+
+impl Password {
+    #[must_use]
+    pub fn new(plain: &str) -> Option<Self> {
+        (!plain.is_empty()).then(|| {
+            Self(
+                crate::integrity::Digest::from(<[u8; 32]>::from(Sha256::digest(plain.as_bytes())))
+                    .to_string(),
+            )
+        })
+    }
+
+    #[must_use]
+    pub fn from_env() -> Option<Self> {
+        std::env::var(PASSWORD_VAR).ok().and_then(|p| Self::new(&p))
+    }
+}
+
+impl std::fmt::Debug for Password {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Password(..)")
+    }
+}
+
+pub(crate) trait Api {
+    fn account(&self) -> io::Result<Response>;
+    fn contents(
+        &self,
+        code: &str,
+        token: &str,
+        website: &str,
+        password: Option<&str>,
+    ) -> io::Result<Response>;
+    fn download(
+        &self,
+        link: &Url,
+        headers: &HeaderMap,
+        cookie: HeaderValue,
+    ) -> io::Result<Response>;
+    fn pause(&self, wait: Duration) {
+        std::thread::sleep(wait);
+    }
+}
+
+impl Api for Client {
+    fn account(&self) -> io::Result<Response> {
+        self.gofile_account()
+    }
+
+    fn contents(
+        &self,
+        code: &str,
+        token: &str,
+        website: &str,
+        password: Option<&str>,
+    ) -> io::Result<Response> {
+        self.gofile_contents(code, token, website, password)
+    }
+
+    fn download(
+        &self,
+        link: &Url,
+        headers: &HeaderMap,
+        cookie: HeaderValue,
+    ) -> io::Result<Response> {
+        self.get_scoped(link.as_str(), headers, Some(cookie))
+    }
+}
+
+pub(crate) struct Guest(Mutex<Option<String>>);
+
+static GUEST: Guest = Guest::new();
+
+impl Guest {
+    const fn new() -> Self {
+        Self(Mutex::new(None))
+    }
+
+    fn token(&self, api: &impl Api) -> Result<String, Fault> {
+        let mut slot = self.0.lock().map_err(|_| Error::Request)?;
+        if let Some(token) = slot.as_ref() {
+            return Ok(token.clone());
+        }
+        let response = api.account().map_err(|_| Error::Request)?;
+        let token = data(response).map_err(|f| match f {
+            Fault::Expired => Fault::Fatal(Error::Request),
+            other => other,
+        })?["token"]
+            .as_str()
+            .filter(|t| identifier(t))
+            .ok_or(Error::Invalid)?
+            .to_owned();
+        *slot = Some(token.clone());
+        Ok(token)
+    }
+
+    fn forget(&self, stale: &str) {
+        if let Ok(mut slot) = self.0.lock()
+            && slot.as_deref() == Some(stale)
+        {
+            *slot = None;
+        }
+    }
+}
 
 fn identifier(s: &str) -> bool {
     (1..=128).contains(&s.len())
@@ -58,10 +192,7 @@ pub fn is_share(url: &Url) -> bool {
     path(url).is_some_and(|s| identifier(s.strip_suffix('/').unwrap_or(s)))
 }
 
-pub fn is_entry(url: &Url) -> Result<bool, Error> {
-    if url.host_str() != Some("gofile.io") {
-        return Ok(false);
-    }
+fn split_entry(url: &Url) -> Result<(&str, &str), Error> {
     let mut parts = path(url).ok_or(Error::Page)?.split('/');
     match (
         parts.next(),
@@ -73,15 +204,35 @@ pub fn is_entry(url: &Url) -> Result<bool, Error> {
         (Some(code), Some("file"), Some(id), Some(name), None)
             if identifier(code) && identifier(id) && !name.is_empty() =>
         {
-            Ok(true)
+            Ok((code, id))
         }
         _ => Err(Error::Page),
     }
 }
 
-fn data(response: Response) -> Result<Value, Error> {
-    if !response.status().is_success() {
-        return Err(Error::Request);
+pub fn is_entry(url: &Url) -> Result<bool, Error> {
+    if url.host_str() != Some("gofile.io") {
+        return Ok(false);
+    }
+    split_entry(url).map(|_| true)
+}
+
+fn retry_after(response: &Response) -> Option<Duration> {
+    response
+        .headers()
+        .get(header::RETRY_AFTER)?
+        .to_str()
+        .ok()?
+        .trim()
+        .parse()
+        .ok()
+        .map(Duration::from_secs)
+}
+
+fn data(response: Response) -> Result<Value, Fault> {
+    let status = response.status();
+    if status == StatusCode::TOO_MANY_REQUESTS {
+        return Err(Fault::Busy(retry_after(&response)));
     }
     let mut bytes = Vec::new();
     response
@@ -90,106 +241,234 @@ fn data(response: Response) -> Result<Value, Error> {
         .read_to_end(&mut bytes)
         .map_err(|_| Error::Request)?;
     if bytes.len() as u64 > LIMIT {
-        return Err(Error::Invalid);
+        return Err(Error::Invalid.into());
     }
-    let mut result: Value = serde_json::from_slice(&bytes).map_err(|_| Error::Invalid)?;
+    let Ok(mut result) = serde_json::from_slice::<Value>(&bytes) else {
+        return Err(match status {
+            StatusCode::UNAUTHORIZED => Fault::Expired,
+            StatusCode::NOT_FOUND => Error::Missing.into(),
+            s if s.is_success() => Error::Invalid.into(),
+            _ => Error::Request.into(),
+        });
+    };
     match result["status"].as_str() {
         Some("ok") => (),
-        Some("error-notFound") => return Err(Error::Missing),
-        Some(
-            "error-notPremium"
-            | "error-notPublic"
-            | "error-passwordRequired"
-            | "error-premiumRequired",
-        ) => {
-            return Err(Error::Restricted);
+        Some("error-notFound") => return Err(Error::Missing.into()),
+        Some("error-passwordRequired" | "error-passwordWrong") => {
+            return Err(Error::Password.into());
         }
-        _ => return Err(Error::Request),
+        Some("error-notPremium" | "error-notPublic" | "error-premiumRequired") => {
+            return Err(Error::Restricted.into());
+        }
+        Some("error-rateLimit") => return Err(Fault::Busy(None)),
+        Some("error-token" | "error-auth" | "error-wrongToken") => return Err(Fault::Expired),
+        _ if status == StatusCode::UNAUTHORIZED => return Err(Fault::Expired),
+        _ => return Err(Error::Request.into()),
     }
     let data = result.get_mut("data").ok_or(Error::Invalid)?.take();
     if matches!(
         data["passwordStatus"].as_str(),
         Some("passwordRequired" | "passwordWrong")
-    ) || data["canAccess"] == false
-    {
-        return Err(Error::Restricted);
+    ) {
+        return Err(Error::Password.into());
+    }
+    if data["canAccess"] == false {
+        return Err(Error::Restricted.into());
     }
     Ok(data)
 }
 
-fn contents(code: &str) -> Result<(Value, HeaderValue), Error> {
-    if !identifier(code) {
-        return Err(Error::Page);
-    }
-    let client = Client::new().map_err(|_| Error::Request)?;
-    let guest = data(client.gofile_account().map_err(|_| Error::Request)?)?;
-    let token = guest["token"]
-        .as_str()
-        .filter(|t| identifier(t))
-        .ok_or(Error::Invalid)?;
+fn website(token: &str) -> Result<String, Error> {
     let block = SystemTime::UNIX_EPOCH
         .elapsed()
         .map_err(|_| Error::Request)?
         .as_secs()
         / 14400;
     let payload = format!("{UA}::::{token}::{block}::9844d94d963d30");
-    let website =
+    Ok(
         crate::integrity::Digest::from(<[u8; 32]>::from(Sha256::digest(payload.as_bytes())))
-            .to_string();
-    let result = data(
-        client
-            .gofile_contents(code, token, &website)
-            .map_err(|_| Error::Request)?,
-    )?;
-    let mut cookie =
-        HeaderValue::from_str(&format!("accountToken={token}")).map_err(|_| Error::Invalid)?;
-    cookie.set_sensitive(true);
-    Ok((result, cookie))
+            .to_string(),
+    )
 }
 
-fn entries(code: &str, data: &Value) -> Result<Vec<(Url, Url)>, Error> {
+fn cookie(token: &str) -> Result<HeaderValue, Error> {
+    let mut value =
+        HeaderValue::from_str(&format!("accountToken={token}")).map_err(|_| Error::Invalid)?;
+    value.set_sensitive(true);
+    Ok(value)
+}
+
+fn backoff(attempt: u32, hint: Option<Duration>) -> Duration {
+    hint.unwrap_or_else(|| Duration::from_secs(2u64 << attempt))
+        .min(MAX_WAIT)
+}
+
+struct Context<'a, A: Api> {
+    api: &'a A,
+    guest: &'a Guest,
+    password: Option<&'a Password>,
+}
+
+impl<A: Api> Context<'_, A> {
+    fn contents(&self, code: &str) -> Result<(Value, HeaderValue), Error> {
+        if !identifier(code) {
+            return Err(Error::Page);
+        }
+        let mut renewed = false;
+        let mut attempt = 0;
+        loop {
+            let token = self.guest.token(self.api).map_err(|f| match f {
+                Fault::Fatal(e) => e,
+                Fault::Busy(_) => Error::RateLimited,
+                Fault::Expired => Error::Request,
+            })?;
+            let reply = self
+                .api
+                .contents(
+                    code,
+                    &token,
+                    &website(&token)?,
+                    self.password.map(|p| p.0.as_str()),
+                )
+                .map_err(|_| Error::Request)?;
+            match data(reply) {
+                Ok(value) => return Ok((value, cookie(&token)?)),
+                Err(Fault::Fatal(e)) => return Err(e),
+                Err(Fault::Expired) if !renewed => {
+                    renewed = true;
+                    self.guest.forget(&token);
+                }
+                Err(Fault::Expired) => return Err(Error::Request),
+                Err(Fault::Busy(hint)) => {
+                    attempt += 1;
+                    if attempt >= ATTEMPTS {
+                        return Err(Error::RateLimited);
+                    }
+                    self.api.pause(backoff(attempt, hint));
+                }
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Entry {
+    pub stored: Url,
+    pub folder: Vec<String>,
+    pub size: Option<u64>,
+    pub md5: Option<String>,
+    link: Url,
+}
+
+fn safe_name(name: &str) -> bool {
+    !name.starts_with(['.', '-'])
+        && !name.contains(['%', '\u{2028}', '\u{2029}'])
+        && validate_name(name).is_ok()
+}
+
+fn download_link(item: &Value) -> Result<Url, Error> {
+    let link =
+        Url::parse(item["link"].as_str().ok_or(Error::Invalid)?).map_err(|_| Error::Invalid)?;
+    if link.scheme() != "https"
+        || !link.host_str().is_some_and(|h| h.ends_with(".gofile.io"))
+        || link.port().is_some()
+        || !link.username().is_empty()
+        || link.password().is_some()
+        || link.fragment().is_some()
+        || !link.path().starts_with("/download/")
+    {
+        return Err(Error::Invalid);
+    }
+    Ok(link)
+}
+
+fn entry(code: &str, id: &str, item: &Value, folder: &[String]) -> Result<Entry, Error> {
+    let name = item["name"].as_str().ok_or(Error::Invalid)?;
+    if !identifier(id) || !safe_name(name) {
+        return Err(Error::Invalid);
+    }
+    let link = download_link(item)?;
+    let mut stored = Url::parse("https://gofile.io/d/").map_err(|_| Error::Invalid)?;
+    stored
+        .path_segments_mut()
+        .map_err(|()| Error::Invalid)?
+        .pop_if_empty()
+        .extend([code, "file", id, name]);
+    let md5 = item["md5"]
+        .as_str()
+        .filter(|m| m.len() == 32 && m.bytes().all(|b| b.is_ascii_hexdigit()))
+        .map(str::to_ascii_lowercase);
+    Ok(Entry {
+        stored,
+        folder: folder.to_vec(),
+        size: item["size"].as_u64(),
+        md5,
+        link,
+    })
+}
+
+type Subfolder = (String, Vec<String>);
+
+fn level(
+    code: &str,
+    data: &Value,
+    folder: &[String],
+) -> Result<(Vec<Entry>, Vec<Subfolder>), Error> {
     let mut files = Vec::new();
-    let mut add = |id: &str, item: &Value| -> Result<(), Error> {
-        if item["type"] != "file" {
-            return Ok(());
-        }
-        let name = item["name"].as_str().ok_or(Error::Invalid)?;
-        if !identifier(id)
-            || name.starts_with(['.', '-'])
-            || name.contains(['%', '\u{2028}', '\u{2029}'])
-            || validate_name(name).is_err()
-        {
-            return Err(Error::Invalid);
-        }
-        let link =
-            Url::parse(item["link"].as_str().ok_or(Error::Invalid)?).map_err(|_| Error::Invalid)?;
-        if link.scheme() != "https"
-            || !link.host_str().is_some_and(|h| h.ends_with(".gofile.io"))
-            || link.port().is_some()
-            || !link.username().is_empty()
-            || link.password().is_some()
-            || link.fragment().is_some()
-            || !link.path().starts_with("/download/")
-        {
-            return Err(Error::Invalid);
-        }
-        let mut stored = Url::parse("https://gofile.io/d/").map_err(|_| Error::Invalid)?;
-        stored
-            .path_segments_mut()
-            .map_err(|()| Error::Invalid)?
-            .pop_if_empty()
-            .extend([code, "file", id, name]);
-        files.push((stored, link));
-        Ok(())
-    };
+    let mut nested = Vec::new();
     match data["type"].as_str() {
-        Some("file") => add(data["id"].as_str().unwrap_or(code), data)?,
+        Some("file") => files.push(entry(
+            code,
+            data["id"].as_str().unwrap_or(code),
+            data,
+            folder,
+        )?),
         Some("folder") => {
             for (id, item) in data["children"].as_object().ok_or(Error::Invalid)? {
-                add(id, item)?;
+                match item["type"].as_str() {
+                    Some("file") => files.push(entry(code, id, item, folder)?),
+                    Some("folder") => {
+                        let child = item["code"]
+                            .as_str()
+                            .filter(|c| identifier(c))
+                            .ok_or(Error::Invalid)?;
+                        let name = item["name"]
+                            .as_str()
+                            .filter(|n| safe_name(n))
+                            .unwrap_or(child);
+                        let mut sub = folder.to_vec();
+                        sub.push(name.to_owned());
+                        nested.push((child.to_owned(), sub));
+                    }
+                    _ => (),
+                }
             }
         }
         _ => return Err(Error::Invalid),
+    }
+    Ok((files, nested))
+}
+
+fn walk<A: Api>(ctx: &Context<'_, A>, root: &str) -> Result<Vec<Entry>, Error> {
+    let mut files = Vec::new();
+    let mut seen = HashSet::from([root.to_owned()]);
+    let mut queue = VecDeque::from([(root.to_owned(), Vec::new())]);
+    while let Some((code, folder)) = queue.pop_front() {
+        let (data, _) = ctx.contents(&code)?;
+        let (found, nested) = level(&code, &data, &folder)?;
+        files.extend(found);
+        if files.len() > MAX_FILES {
+            return Err(Error::Limit);
+        }
+        for (child, sub) in nested {
+            if !seen.insert(child.clone()) {
+                continue;
+            }
+            if sub.len() > MAX_DEPTH || seen.len() > MAX_FOLDERS {
+                return Err(Error::Limit);
+            }
+            queue.push_back((child, sub));
+        }
     }
     if files.is_empty() {
         return Err(Error::Empty);
@@ -197,56 +476,140 @@ fn entries(code: &str, data: &Value) -> Result<Vec<(Url, Url)>, Error> {
     Ok(files)
 }
 
-pub fn collect(url: &Url) -> Result<Vec<Url>, Error> {
+pub fn collect_entries(url: &Url, password: Option<&Password>) -> Result<Vec<Entry>, Error> {
     if !is_share(url) {
         return Err(Error::Page);
     }
-    let code = path(url).ok_or(Error::Page)?.trim_end_matches('/');
-    let (data, _) = contents(code)?;
-    Ok(entries(code, &data)?
+    let client = Client::new().map_err(|_| Error::Request)?;
+    let ctx = Context {
+        api: &client,
+        guest: &GUEST,
+        password,
+    };
+    walk(&ctx, path(url).ok_or(Error::Page)?.trim_end_matches('/'))
+}
+
+pub fn collect(url: &Url) -> Result<Vec<Url>, Error> {
+    Ok(collect_entries(url, Password::from_env().as_ref())?
         .into_iter()
-        .map(|(stored, _)| stored)
+        .map(|e| e.stored)
         .collect())
+}
+
+fn find<A: Api>(ctx: &Context<'_, A>, url: &Url) -> Result<(Url, HeaderValue), Error> {
+    let (code, _) = split_entry(url)?;
+    let (data, cookie) = ctx.contents(code)?;
+    let (files, _) = level(code, &data, &[])?;
+    let found = files
+        .into_iter()
+        .find(|e| &e.stored == url)
+        .ok_or(Error::Missing)?;
+    Ok((found.link, cookie))
+}
+
+fn stale(response: &Response) -> bool {
+    let status = response.status();
+    status.is_redirection()
+        || matches!(
+            status,
+            StatusCode::UNAUTHORIZED
+                | StatusCode::FORBIDDEN
+                | StatusCode::NOT_FOUND
+                | StatusCode::GONE
+        )
+        || (status.is_success()
+            && !response.headers().contains_key(header::CONTENT_DISPOSITION)
+            && response
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|v| v.starts_with("text/html") || v.starts_with("application/json")))
 }
 
 #[derive(Clone)]
 pub struct File {
-    link: Url,
-    cookie: HeaderValue,
+    page: Url,
+    password: Option<Password>,
+    current: Arc<Mutex<(Url, HeaderValue)>>,
 }
 
 impl File {
     pub fn resolve(url: &Url) -> Result<Self, Error> {
+        Self::resolve_with(url, Password::from_env())
+    }
+
+    pub fn resolve_with(url: &Url, password: Option<Password>) -> Result<Self, Error> {
+        let client = Client::new().map_err(|_| Error::Request)?;
+        Self::open(&client, &GUEST, url, password)
+    }
+
+    fn open(
+        api: &impl Api,
+        guest: &Guest,
+        url: &Url,
+        password: Option<Password>,
+    ) -> Result<Self, Error> {
         if !is_entry(url)? {
             return Err(Error::Page);
         }
-        let (code, _) = path(url)
-            .and_then(|p| p.split_once('/'))
-            .ok_or(Error::Page)?;
-        let (data, cookie) = contents(code)?;
-        let (_, link) = entries(code, &data)?
-            .into_iter()
-            .find(|(stored, _)| stored == url)
-            .ok_or(Error::Missing)?;
-        Ok(Self { link, cookie })
+        let ctx = Context {
+            api,
+            guest,
+            password: password.as_ref(),
+        };
+        let current = find(&ctx, url)?;
+        Ok(Self {
+            page: url.clone(),
+            password,
+            current: Arc::new(Mutex::new(current)),
+        })
     }
 
     pub fn get(&self, client: &Client, headers: &HeaderMap) -> io::Result<Response> {
-        let response = client.get_scoped(self.link.as_str(), headers, Some(self.cookie.clone()))?;
-        if response.status().is_redirection()
-            || (response.status().is_success()
-                && !response.headers().contains_key(header::CONTENT_DISPOSITION)
-                && response
-                    .headers()
-                    .get(header::CONTENT_TYPE)
-                    .and_then(|v| v.to_str().ok())
-                    .is_some_and(|v| {
-                        v.starts_with("text/html") || v.starts_with("application/json")
-                    }))
-        {
-            return Err(io::Error::other(Error::Request));
+        self.fetch(client, &GUEST, headers)
+    }
+
+    fn fetch(&self, api: &impl Api, guest: &Guest, headers: &HeaderMap) -> io::Result<Response> {
+        let failed = |e: Error| io::Error::other(e);
+        let mut attempt = 0;
+        let mut renewed = false;
+        loop {
+            let (link, cookie) = self
+                .current
+                .lock()
+                .map_err(|_| failed(Error::Request))?
+                .clone();
+            let response = api.download(&link, headers, cookie.clone())?;
+            if response.status() == StatusCode::TOO_MANY_REQUESTS {
+                attempt += 1;
+                if attempt >= ATTEMPTS {
+                    return Err(failed(Error::RateLimited));
+                }
+                api.pause(backoff(attempt, retry_after(&response)));
+                continue;
+            }
+            if !stale(&response) {
+                return Ok(response);
+            }
+            if renewed {
+                return Err(failed(Error::Request));
+            }
+            renewed = true;
+            if let Some(token) = cookie
+                .to_str()
+                .ok()
+                .and_then(|c| c.strip_prefix("accountToken="))
+            {
+                guest.forget(token);
+            }
+            let ctx = Context {
+                api,
+                guest,
+                password: self.password.as_ref(),
+            };
+            let fresh = find(&ctx, &self.page).map_err(failed)?;
+            *self.current.lock().map_err(|_| failed(Error::Request))? = fresh;
         }
-        Ok(response)
     }
 }
 
@@ -255,22 +618,96 @@ mod tests {
     use super::*;
     use crate::plugin::Plugin;
     use serde_json::json;
+    use std::cell::RefCell;
 
     fn reply(body: &Value) -> Response {
         Response::new(Box::new(io::Cursor::new(body.to_string())))
     }
 
+    fn raw(status: u16, kind: &str, body: &str) -> Response {
+        let mut response =
+            Response::new(Box::new(io::Cursor::new(body.to_owned())) as crate::probe::Body);
+        *response.status_mut() = StatusCode::from_u16(status).unwrap_or(StatusCode::OK);
+        if let Ok(v) = HeaderValue::from_str(kind) {
+            response.headers_mut().insert(header::CONTENT_TYPE, v);
+        }
+        response
+    }
+
+    fn file(id: &str, name: &str) -> Value {
+        json!({"type":"file","id":id,"name":name,"size":3,"md5":"0123456789ABCDEF0123456789abcdef",
+            "link":format!("https://store1.gofile.io/download/web/{id}/{name}")})
+    }
+
+    fn folder(children: &Value) -> Value {
+        json!({"status":"ok","data":{"type":"folder","canAccess":true,"children":children}})
+    }
+
+    #[derive(Default)]
+    struct Fake {
+        accounts: RefCell<u32>,
+        contents: RefCell<VecDeque<Response>>,
+        downloads: RefCell<VecDeque<Response>>,
+        calls: RefCell<Vec<(String, String, Option<String>)>>,
+        waits: RefCell<Vec<Duration>>,
+    }
+
+    impl Api for Fake {
+        fn account(&self) -> io::Result<Response> {
+            *self.accounts.borrow_mut() += 1;
+            let n = *self.accounts.borrow();
+            Ok(reply(
+                &json!({"status":"ok","data":{"token":format!("guest{n}")}}),
+            ))
+        }
+        fn contents(
+            &self,
+            code: &str,
+            token: &str,
+            _: &str,
+            password: Option<&str>,
+        ) -> io::Result<Response> {
+            self.calls
+                .borrow_mut()
+                .push((code.into(), token.into(), password.map(Into::into)));
+            self.contents
+                .borrow_mut()
+                .pop_front()
+                .ok_or_else(|| io::Error::other("empty"))
+        }
+        fn download(&self, _: &Url, _: &HeaderMap, _: HeaderValue) -> io::Result<Response> {
+            self.downloads
+                .borrow_mut()
+                .pop_front()
+                .ok_or_else(|| io::Error::other("empty"))
+        }
+        fn pause(&self, wait: Duration) {
+            self.waits.borrow_mut().push(wait);
+        }
+    }
+
+    fn fake(contents: Vec<Response>) -> Fake {
+        let api = Fake::default();
+        api.contents.borrow_mut().extend(contents);
+        api
+    }
+
     #[test]
     fn import_keeps_identity_not_credentials() -> Result<(), Box<dyn std::error::Error>> {
-        let folder = data(reply(
-            &json!({"status":"ok","data":{"type":"folder","canAccess":true,"children":{
-                "id-1":{"type":"file","name":"a b.txt","link":"https://store1.gofile.io/download/web/id-1/a%20b.txt?token=secret"},
-                "id-2":{"type":"folder","code":"nested"}
-            }}}),
-        ))?;
-        let files = entries("Demo", &folder)?;
+        let api = fake(vec![reply(&folder(&json!({
+            "id-1":{"type":"file","name":"a b.txt","link":"https://store1.gofile.io/download/web/id-1/a%20b.txt?token=secret"}
+        })))]);
+        let guest = Guest::new();
+        let files = walk(
+            &Context {
+                api: &api,
+                guest: &guest,
+                password: None,
+            },
+            "Demo",
+        )?;
         assert_eq!(files.len(), 1);
-        let stored = &files[0].0;
+        let stored = &files[0].stored;
         assert_eq!(
             stored.as_str(),
             "https://gofile.io/d/Demo/file/id-1/a%20b.txt"
@@ -284,11 +721,187 @@ mod tests {
     }
 
     #[test]
+    fn recursion_follows_subfolders_with_metadata_and_reuses_guest() -> Result<(), Error> {
+        let api = fake(vec![
+            reply(&folder(
+                &json!({"a":file("a","top.bin"),"sub":{"type":"folder","code":"Sub","name":"Inner"},
+                "loop":{"type":"folder","code":"Root"}}),
+            )),
+            reply(&folder(
+                &json!({"b":file("b","deep.bin"),"back":{"type":"folder","code":"Root"}}),
+            )),
+        ]);
+        let guest = Guest::new();
+        let mut files = walk(
+            &Context {
+                api: &api,
+                guest: &guest,
+                password: None,
+            },
+            "Root",
+        )?;
+        files.sort_by(|a, b| a.stored.as_str().cmp(b.stored.as_str()));
+        assert_eq!(files.len(), 2);
+        assert_eq!(files[0].folder, Vec::<String>::new());
+        assert_eq!(
+            files[1].stored.as_str(),
+            "https://gofile.io/d/Sub/file/b/deep.bin"
+        );
+        assert_eq!(files[1].folder, vec!["Inner".to_owned()]);
+        assert_eq!(files[1].size, Some(3));
+        assert_eq!(
+            files[1].md5.as_deref(),
+            Some("0123456789abcdef0123456789abcdef")
+        );
+        assert_eq!(*api.accounts.borrow(), 1);
+        assert!(api.calls.borrow().iter().all(|c| c.1 == "guest1"));
+        Ok(())
+    }
+
+    #[test]
+    fn recursion_is_bounded() {
+        let chain: Vec<Response> = (0..=MAX_DEPTH)
+            .map(|i| {
+                reply(&folder(
+                    &json!({"n":{"type":"folder","code":format!("F{}", i + 1)}}),
+                ))
+            })
+            .collect();
+        let api = fake(chain);
+        let guest = Guest::new();
+        assert_eq!(
+            walk(
+                &Context {
+                    api: &api,
+                    guest: &guest,
+                    password: None
+                },
+                "F0"
+            ),
+            Err(Error::Limit)
+        );
+    }
+
+    #[test]
+    fn expired_token_is_renewed_once() {
+        let api = fake(vec![
+            reply(&json!({"status":"error-token"})),
+            reply(&folder(&json!({"a":file("a","x.bin")}))),
+        ]);
+        let guest = Guest::new();
+        let ctx = Context {
+            api: &api,
+            guest: &guest,
+            password: None,
+        };
+        assert!(ctx.contents("Demo").is_ok());
+        assert_eq!(*api.accounts.borrow(), 2);
+        let api = fake(vec![
+            raw(401, "text/plain", "no"),
+            raw(401, "text/plain", "no"),
+        ]);
+        let ctx = Context {
+            api: &api,
+            guest: &guest,
+            password: None,
+        };
+        assert_eq!(ctx.contents("Demo").err(), Some(Error::Request));
+    }
+
+    #[test]
+    fn rate_limits_back_off_with_bounds() {
+        let mut limited = raw(429, "text/plain", "");
+        limited
+            .headers_mut()
+            .insert(header::RETRY_AFTER, HeaderValue::from_static("7"));
+        let api = fake(vec![
+            limited,
+            reply(&folder(&json!({"a":file("a","x.bin")}))),
+        ]);
+        let guest = Guest::new();
+        assert!(
+            Context {
+                api: &api,
+                guest: &guest,
+                password: None
+            }
+            .contents("Demo")
+            .is_ok()
+        );
+        assert_eq!(*api.waits.borrow(), vec![Duration::from_secs(7)]);
+        let api = fake(
+            (0..ATTEMPTS)
+                .map(|_| reply(&json!({"status":"error-rateLimit"})))
+                .collect(),
+        );
+        let result = Context {
+            api: &api,
+            guest: &guest,
+            password: None,
+        }
+        .contents("Demo");
+        assert_eq!(result.err(), Some(Error::RateLimited));
+        assert!(api.waits.borrow().iter().all(|w| *w <= MAX_WAIT));
+    }
+
+    #[test]
+    fn password_is_hashed_and_never_printed() {
+        let password = Password::new("hunter2");
+        assert_eq!(Password::new(""), None);
+        assert_eq!(format!("{password:?}"), "Some(Password(..))");
+        let api = fake(vec![
+            reply(&json!({"status":"ok","data":{"passwordStatus":"passwordWrong"}})),
+            reply(&folder(&json!({"a":file("a","x.bin")}))),
+        ]);
+        let guest = Guest::new();
+        let ctx = Context {
+            api: &api,
+            guest: &guest,
+            password: password.as_ref(),
+        };
+        assert_eq!(ctx.contents("Demo").err(), Some(Error::Password));
+        assert!(ctx.contents("Demo").is_ok());
+        let sent = api.calls.borrow()[0].2.clone().unwrap_or_default();
+        assert_eq!(sent.len(), 64);
+        assert!(!sent.contains("hunter2"));
+    }
+
+    #[test]
+    fn stale_cdn_response_renews_link() -> Result<(), Box<dyn std::error::Error>> {
+        let page = Url::parse("https://gofile.io/d/Demo/file/a/x.bin")?;
+        let api = fake(vec![
+            reply(&folder(&json!({"a":file("a","x.bin")}))),
+            reply(&folder(&json!({"a":file("a","x.bin")}))),
+        ]);
+        let guest = Guest::new();
+        let opened = File::open(&api, &guest, &page, None)?;
+        api.downloads.borrow_mut().extend([
+            raw(200, "text/html", "<html>"),
+            raw(200, "application/octet-stream", "abc"),
+        ]);
+        let mut body = String::new();
+        opened
+            .fetch(&api, &guest, &HeaderMap::new())?
+            .into_body()
+            .read_to_string(&mut body)?;
+        assert_eq!(body, "abc");
+        assert_eq!(*api.accounts.borrow(), 2);
+        api.downloads
+            .borrow_mut()
+            .extend([raw(403, "text/plain", ""), raw(403, "text/plain", "")]);
+        api.contents
+            .borrow_mut()
+            .push_back(reply(&folder(&json!({"a":file("a","x.bin")}))));
+        assert!(opened.fetch(&api, &guest, &HeaderMap::new()).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn single_file_requires_safe_name_and_download_host() {
         let mut item = json!({"type":"file","name":"safe.txt","link":"https://store1.gofile.io/download/web/1/safe.txt"});
-        assert!(entries("Demo", &item).is_ok());
+        assert!(level("Demo", &item, &[]).is_ok());
         item["name"] = json!("../bad");
-        assert_eq!(entries("Demo", &item), Err(Error::Invalid));
+        assert_eq!(level("Demo", &item, &[]), Err(Error::Invalid));
         item["name"] = json!("safe.txt");
         for link in [
             "https://gofile.io.example.org/download/web/1",
@@ -297,27 +910,37 @@ mod tests {
             "https://store.gofile.io/other",
         ] {
             item["link"] = json!(link);
-            assert_eq!(entries("Demo", &item), Err(Error::Invalid));
+            assert_eq!(level("Demo", &item, &[]), Err(Error::Invalid));
         }
     }
 
     #[test]
     fn restricted_or_missing_shares_do_not_produce_files() {
-        for flags in [
-            json!({"passwordStatus":"passwordRequired"}),
-            json!({"canAccess":false}),
-        ] {
-            assert_eq!(
-                data(reply(&json!({"status":"ok","data":flags}))),
-                Err(Error::Restricted)
-            );
-        }
         assert_eq!(
-            data(reply(&json!({"status":"error-notFound"}))),
-            Err(Error::Missing)
+            data(reply(
+                &json!({"status":"ok","data":{"passwordStatus":"passwordRequired"}})
+            )),
+            Err(Fault::Fatal(Error::Password))
         );
         assert_eq!(
-            entries("Demo", &json!({"type":"folder","children":{}})),
+            data(reply(&json!({"status":"ok","data":{"canAccess":false}}))),
+            Err(Fault::Fatal(Error::Restricted))
+        );
+        assert_eq!(
+            data(reply(&json!({"status":"error-notFound"}))),
+            Err(Fault::Fatal(Error::Missing))
+        );
+        let api = fake(vec![reply(&folder(&json!({})))]);
+        let guest = Guest::new();
+        assert_eq!(
+            walk(
+                &Context {
+                    api: &api,
+                    guest: &guest,
+                    password: None
+                },
+                "Demo"
+            ),
             Err(Error::Empty)
         );
     }

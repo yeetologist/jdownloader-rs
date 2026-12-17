@@ -259,13 +259,22 @@ impl Client {
         code: &str,
         token: &str,
         website: &str,
+        password: Option<&str>,
     ) -> io::Result<crate::probe::Response> {
+        let mut url = Url::parse("https://api.gofile.io/contents/")
+            .map_err(|e| io::Error::new(ErrorKind::InvalidInput, e))?;
+        url.path_segments_mut()
+            .map_err(|()| io::Error::from(ErrorKind::InvalidInput))?
+            .pop_if_empty()
+            .push(code);
+        url.query_pairs_mut().append_pair("contentId", code);
+        if let Some(hash) = password {
+            url.query_pairs_mut().append_pair("password", hash);
+        }
         self.pooled(
             self.0
                 .http
-                .get(format!(
-                    "https://api.gofile.io/contents/{code}?contentId={code}"
-                ))
+                .get(url)
                 .header(http::header::USER_AGENT, crate::gofile::UA)
                 .bearer_auth(token)
                 .header("X-Website-Token", website)

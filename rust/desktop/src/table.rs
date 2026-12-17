@@ -1,3 +1,4 @@
+pub mod controls;
 mod keys;
 mod view;
 
@@ -69,6 +70,9 @@ pub enum Msg {
     Detail,
     Modifiers(Modifiers),
     Key(Nav, bool),
+    Toolbar(controls::ToolbarEvent),
+    Context(u64, controls::ContextAction),
+    QueueSubmitted(Result<String, crate::cli::Error>),
 }
 
 #[derive(Default)]
@@ -88,6 +92,8 @@ pub struct Table {
     anchor: Option<u64>,
     detail_hidden: bool,
     modifiers: Modifiers,
+    pub toolbar: controls::ToolbarState,
+    pub properties: Option<controls::PropertiesDraft>,
     pub widths: crate::layout::Widths,
 }
 
@@ -456,6 +462,20 @@ impl App {
                 return self.send_next(action);
             }
             Msg::Key(nav, shift) => return self.navigate(nav, shift),
+            Msg::Toolbar(event) => {
+                table.toolbar.apply(&event);
+                return self.submit_toolbar_event(&event);
+            }
+            Msg::Context(id, action) => {
+                table.menu = None;
+                return self.apply_context_action(id, action);
+            }
+            Msg::QueueSubmitted(result) => {
+                if let Err(err) = result {
+                    self.model.error = Some(err);
+                }
+                return Task::none();
+            }
             other => {
                 table.adjust(model, other);
                 return Task::none();
@@ -489,6 +509,31 @@ impl App {
                 table.detail_hidden = !table.detail_hidden;
                 None
             }
+            Nav::CopySelected => {
+                let ids: Vec<u64> = if table.selected.is_empty() {
+                    table.focus.into_iter().collect()
+                } else {
+                    table.selected.iter().copied().collect()
+                };
+                let joined = ids
+                    .into_iter()
+                    .filter_map(|id| model.data.jobs.get(&id).map(|job| job.name.as_str()))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                return if joined.is_empty() {
+                    Task::none()
+                } else {
+                    iced::clipboard::write(joined)
+                };
+            }
+            Nav::Refresh => return self.refresh(),
+            Nav::FocusFilter
+            | Nav::Rename
+            | Nav::ReorderUp
+            | Nav::ReorderDown
+            | Nav::ReorderTop
+            | Nav::ReorderBottom
+            | Nav::ConfirmOrOpen => None,
             Nav::Act(action) => {
                 let ids = table.targets(model, action).into();
                 return if table.queue(ids) {
@@ -499,6 +544,159 @@ impl App {
             }
         };
         offset.map_or_else(Task::none, snap)
+    }
+
+    fn apply_context_action(&mut self, id: u64, action: controls::ContextAction) -> Task<Message> {
+        match action {
+            controls::ContextAction::Pause => {
+                if self.table.queue(VecDeque::from([id])) {
+                    return self.send_next(Action::Pause);
+                }
+            }
+            controls::ContextAction::Resume | controls::ContextAction::RetryFailed => {
+                if self.table.queue(VecDeque::from([id])) {
+                    return self.send_next(Action::Resume);
+                }
+            }
+            controls::ContextAction::Cancel => {
+                if self.table.queue(VecDeque::from([id])) {
+                    return self.send_next(Action::Cancel);
+                }
+            }
+            controls::ContextAction::CopySafeUrl => {
+                if let Some(job) = self.model.data.jobs.get(&id)
+                    && let Some(safe) = controls::safe_url_for_copy(&job.name)
+                {
+                    return iced::clipboard::write(safe);
+                }
+            }
+            controls::ContextAction::CopyPath => {
+                if let Some(job) = self.model.data.jobs.get(&id) {
+                    return iced::clipboard::write(job.name.clone());
+                }
+            }
+            controls::ContextAction::ToggleStopMark => {
+                self.table.toolbar.stop_mark = match &self.table.toolbar.stop_mark {
+                    controls::StopMarkBadge::Job(cur) if *cur == id => {
+                        if let Some(job) = self.model.data.jobs.get(&id) {
+                            let (folder, _) = split(&job.name);
+                            controls::StopMarkBadge::Package(folder.to_owned())
+                        } else {
+                            controls::StopMarkBadge::None
+                        }
+                    }
+                    controls::StopMarkBadge::Package(_) => controls::StopMarkBadge::None,
+                    _ => controls::StopMarkBadge::Job(id),
+                };
+            }
+            controls::ContextAction::Properties | controls::ContextAction::Rename => {
+                if let Some(job) = self.model.data.jobs.get(&id) {
+                    let (folder, file) = split(&job.name);
+                    let draft = controls::PropertiesDraft {
+                        job_id: id,
+                        package: folder.to_owned(),
+                        file_name: file.to_owned(),
+                        destination_dir: std::path::PathBuf::from(folder),
+                        priority: controls::PriorityLevel::from_signed(0),
+                        enabled: true,
+                        status: controls::RuntimeBadge::from_state(&job.state),
+                        pending_reset_confirm: false,
+                        pending_delete_confirm: false,
+                    };
+                    let _ = draft.validate_save();
+                    let _ = draft.confirm_reset();
+                    let _ = draft.confirm_delete();
+                    self.table.properties = Some(draft);
+                    self.table.detail_hidden = false;
+                }
+            }
+            controls::ContextAction::SetPriority(level) => {
+                let signed = level.as_signed();
+                if let Some(draft) = &mut self.table.properties
+                    && draft.job_id == id
+                {
+                    draft.priority = level;
+                }
+                return self.submit_queue_args(vec![
+                    "priority".to_owned(),
+                    id.to_string(),
+                    signed.to_string(),
+                ]);
+            }
+            controls::ContextAction::OpenFolder => {
+                return Task::done(Message::Desktop(crate::desktop::Msg::Reveal(id)));
+            }
+            other => return self.submit_context_queue_action(id, other),
+        }
+        Task::none()
+    }
+
+    fn submit_context_queue_action(
+        &self,
+        id: u64,
+        action: controls::ContextAction,
+    ) -> Task<Message> {
+        let dir = match action {
+            controls::ContextAction::MoveUp => Some("up"),
+            controls::ContextAction::MoveDown => Some("down"),
+            controls::ContextAction::MoveTop => Some("top"),
+            controls::ContextAction::MoveBottom => Some("bottom"),
+            _ => None,
+        };
+        if let Some(dir) = dir {
+            return self.submit_queue_args(vec!["move".to_owned(), dir.to_owned(), id.to_string()]);
+        }
+        if matches!(action, controls::ContextAction::ForceStart) {
+            return self.submit_queue_args(vec!["force-start".to_owned(), id.to_string()]);
+        }
+        Task::none()
+    }
+
+    fn submit_toolbar_event(&self, event: &controls::ToolbarEvent) -> Task<Message> {
+        match event {
+            controls::ToolbarEvent::Start => self.submit_queue_args(vec!["start".to_owned()]),
+            controls::ToolbarEvent::PauseToggle => {
+                let verb = if self.table.toolbar.mode == controls::GlobalQueueMode::Paused {
+                    "pause"
+                } else {
+                    "resume"
+                };
+                self.submit_queue_args(vec![verb.to_owned()])
+            }
+            controls::ToolbarEvent::GracefulStop => {
+                self.submit_queue_args(vec!["stop-graceful".to_owned()])
+            }
+            controls::ToolbarEvent::SafeStop => {
+                self.submit_queue_args(vec!["stop-safe".to_owned()])
+            }
+            controls::ToolbarEvent::ToggleStopMark => {
+                let args = match &self.table.toolbar.stop_mark {
+                    controls::StopMarkBadge::None => {
+                        vec!["stop-mark".to_owned(), "clear".to_owned()]
+                    }
+                    controls::StopMarkBadge::Job(id) => {
+                        vec!["stop-mark".to_owned(), "job".to_owned(), id.to_string()]
+                    }
+                    controls::StopMarkBadge::Package(pkg) => {
+                        vec!["stop-mark".to_owned(), "package".to_owned(), pkg.clone()]
+                    }
+                    controls::StopMarkBadge::Hidden => {
+                        vec!["stop-mark".to_owned(), "random".to_owned()]
+                    }
+                };
+                self.submit_queue_args(args)
+            }
+            controls::ToolbarEvent::RetryFailed | controls::ToolbarEvent::ToggleSpeedLimit => {
+                Task::none()
+            }
+        }
+    }
+
+    fn submit_queue_args(&self, args: Vec<String>) -> Task<Message> {
+        let cli = self.cli.clone();
+        Task::perform(async move { cli.queue_command(&args).await }, |r| {
+            Message::Table(Msg::QueueSubmitted(r))
+        })
     }
 
     fn send_next(&mut self, action: Action) -> Task<Message> {

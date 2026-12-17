@@ -328,10 +328,7 @@ async fn dispatch(root: &Path, command: Command) -> Result {
             if !jobs.iter().any(|job| job.state == State::Queued) {
                 return Ok(());
             }
-            let bindings = Packages::open(&root.join("packages.db"))
-                .await?
-                .assignments()
-                .await?;
+            let plan = Plan::load(root, &catalog, limit).await?;
             let runtime = transfer::Runtime {
                 limits: Limits::open(root)?,
                 monitor,
@@ -340,7 +337,7 @@ async fn dispatch(root: &Path, command: Command) -> Result {
                 timeouts,
                 retry,
             };
-            start(root, &catalog, jobs, limit, per_host, &runtime, &bindings)?;
+            start(root, &catalog, jobs, limit, per_host, &runtime, &plan)?;
         }
         command => {
             let (id, to) = match command {
@@ -372,6 +369,12 @@ fn requested(dir: &Path) -> io::Result<Option<State>> {
 fn cleanup(dir: &Path, state: State) -> io::Result<()> {
     if matches!(state, State::Completed | State::Cancelled) {
         jd_download::segments::cleanup(dir)?;
+        if let (Some(root), Some(id)) = (dir.parent(), dir.file_name().and_then(|n| n.to_str())) {
+            let staging = root.join("media-staging").join(format!("media-job-{id}"));
+            if staging.exists() {
+                let _ = fs::remove_dir_all(staging);
+            }
+        }
     }
     Ok(())
 }
@@ -407,7 +410,7 @@ fn start(
     limit: usize,
     per_host: usize,
     runtime: &transfer::Runtime,
-    bindings: &HashMap<JobId, Package>,
+    plan: &Plan,
 ) -> Result {
     let mut hosts = HashMap::new();
     let mut tasks = Vec::new();
@@ -430,8 +433,8 @@ fn start(
         tasks,
         limit,
         per_host,
-        |id| bindings.get(&id).map_or(0, |p| p.priority),
-        |job, token| activate(root, catalog, runtime, job, &token),
+        |id| plan.bindings.get(&id).map_or(0, |p| p.priority),
+        |job, token| activate(root, catalog, runtime, plan, &job, &token),
     )?;
     let mut failed = false;
     let mut extraction_error = None;
@@ -477,11 +480,38 @@ fn blocking<T>(work: impl std::future::Future<Output = T>) -> io::Result<T> {
         .block_on(work))
 }
 
+pub(crate) struct Plan {
+    bindings: HashMap<JobId, Package>,
+    media: HashMap<JobId, jd_download::catalog::MediaJobRecord>,
+    gates: std::sync::Arc<crate::media::MediaExecutionGates>,
+    slots: usize,
+}
+
+impl Plan {
+    async fn load(root: &Path, catalog: &Catalog, slots: usize) -> Result<Self> {
+        Ok(Self {
+            bindings: Packages::open(&root.join("packages.db"))
+                .await?
+                .assignments()
+                .await?,
+            media: catalog
+                .list_media()
+                .await?
+                .into_iter()
+                .map(|r| (r.job, r))
+                .collect(),
+            gates: std::sync::Arc::default(),
+            slots,
+        })
+    }
+}
+
 fn activate(
     root: &Path,
     catalog: &Catalog,
     runtime: &transfer::Runtime,
-    job: Job,
+    plan: &Plan,
+    job: &Job,
     token: &CancelToken,
 ) -> Finished {
     match blocking(catalog.transition(job.id, State::Queued, State::Running)) {
@@ -490,17 +520,35 @@ fn activate(
         Err(error) => return Finished::Catalog(error.into()),
     }
     let dir = root.join(job.id.0.to_string());
-    let result = runtime.execute(&job, &dir, token);
+    let result = if let Some(media) = plan.media.get(&job.id) {
+        let env = crate::media::MediaRunEnv {
+            root,
+            dir: &dir,
+            monitor: &runtime.monitor,
+            active_slots: plan.slots,
+            gates: &plan.gates,
+        };
+        crate::media::execute_media_job(&env, job, media, token)
+    } else {
+        runtime
+            .execute(job, &dir, token)
+            .map(|()| job.output.clone())
+    };
     let state = match (&result, requested(&dir)) {
-        (Ok(()), _) => State::Completed,
+        (Ok(_), _) => State::Completed,
         (Err(_), Ok(Some(to))) => to,
         (Err(_), _) => State::Failed,
     };
-    if let Err(error) = finish(root, catalog, &job, state, result.as_ref().err()) {
+    if let Err(error) = finish(root, catalog, job, state, result.as_ref().err()) {
         return Finished::Catalog(error);
     }
-    snapshot(&runtime.monitor, job.id, state, &job.output);
-    Finished::Done(state, result.map(|()| job.output))
+    snapshot(
+        &runtime.monitor,
+        job.id,
+        state,
+        result.as_ref().map_or(&job.output, |p| p),
+    );
+    Finished::Done(state, result)
 }
 
 fn finish(

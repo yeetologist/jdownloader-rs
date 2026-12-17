@@ -288,3 +288,59 @@ async fn rejects_unexpected_legacy_schema_before_migration() -> Result {
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn media_job_persistence_dedup_and_v2_migration() {
+    use jd_download::catalog::{Catalog, Error, MediaJobSpec, State};
+    let dir = tempfile::TempDir::new().ok();
+    let Some(dir) = dir else { return };
+    let db = dir.path().join("catalog.db");
+    let catalog = Catalog::open(&db).await;
+    assert!(catalog.is_ok());
+    let Ok(catalog) = catalog else { return };
+
+    let spec = MediaJobSpec {
+        extractor: "YouTube".to_owned(),
+        media_id: "abc123".to_owned(),
+        public_url: "https://example.org/watch?v=abc123".to_owned(),
+        title: "Sample Media".to_owned(),
+        duration_secs: Some(90),
+        variant_key: "best".to_owned(),
+        playlist_id: None,
+        playlist_index: None,
+        preferences_json: r#"{"quality":"best"}"#.to_owned(),
+    };
+    let out1 = dir.path().join("Sample Media.mp4");
+    let out2 = dir.path().join("Sample Media (2).mp4");
+    let job = catalog.add_media(&spec, &out1).await;
+    assert!(job.is_ok());
+    let Ok(job) = job else { return };
+
+    let dup = catalog.add_media(&spec, &out2).await;
+    assert_eq!(dup, Err(Error::Duplicate));
+
+    let fetched = catalog.get_media(job.id).await;
+    assert_eq!(fetched.ok().flatten().map(|r| r.spec), Some(spec.clone()));
+
+    let reopened = Catalog::open(&db).await;
+    assert!(reopened.is_ok());
+    let Ok(reopened) = reopened else { return };
+    let all_media = reopened.list_media().await.unwrap_or_default();
+    assert_eq!(all_media.len(), 1);
+    assert_eq!(all_media[0].job, job.id);
+
+    assert!(
+        reopened
+            .transition(job.id, State::Queued, State::Running)
+            .await
+            .is_ok()
+    );
+    assert!(
+        reopened
+            .transition(job.id, State::Running, State::Completed)
+            .await
+            .is_ok()
+    );
+    assert!(reopened.forget(job.id).await.is_ok());
+    assert_eq!(reopened.list_media().await.unwrap_or_default().len(), 0);
+}

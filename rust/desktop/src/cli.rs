@@ -142,6 +142,17 @@ pub struct Cli {
 
 impl Cli {
     #[cfg(test)]
+    pub fn with_program(path: PathBuf, state: PathBuf) -> Self {
+        let cwd = state.clone();
+        Self {
+            path,
+            state,
+            defaults: Defaults::default(),
+            cwd,
+        }
+    }
+
+    #[cfg(test)]
     pub fn isolated(root: &std::path::Path) -> Self {
         Self {
             path: root.join("unused"),
@@ -321,6 +332,54 @@ impl Cli {
         let args: Vec<_> = args.iter().map(String::as_str).collect();
         self.call(&args, None, Error::Control).await?;
         Ok(())
+    }
+
+    pub async fn tools_doctor(&self) -> Result<String, Error> {
+        self.call(&["tools", "doctor", "--json"], None, Error::Read)
+            .await
+    }
+
+    pub async fn media_inspect(&self, url: &str) -> Result<String, Error> {
+        self.call(&["media", "inspect", url, "--json"], None, Error::Grab)
+            .await
+    }
+
+    pub async fn media_playlist(
+        &self,
+        url: &str,
+        range: Option<&str>,
+        confirm_large: bool,
+    ) -> Result<String, Error> {
+        let mut owned = vec!["media".to_owned(), "playlist".to_owned(), url.to_owned()];
+        if let Some(r) = range {
+            owned.push("--range".to_owned());
+            owned.push(r.to_owned());
+        }
+        if confirm_large {
+            owned.push("--confirm-large".to_owned());
+        }
+        owned.push("--json".to_owned());
+        let refs: Vec<&str> = owned.iter().map(String::as_str).collect();
+        self.call(&refs, None, Error::Grab).await
+    }
+
+    pub async fn media_add(&self, spec: &crate::media::MediaAddSpec) -> Result<String, Error> {
+        let owned = crate::media::format_media_add_args(spec);
+        let refs: Vec<&str> = owned.iter().map(String::as_str).collect();
+        self.call(&refs, None, Error::Promote).await
+    }
+
+    pub async fn media_list(&self) -> Result<String, Error> {
+        self.call(&["media", "list", "--json"], None, Error::Read)
+            .await
+    }
+
+    pub async fn queue_command(&self, args: &[String]) -> Result<String, Error> {
+        let mut owned = Vec::with_capacity(args.len() + 1);
+        owned.push("queue".to_owned());
+        owned.extend(args.iter().cloned());
+        let refs: Vec<&str> = owned.iter().map(String::as_str).collect();
+        self.call(&refs, None, Error::Control).await
     }
 
     pub async fn status(&self) -> Result<Vec<Job>, Error> {

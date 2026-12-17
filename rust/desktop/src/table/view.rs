@@ -1,4 +1,6 @@
-use super::{ACTIONS, Column, Group, Head, Item, LIST, Msg, Page, Table, permille, split};
+use super::{
+    ACTIONS, Column, Group, Head, Item, LIST, Msg, Page, Table, controls, permille, split,
+};
 use crate::{
     App, Message,
     model::{Action, Command, Job, Tab},
@@ -82,7 +84,11 @@ impl App {
             .height(Fill)
             .into()
         };
-        let mut main = column![self.toolbar()];
+        let metrics = controls::ToolbarMetrics::from_jobs(self.model.data.jobs.values());
+        let mut main = column![
+            controls::toolbar_view(&self.table.toolbar, &metrics, |ev| msg(Msg::Toolbar(ev))),
+            self.toolbar()
+        ];
         if self.table.options {
             main = main.push(self.table.options());
         }
@@ -95,6 +101,28 @@ impl App {
         let mut layout = row![main].spacing(10);
         if let Some(pane) = self.detail() {
             layout = layout.push(pane);
+        }
+        if let Some(draft) = &self.table.properties {
+            layout = layout.push(controls::properties_summary_view(draft));
+        }
+        if let Some(menu_id) = self.table.menu
+            && let Some(job) = self.model.data.jobs.get(&menu_id)
+        {
+            let target = controls::ContextMenuTarget {
+                status: controls::RuntimeBadge::from_state(&job.state),
+                selection: if self.table.selected.len() > 1 {
+                    controls::SelectionKind::Multiple
+                } else {
+                    controls::SelectionKind::Single
+                },
+                has_file: job.state == "Completed",
+                has_url: job.name.starts_with("http"),
+                is_stop_mark: self.table.toolbar.stop_mark == controls::StopMarkBadge::Job(menu_id),
+            };
+            let items = controls::context_menu_entries(target);
+            layout = layout.push(controls::context_menu_view(&items, move |act| {
+                msg(Msg::Context(menu_id, act))
+            }));
         }
         layout.into()
     }
@@ -362,7 +390,7 @@ fn meter(value: Option<u16>, done: bool, width: u32) -> Element<'static, Message
     .into()
 }
 
-fn line(value: &str, size: u32) -> Element<'_, Message> {
+fn line<'a>(value: impl text::IntoFragment<'a>, size: u32) -> Element<'a, Message> {
     container(
         text(value)
             .size(size)
@@ -426,7 +454,14 @@ impl App {
             &job.name
         };
         let mut file = column![line(name, 14)].width(Fill);
-        if !job.detail.is_empty() {
+        if let Some(media) = self.media.queued_media.get(&job.id) {
+            let subtitle = if job.detail.is_empty() {
+                format!("[{}] {}", media.extractor, media.title)
+            } else {
+                format!("[{}] {}", media.extractor, job.detail)
+            };
+            file = file.push(line(subtitle, 12));
+        } else if !job.detail.is_empty() {
             file = file.push(line(&job.detail, 12));
         }
         let mut cells = row![
@@ -561,6 +596,23 @@ impl App {
             .spacing(8);
             if !job.detail.is_empty() {
                 info = info.push(field("Transfer", job.detail.clone()));
+            }
+            if let Some(media) = self.media.queued_media.get(&job.id) {
+                info = info
+                    .push(field("Media source", media.extractor.clone()))
+                    .push(field("Title", media.title.clone()))
+                    .push(field("Variant", media.variant_key.clone()))
+                    .push(field(
+                        "Duration",
+                        crate::media::format_duration_display(media.duration_secs),
+                    ));
+                if let Some(pl) = &media.playlist_id {
+                    let label = match media.playlist_index {
+                        Some(idx) => format!("{pl} (#{idx})"),
+                        None => pl.clone(),
+                    };
+                    info = info.push(field("Playlist", label));
+                }
             }
             info = info.push(meter(
                 permille(job),

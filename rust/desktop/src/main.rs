@@ -5,6 +5,7 @@ mod folders;
 mod inbox;
 mod layout;
 mod logs;
+mod media;
 mod model;
 mod monitor;
 mod settings;
@@ -57,6 +58,7 @@ struct App {
     folders: folders::State,
     inbox: inbox::State,
     logs: logs::Logs,
+    media: media::State,
     settings: settings::Settings,
     shell: shell::Shell,
     table: table::Table,
@@ -72,6 +74,7 @@ enum Message {
     Folders(folders::Msg),
     Inbox(inbox::Msg),
     Logs(logs::Msg),
+    Media(media::Msg),
     Settings(settings::Msg),
     Shell(shell::Msg),
     Table(table::Msg),
@@ -101,8 +104,9 @@ impl App {
             settings: settings::Settings::load(&mut cli),
             shell: shell::Shell::load(&cli.state),
             folders: folders::State::default(),
-            inbox: inbox::State::default(),
+            inbox: inbox::State::load(&cli.state),
             logs: logs::Logs::default(),
+            media: media::State::default(),
             table: table::Table::default(),
             cli,
             model: Model::default(),
@@ -111,11 +115,12 @@ impl App {
         };
         app.table.widths = app.shell.layout.columns;
         let load = app.refresh();
+        let tools = app.update_media(media::Msg::CheckTools);
         let cli = app.cli.clone();
         let attach = Task::perform(async move { cli.poll().await }, |r| {
             Message::Activity(activity::Msg::Polled(r))
         });
-        (app, Task::batch([load, attach]))
+        (app, Task::batch([load, attach, tools]))
     }
 
     fn subscription(&self) -> Subscription<Message> {
@@ -162,7 +167,11 @@ impl App {
         self.model.work = Work::Loading;
         self.model.confirm_clear = false;
         let cli = self.cli.clone();
-        Task::perform(async move { cli.refresh().await }, Message::Loaded)
+        let media = self.update_media(media::Msg::RefreshQueued);
+        Task::batch([
+            Task::perform(async move { cli.refresh().await }, Message::Loaded),
+            media,
+        ])
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
@@ -203,6 +212,7 @@ impl App {
             Message::Folders(msg) => return self.update_folders(msg),
             Message::Inbox(msg) => return self.update_inbox(msg),
             Message::Logs(msg) => return self.update_logs(msg),
+            Message::Media(msg) => return self.update_media(msg),
             Message::Settings(msg) => return self.update_settings(msg),
             Message::Shell(msg) => return self.shell_update(msg),
             Message::Table(msg) => return self.update_table(msg),

@@ -60,6 +60,34 @@ pub struct Defaults {
     bandwidth: u64,
     #[serde(default = "network_defaults")]
     network: [u32; 4],
+    #[serde(default)]
+    ytdlp_path: String,
+    #[serde(default)]
+    ffmpeg_path: String,
+    #[serde(default)]
+    ffprobe_path: String,
+    #[serde(default)]
+    auto_analyze_paste: Paste,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(from = "bool", into = "bool")]
+pub enum Paste {
+    #[default]
+    Manual,
+    Analyze,
+}
+
+impl From<bool> for Paste {
+    fn from(value: bool) -> Self {
+        if value { Self::Analyze } else { Self::Manual }
+    }
+}
+
+impl From<Paste> for bool {
+    fn from(value: Paste) -> Self {
+        value == Paste::Analyze
+    }
 }
 
 impl Default for Defaults {
@@ -75,6 +103,10 @@ impl Default for Defaults {
             directory: String::new(),
             bandwidth: 0,
             network: NETWORK,
+            ytdlp_path: String::new(),
+            ffmpeg_path: String::new(),
+            ffprobe_path: String::new(),
+            auto_analyze_paste: Paste::Manual,
         }
     }
 }
@@ -312,6 +344,10 @@ pub enum Msg {
     Bandwidth(String),
     Network(usize, String),
     Path(String),
+    YtDlp(String),
+    Ffmpeg(String),
+    Ffprobe(String),
+    AutoAnalyze(bool),
     Import,
     Export,
     Reset,
@@ -331,10 +367,22 @@ pub struct Settings {
     bandwidth: String,
     network: [String; 4],
     path: String,
+    ytdlp: String,
+    ffmpeg: String,
+    ffprobe: String,
+    auto_analyze_paste: Paste,
     notice: Option<Result<&'static str, Error>>,
 }
 
 impl Settings {
+    pub fn download_directory(&self) -> String {
+        self.directory.clone()
+    }
+
+    pub fn auto_analyze_paste(&self) -> bool {
+        self.auto_analyze_paste.into()
+    }
+
     pub fn load(cli: &mut Cli) -> Self {
         let notice = match Defaults::read(&cli.state) {
             Ok(values) => {
@@ -361,6 +409,10 @@ impl Settings {
             bandwidth: show_rate(defaults.bandwidth),
             network: defaults.network.map(|n| n.to_string()),
             path: String::new(),
+            ytdlp: defaults.ytdlp_path.clone(),
+            ffmpeg: defaults.ffmpeg_path.clone(),
+            ffprobe: defaults.ffprobe_path.clone(),
+            auto_analyze_paste: defaults.auto_analyze_paste,
             notice: None,
         }
     }
@@ -384,6 +436,10 @@ impl Settings {
             directory: self.directory.clone(),
             bandwidth: rate(&self.bandwidth)?,
             network: self.network.each_ref().map(|s| s.parse().unwrap_or(0)),
+            ytdlp_path: self.ytdlp.trim().to_owned(),
+            ffmpeg_path: self.ffmpeg.trim().to_owned(),
+            ffprobe_path: self.ffprobe.trim().to_owned(),
+            auto_analyze_paste: self.auto_analyze_paste,
         };
         values.validate()?;
         Ok(values)
@@ -418,9 +474,17 @@ impl App {
         match msg {
             Msg::Bandwidth(value) => s.bandwidth = value,
             Msg::Path(value) => s.path = value,
+            Msg::YtDlp(value) => s.ytdlp = value,
+            Msg::Ffmpeg(value) => s.ffmpeg = value,
+            Msg::Ffprobe(value) => s.ffprobe = value,
+            Msg::AutoAnalyze(value) => s.auto_analyze_paste = value.into(),
             Msg::Import | Msg::Export | Msg::Reset => s.backup(&msg, &self.cli.defaults),
             Msg::Applied(result) => {
+                let ok = result.is_ok();
                 s.notice = Some(result.map(|()| "Settings saved.").map_err(|_| Error::Apply));
+                if ok {
+                    return self.update_media(crate::media::Msg::CheckTools);
+                }
             }
             Msg::Save => {
                 if let Err(error) = s.apply(&mut self.cli) {
@@ -483,6 +547,12 @@ impl App {
             checkbox(s.extract)
                 .label("Automatically extract archives after download")
                 .on_toggle(Msg::Extract),
+            checkbox(s.auto_analyze_paste.into())
+                .label("Automatically analyze pasted media URLs")
+                .on_toggle(Msg::AutoAnalyze),
+            text_input("Explicit yt-dlp path (optional)", &s.ytdlp).on_input(Msg::YtDlp),
+            text_input("Explicit ffmpeg path (optional)", &s.ffmpeg).on_input(Msg::Ffmpeg),
+            text_input("Explicit ffprobe path (optional)", &s.ffprobe).on_input(Msg::Ffprobe),
         ]
         .spacing(10);
         let backup = column![

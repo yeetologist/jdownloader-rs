@@ -10,7 +10,7 @@ const JOBS: &str = "CREATE TABLE checkpoints (\
     prefix INTEGER NOT NULL CHECK (prefix >= 0 AND prefix <= total), \
     generation INTEGER NOT NULL CHECK (generation > 0)) STRICT";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct JobId(pub u64);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

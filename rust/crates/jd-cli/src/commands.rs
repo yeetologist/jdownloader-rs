@@ -14,6 +14,8 @@ pub const USAGE: &str =
        jd-cli [--state DIR] check ID
        jd-cli [--state DIR] add-links SELECTION [--package NAME]
        jd-cli [--state DIR] remove-links SELECTION
+       jd-cli [--state DIR] filtered|clear-filtered
+       jd-cli [--state DIR] restore-filtered SELECTION
        jd-cli [--state DIR] edit-package NAME [--name NAME] [--folder DIR] [--priority INTEGER]
        jd-cli [--state DIR] remove-package NAME
        jd-cli [--state DIR] unbind JOB_ID

@@ -16,14 +16,17 @@ mkdir "$work/downloads"
 (cd "$work/downloads" && "$desktop_bin" --state "$work/queue")
 ```
 
-Alternatively, install `jd-cli` beside `jd-desktop` and leave `JD_CLI` unset. The override must be an absolute path to a trusted executable. On Windows use the `.exe` binaries. The default state directory is `.jd-state` in the working directory. For persistent use, choose a dedicated private directory outside the downloads folder and pass the same `--state DIR` to both programs. Unpackaged downloads go to the **working directory**, not the executable directory. The CLI stores URLs and paths in plaintext; never enter secrets.
+Alternatively, install `jd-cli` beside `jd-desktop` and leave `JD_CLI` unset. The override must be an absolute path to a trusted executable. On Windows use the `.exe` binaries. The default state directory is `.jd-state` in the working directory. For persistent use, choose a dedicated private directory outside the downloads folder and pass the same `--state DIR` to both programs. By default, unpackaged downloads go to the **working directory**, not the executable directory. The CLI stores URLs and paths in plaintext; never enter secrets.
 
 ## Workflow
 
 - **LinkGrabber:** type a URL or use Paste to replace the masked input with text or HTML (up to 1 MiB). Collect sends it to `grab -` over stdin for local extraction. Fetch Bunkr instead passes a single public album or file address to `grab` on the command line and contacts the site. Query strings and fragments are not displayed. Check the inbox before queueing; resolving file pages can also contact the site.
+- **Preview** is local. Search the inbox, select rows and queue or remove the selection. Check remote metadata and edit the destination or package for a single link.
 - **Queue** promotes one link. Queue all and Clear inbox require a CLI with `add-links all` and `remove-links all`. Clearing needs a second click. Promotion and starting transfers are separate operations.
-- **Downloads:** Start queue runs `start`. The GUI polls `status` once a second during its run. Pause and Cancel are cooperative requests; wait for confirmation in the job state. After the run exits, Resume requeues paused or failed jobs; press Start queue again. Closing the window is not a stop request. Wait for the run to finish before exiting.
-- **Packages:** inspect priorities, names and folders. Use the CLI to create packages and assign jobs. Refresh reloads the catalog, inbox and packages while idle. Avoid concurrent catalog changes from another process. Raw CLI diagnostics are suppressed to keep sensitive input out of errors.
+- **Downloads:** filter by file, state or `#ID`, sort, change pages, use row menus or select jobs for bulk actions. Start queue runs `start`. The GUI polls `status` once a second during its run. Pause and Cancel are cooperative requests; wait for confirmation in the job state. After the run exits, Resume requeues paused or failed jobs; press Start queue again. Closing the window is not a stop request. Wait for the run to finish before exiting.
+- **Packages:** create, edit, rename or remove packages, browse folders, set priority and unbind jobs. Refresh reloads the catalog, inbox and packages while idle. Avoid concurrent catalog changes from another process. Raw CLI diagnostics are suppressed to keep sensitive input out of errors.
+- **Activity:** start the background CLI worker, check its status or request a graceful stop after its current batch. This worker uses CLI defaults, not desktop queue settings, and is intended to outlive the window. No OS service is installed. Check status after stopping and refresh the catalog. In history, confirm removal twice to release a completed or cancelled job, preserving the output file and history.
+- **Settings:** preview light or dark mode and save it with job, host and connection limits, a default destination and optional archive extraction for foreground queue starts. Revert discards unsaved changes. The settings file is `desktop-settings.json` inside the state directory.
 
 ## Headless checks
 

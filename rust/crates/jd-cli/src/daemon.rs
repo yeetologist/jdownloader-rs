@@ -1,7 +1,7 @@
 use crate::{Error, commands, queued};
 use std::{
     fs::{File, TryLockError},
-    io,
+    io::{self, Read},
     path::Path,
     time::{Duration, Instant, SystemTime},
 };
@@ -58,6 +58,7 @@ fn stamp(path: &Path) -> io::Result<Option<(SystemTime, u64)>> {
 }
 
 pub async fn run(root: &Path) -> Result<(), Error> {
+    defaults(root)?;
     let control = control(root)?;
     let _instance = claim(root)?.ok_or(Error::DaemonRunning)?;
     control.set_len(0)?;
@@ -68,7 +69,7 @@ pub async fn run(root: &Path) -> Result<(), Error> {
         if let Some(db) = stamp(&root.join("catalog.db"))? {
             let revision = (db, stamp(&root.join("catalog.db-wal"))?);
             if previous != Some(revision) || checked.elapsed() >= Duration::from_secs(30) {
-                let command = commands::start(&mut std::iter::empty())?;
+                let command = defaults(root)?;
                 match queued::locked(root, command).await {
                     Ok(()) | Err(Error::Failed) => {
                         previous = Some(revision);
@@ -84,4 +85,99 @@ pub async fn run(root: &Path) -> Result<(), Error> {
         }
     }
     Ok(())
+}
+
+#[derive(serde::Deserialize)]
+struct Settings {
+    version: u8,
+    jobs: u16,
+    per_host: u16,
+    connections: u16,
+    #[serde(default)]
+    extract: bool,
+}
+
+fn defaults(root: &Path) -> Result<commands::Command, Error> {
+    const MAX: u64 = 32 * 1024;
+    let path = root.join("desktop-settings.json");
+    match path.symlink_metadata() {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Ok(commands::start(&mut std::iter::empty())?);
+        }
+        Err(error) => return Err(error.into()),
+        Ok(meta) if !meta.is_file() || meta.len() > MAX => return Err(Error::DaemonSettings),
+        Ok(_) => (),
+    }
+    let mut bytes = Vec::new();
+    File::open(path)?.take(MAX + 1).read_to_end(&mut bytes)?;
+    let saved: Settings = serde_json::from_slice(&bytes).map_err(|_| Error::DaemonSettings)?;
+    if !matches!(saved.version, 1 | 2) || bytes.len() as u64 > MAX {
+        return Err(Error::DaemonSettings);
+    }
+    let mut args = vec![
+        "--jobs".into(),
+        saved.jobs.to_string(),
+        "--per-host".into(),
+        saved.per_host.to_string(),
+        "--connections".into(),
+        saved.connections.to_string(),
+    ];
+    if saved.extract {
+        args.push("--extract".into());
+    }
+    commands::start(&mut args.into_iter().map(Into::into)).map_err(|_| Error::DaemonSettings)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use commands::Command::Start;
+    use std::fs;
+
+    #[test]
+    fn reloads_valid_limits_and_rejects_invalid_snapshots() -> Result<(), Error> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let path = root.join("desktop-settings.json");
+        assert!(matches!(
+            defaults(root)?,
+            Start {
+                jobs: 3,
+                extract: false,
+                ..
+            }
+        ));
+        let valid =
+            r#"{"version":1,"jobs":5,"per_host":2,"connections":4,"extract":true,"light":false}"#;
+        fs::write(&path, valid.replace(":1", ":2"))?;
+        assert!(matches!(
+            defaults(root)?,
+            Start {
+                jobs: 5,
+                extract: true,
+                ..
+            }
+        ));
+        fs::write(&path, valid)?;
+        assert!(matches!(
+            defaults(root)?,
+            Start {
+                jobs: 5,
+                per_host: 2,
+                connections: 4,
+                extract: true,
+                ..
+            }
+        ));
+        for invalid in [
+            valid.replace(":5", ":256"),
+            valid.replace(":1", ":99"),
+            "{".into(),
+            " ".repeat(32769),
+        ] {
+            fs::write(&path, invalid)?;
+            assert!(matches!(defaults(root), Err(Error::DaemonSettings)));
+        }
+        Ok(())
+    }
 }

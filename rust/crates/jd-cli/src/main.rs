@@ -60,6 +60,10 @@ enum Error {
     Promotion(u8),
     #[error("daemon already running")]
     DaemonRunning,
+    #[error(
+        "invalid desktop-settings.json; repair the saved queue defaults before starting the daemon"
+    )]
+    DaemonSettings,
     #[error("queue busy")]
     QueueBusy,
     #[error("one or more downloads failed")]

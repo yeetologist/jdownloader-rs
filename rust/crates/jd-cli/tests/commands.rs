@@ -371,3 +371,16 @@ fn parses_schedule_and_watch_subcommands() -> Result<(), Error> {
     assert!(matches!(w.command, Command::Watch(ref v) if v.len() == 1));
     Ok(())
 }
+
+#[test]
+fn parses_rules_subcommand() -> Result<(), Error> {
+    let args = parsed(&["--state", "/tmp/state", "rules", "list"])?;
+    assert_eq!(args.root, std::path::Path::new("/tmp/state"));
+    match args.command {
+        Command::Rules(rest) => {
+            assert_eq!(rest, vec![OsString::from("list")]);
+        }
+        _ => return Err(Error::Usage),
+    }
+    Ok(())
+}

@@ -82,6 +82,10 @@ pub async fn run(args: Args) -> Result {
             return Ok(());
         }
         Command::Temporary(path) => return crate::temporary(path),
+        Command::Rules(rule_args) => {
+            let root = directory(&args.root)?;
+            return crate::automation::run(&root, rule_args);
+        }
         _ => (),
     }
     let root = directory(&args.root)?;
@@ -333,40 +337,8 @@ async fn dispatch(root: &Path, command: Command, global: Control) -> Result {
                 println!("{} {:?} {}", job.id.0, job.state, job.output.display());
             }
         }
-        Command::Start {
-            jobs: limit,
-            per_host,
-            connections,
-            extract,
-            timeouts,
-            retry,
-        } => {
-            let has_mirrors = root.join("mirrors.db").exists();
-            if !has_mirrors && !jobs.iter().any(|job| job.state == State::Queued) {
-                return Ok(());
-            }
-            let plan = Plan::load(root, &catalog, limit, global).await?;
-            let runtime = transfer::Runtime {
-                limits: Limits::open(root)?,
-                monitor,
-                connections,
-                extract,
-                timeouts,
-                retry,
-            };
-            let mirrored = if root.join("mirrors.db").exists() {
-                crate::mirrors::run_groups(root, &runtime).await
-            } else {
-                Ok(())
-            };
-            let outcome = if jobs.iter().any(|job| job.state == State::Queued) {
-                start(root, &catalog, jobs, limit, per_host, &runtime, &plan)
-            } else {
-                Ok(())
-            };
-            plan.settle(&catalog).await?;
-            mirrored?;
-            outcome?;
+        command @ Command::Start { .. } => {
+            begin(root, &catalog, jobs, monitor, command, global).await?;
         }
         command => {
             let (id, to) = match command {
@@ -385,6 +357,55 @@ async fn dispatch(root: &Path, command: Command, global: Control) -> Result {
             println!("{id} {to:?}");
         }
     }
+    Ok(())
+}
+
+async fn begin(
+    root: &Path,
+    catalog: &Catalog,
+    jobs: Vec<Job>,
+    monitor: Monitor,
+    command: Command,
+    global: Control,
+) -> Result {
+    let Command::Start {
+        jobs: limit,
+        per_host,
+        connections,
+        extract,
+        timeouts,
+        retry,
+    } = command
+    else {
+        return Err(Error::Usage);
+    };
+    let has_mirrors = root.join("mirrors.db").exists();
+    if !has_mirrors && !jobs.iter().any(|job| job.state == State::Queued) {
+        return Ok(());
+    }
+    let plan = Plan::load(root, catalog, limit, global).await?;
+    let runtime = transfer::Runtime {
+        limits: Limits::open(root)?,
+        monitor,
+        connections,
+        extract,
+        timeouts,
+        retry,
+    };
+    let mirrored = if root.join("mirrors.db").exists() {
+        crate::mirrors::run_groups(root, &runtime).await
+    } else {
+        Ok(())
+    };
+    let outcome = if jobs.iter().any(|job| job.state == State::Queued) {
+        start(root, catalog, jobs, limit, per_host, &runtime, &plan)
+    } else {
+        Ok(())
+    };
+    plan.settle(catalog).await?;
+    plan.automate(root, catalog).await?;
+    mirrored?;
+    outcome?;
     Ok(())
 }
 
@@ -526,9 +547,24 @@ pub(crate) struct Plan {
     media: HashMap<JobId, jd_download::catalog::MediaJobRecord>,
     gates: std::sync::Arc<crate::media::MediaExecutionGates>,
     slots: usize,
+    ran: std::sync::Mutex<Vec<(Job, State)>>,
 }
 
 impl Plan {
+    async fn automate(&self, root: &Path, catalog: &Catalog) -> Result {
+        let ran = std::mem::take(
+            &mut *self
+                .ran
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+        let jobs: Vec<Job> = ran.iter().map(|(job, _)| job.clone()).collect();
+        let outcomes: Vec<(JobId, State)> =
+            ran.iter().map(|(job, state)| (job.id, *state)).collect();
+        crate::automation::dispatch_queue_batch(root, catalog, &jobs, &self.bindings, &outcomes)
+            .await
+    }
+
     async fn settle(&self, catalog: &Catalog) -> Result {
         self.live.finish(&self.live.attempted()).await?;
         let jobs = catalog.list().await?;
@@ -555,6 +591,7 @@ impl Plan {
                 .collect(),
             gates: std::sync::Arc::default(),
             slots,
+            ran: std::sync::Mutex::default(),
         })
     }
 }
@@ -609,6 +646,10 @@ fn activate(
         state,
         result.as_ref().map_or(&job.output, |p| p),
     );
+    plan.ran
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .push((job.clone(), state));
     Finished::Done(state, result)
 }
 

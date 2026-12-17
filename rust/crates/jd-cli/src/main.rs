@@ -1,4 +1,5 @@
 mod activation;
+mod automation;
 mod collection;
 mod commands;
 mod daemon;
@@ -63,6 +64,8 @@ enum Error {
     Bulk(#[from] jd_download::bulk::Error),
     #[error(transparent)]
     Archive(#[from] jd_download::archive::Error),
+    #[error(transparent)]
+    Automation(#[from] jd_download::automation::AutomationError),
     #[error(transparent)]
     Metadata(#[from] jd_download::metadata::Error),
     #[error(transparent)]

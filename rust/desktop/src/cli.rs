@@ -385,6 +385,11 @@ impl Cli {
         self.call(&refs, None, Error::Control).await
     }
 
+    pub async fn rules(&self, args: &[String]) -> Result<String, Error> {
+        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        self.call(&refs, None, Error::Control).await
+    }
+
     pub async fn queue_command(&self, args: &[String]) -> Result<String, Error> {
         let mut owned = Vec::with_capacity(args.len() + 1);
         owned.push("queue".to_owned());
@@ -724,6 +729,53 @@ mod tests {
         assert_eq!(app.model.data.links[0].name, "example.test/a.bin");
         assert_eq!(app.model.data.filtered.len(), 1);
         assert!(app.inbox.clipboard.counting());
+    }
+
+    #[test]
+    #[ignore = "requires JD_DESKTOP_TEST_CLI pointing at a built jd-cli"]
+    fn automation_editor_saves_toggles_and_lists_rules_via_cli() {
+        use crate::automation::{
+            ActionKind, AutomationEditorState, AutomationMessage as M, parse_rules,
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let cli = Cli {
+            path: PathBuf::from(env::var_os("JD_DESKTOP_TEST_CLI").unwrap())
+                .canonicalize()
+                .unwrap(),
+            ..Cli::isolated(dir.path())
+        };
+        let mut editor = AutomationEditorState::default();
+        for message in [
+            M::IdChanged("pause-1".into()),
+            M::NameChanged("Pause on failure".into()),
+            M::TriggerSelected(crate::automation::TriggerChoice::TransferFailed),
+            M::ActionKindSelected(ActionKind::PauseQueue),
+            M::ActionParam("check network".into()),
+            M::EnabledToggled(true),
+        ] {
+            editor.update(message);
+        }
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let save = editor.cli_args(&M::SaveDraft).unwrap();
+            cli.rules(&save).await.unwrap();
+            let rows = parse_rules(&cli.rules(&["rules".into(), "list".into()]).await.unwrap());
+            assert_eq!(rows.len(), 1);
+            assert!(rows[0].enabled);
+            assert_eq!(rows[0].name, "Pause on failure");
+            let toggle = editor
+                .cli_args(&M::ToggleRule {
+                    id: "pause-1".into(),
+                    enabled: false,
+                })
+                .unwrap();
+            cli.rules(&toggle).await.unwrap();
+            let rows = parse_rules(&cli.rules(&["rules".into(), "list".into()]).await.unwrap());
+            assert!(!rows[0].enabled);
+        });
     }
 
     #[test]

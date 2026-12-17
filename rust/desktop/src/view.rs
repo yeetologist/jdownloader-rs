@@ -42,7 +42,8 @@ impl App {
                 column![
                     self.integration(),
                     self.settings(),
-                    self.media_tools_panel()
+                    self.media_tools_panel(),
+                    self.automation_panel()
                 ]
                 .spacing(16),
             )

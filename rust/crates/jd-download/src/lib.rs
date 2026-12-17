@@ -1,6 +1,7 @@
 pub mod archive;
 pub mod assembly;
 pub mod atomic;
+pub mod automation;
 pub mod backoff;
 pub mod bandwidth;
 pub mod bulk;

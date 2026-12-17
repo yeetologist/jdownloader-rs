@@ -4,11 +4,104 @@ use crate::{
     publish::validate_name,
     transport::Client,
 };
-use http::{HeaderMap, StatusCode};
+use http::{HeaderMap, StatusCode, header};
 use percent_encoding::percent_decode_str;
 use reqwest::Url;
 use serde_json::Value;
-use std::io::Read;
+use std::{fmt, io::Read};
+
+const MAINTENANCE: [&str; 4] = [
+    "maintenance-vid.mp4",
+    "maintenance-kek-bunkr.webm",
+    "maintenance.mp4",
+    "maint.mp4",
+];
+const MARGIN: u64 = 300;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Failure {
+    Html,
+    Json,
+    Text,
+    Maintenance,
+    Disabled,
+    Expired,
+}
+
+impl fmt::Display for Failure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Html => "Bunkr CDN returned an HTML page instead of media",
+            Self::Json => "Bunkr CDN returned a JSON error instead of media",
+            Self::Text => "Bunkr CDN returned text instead of media",
+            Self::Maintenance => "Bunkr media temporarily unavailable due to server maintenance",
+            Self::Disabled => "Bunkr download temporarily disabled by the server",
+            Self::Expired => "Bunkr signed link expired",
+        })
+    }
+}
+
+impl std::error::Error for Failure {}
+
+fn media_type(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get(header::CONTENT_TYPE)
+        .map(|v| String::from_utf8_lossy(v.as_bytes()).to_ascii_lowercase())
+}
+
+fn page_failure(text: &str, fallback: Failure) -> Failure {
+    let text = text.to_ascii_lowercase();
+    if text.contains("down_disabled") {
+        Failure::Disabled
+    } else if text.contains("under maintenance") || text.contains("ongoing server maintenance") {
+        Failure::Maintenance
+    } else {
+        fallback
+    }
+}
+
+pub fn check(response: Response) -> Result<Response, Failure> {
+    if !response.status().is_success() {
+        return Ok(response);
+    }
+    let kind = media_type(response.headers()).unwrap_or_default();
+    let failure = if kind.contains("html") {
+        Failure::Html
+    } else if kind.contains("json") {
+        Failure::Json
+    } else if kind.starts_with("text/") || kind.contains("xml") {
+        Failure::Text
+    } else {
+        return Ok(response);
+    };
+    let mut bytes = Vec::new();
+    let _ = response.into_body().take(65536).read_to_end(&mut bytes);
+    match failure {
+        Failure::Html | Failure::Text => {
+            Err(page_failure(&String::from_utf8_lossy(&bytes), failure))
+        }
+        other => Err(other),
+    }
+}
+
+#[must_use]
+pub fn expiry(url: &Url) -> Option<u64> {
+    let mut values = url.query_pairs().filter(|(k, _)| k == "ex");
+    let value = values.next()?.1.parse().ok();
+    values.next().is_none().then_some(value).flatten()
+}
+
+#[must_use]
+pub fn stale(url: &Url, now: u64) -> bool {
+    expiry(url).is_some_and(|ex| ex <= now.saturating_add(MARGIN))
+}
+
+#[must_use]
+pub fn maintenance(url: &Url) -> bool {
+    url.path_segments()
+        .and_then(Iterator::last)
+        .is_some_and(|leaf| MAINTENANCE.iter().any(|m| leaf.eq_ignore_ascii_case(m)))
+}
 
 pub struct File {
     media: Url,
@@ -38,7 +131,9 @@ fn button(input: &str, base: &Url) -> Result<u64, Error> {
 
 fn json(response: std::io::Result<Response>) -> Result<Value, Error> {
     let response = response.map_err(|_| Error::Service)?;
-    if response.status() != StatusCode::OK {
+    if response.status() != StatusCode::OK
+        || media_type(response.headers()).is_some_and(|kind| !kind.contains("json"))
+    {
         return Err(Error::Service);
     }
     let mut bytes = Vec::new();
@@ -50,14 +145,30 @@ fn json(response: std::io::Result<Response>) -> Result<Value, Error> {
     if bytes.len() > 65536 {
         return Err(Error::Service);
     }
-    serde_json::from_slice(&bytes).map_err(|_| Error::Service)
+    let value: Value = serde_json::from_slice(&bytes).map_err(|_| Error::Service)?;
+    if !value.is_object()
+        || value.get("error").is_some_and(|e| !e.is_null())
+        || value.get("success") == Some(&Value::Bool(false))
+        || value.get("status") == Some(&Value::Bool(false))
+    {
+        return Err(Error::Service);
+    }
+    Ok(value)
 }
 
 impl File {
     pub fn resolve(input: &str, base: &Url) -> Result<Self, Error> {
-        let id = button(input, base)?;
         let client = Client::new().map_err(|_| Error::Service)?;
-        Self::parse(&json(client.bunkr_metadata(id))?)
+        Self::resolve_with(input, base, |id| client.bunkr_metadata(id))
+    }
+
+    pub fn resolve_with(
+        input: &str,
+        base: &Url,
+        metadata: impl FnOnce(u64) -> std::io::Result<Response>,
+    ) -> Result<Self, Error> {
+        let id = button(input, base)?;
+        Self::parse(&json(metadata(id))?)
     }
 
     fn parse(data: &Value) -> Result<Self, Error> {
@@ -93,7 +204,7 @@ impl File {
         }
         let mut media = Url::parse(origin).map_err(|_| Error::NoMedia)?;
         media.set_path(&path);
-        if !grab::media_path(&media) {
+        if !grab::media_path(&media) || maintenance(&media) {
             return Err(Error::NoMedia);
         }
         let leaf = path.rsplit('/').next().ok_or(Error::NoMedia)?;
@@ -127,18 +238,38 @@ impl File {
             Url::parse("https://glb-apisign.cdn.cr/sign").map_err(|_| Error::Service)?;
         endpoint.query_pairs_mut().append_pair("path", &self.path);
         let client = Client::new().map_err(|_| Error::Service)?;
-        self.signed(&json(client.get(endpoint.as_str(), &HeaderMap::new()))?)
+        self.sign_with(|| client.get(endpoint.as_str(), &HeaderMap::new()))
+    }
+
+    pub fn sign_with(
+        &self,
+        send: impl FnOnce() -> std::io::Result<Response>,
+    ) -> Result<Url, Error> {
+        self.signed(&json(send())?)
+    }
+
+    #[must_use]
+    pub fn media(&self) -> &Url {
+        &self.media
     }
 
     fn signed(&self, reply: &Value) -> Result<Url, Error> {
         let token = reply["token"]
             .as_str()
-            .filter(|s| !s.is_empty() && s.len() <= 1024 && !s.chars().any(char::is_control))
+            .filter(|s| {
+                !s.is_empty()
+                    && s.len() <= 1024
+                    && !s.chars().any(|c| c.is_control() || c.is_whitespace())
+            })
             .ok_or(Error::Service)?;
-        let expiry = reply["ex"]
-            .as_u64()
-            .filter(|n| *n > 0)
-            .ok_or(Error::Service)?;
+        let expiry = match &reply["ex"] {
+            Value::String(s) if !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()) => {
+                s.parse().ok()
+            }
+            other => other.as_u64(),
+        }
+        .filter(|n| *n > 0)
+        .ok_or(Error::Service)?;
         let mut url = self.media.clone();
         url.query_pairs_mut()
             .append_pair("n", &self.name)

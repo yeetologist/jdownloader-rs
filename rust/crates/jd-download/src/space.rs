@@ -36,6 +36,13 @@ pub fn decide(needed: u64, reserved: u64, available: u64) -> Result<(), Shortage
 }
 
 pub fn reserve_all(demands: &[(&Path, u64)]) -> io::Result<Held> {
+    reserve_with(demands, |dir| fs4::available_space(dir))
+}
+
+fn reserve_with(
+    demands: &[(&Path, u64)],
+    free: impl Fn(&Path) -> io::Result<u64>,
+) -> io::Result<Held> {
     let groups = combine(demands)?;
     let mut ledger = LEDGER.lock().unwrap_or_else(PoisonError::into_inner);
     let mut planned = Vec::with_capacity(groups.len());
@@ -44,7 +51,7 @@ pub fn reserve_all(demands: &[(&Path, u64)]) -> io::Result<Held> {
             continue;
         };
         let dev = device(dir)?;
-        let available = fs4::available_space(dir)?;
+        let available = free(dir)?;
         decide(needed, outstanding(&ledger, dev), available)
             .map_err(|shortage| io::Error::new(ErrorKind::StorageFull, shortage))?;
         planned.push((dev, needed));
@@ -176,17 +183,14 @@ mod tests {
     #[test]
     fn joint_demands_fail_where_each_alone_fits() -> io::Result<()> {
         let dir = tempfile::tempdir()?;
-        let available = fs4::available_space(dir.path())?;
-        let Some(room) = available.checked_sub(FORCED_FREE) else {
-            return Ok(());
-        };
-        let half = room / 2 + 1;
-        let first = reserve_all(&[(dir.path(), half)])?;
-        let second = reserve_all(&[(dir.path(), half)]);
+        let free = |_: &Path| Ok(FORCED_FREE + 1000);
+        let first = reserve_with(&[(dir.path(), 600)], free)?;
+        let second = reserve_with(&[(dir.path(), 600)], free);
         assert_eq!(second.err().map(|e| e.kind()), Some(ErrorKind::StorageFull));
         drop(first);
-        let again = reserve_all(&[(dir.path(), half)]);
-        assert!(again.is_ok() || fs4::available_space(dir.path())? < available);
+        let again = reserve_with(&[(dir.path(), 600)], free)?;
+        assert!(reserve_with(&[(dir.path(), 400)], free).is_ok());
+        drop(again);
         Ok(())
     }
 }

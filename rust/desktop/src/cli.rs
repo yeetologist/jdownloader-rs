@@ -229,6 +229,13 @@ impl Cli {
         Ok(data)
     }
 
+    pub async fn limit(&self) -> Result<(), Error> {
+        let args = self.defaults.limit_args();
+        let args: Vec<_> = args.iter().map(String::as_str).collect();
+        self.call(&args, None, Error::Control).await?;
+        Ok(())
+    }
+
     pub async fn status(&self) -> Result<Vec<Job>, Error> {
         self.call(&["status"], None, Error::Snapshot)
             .await?
@@ -365,8 +372,9 @@ mod tests {
             ..Cli::isolated(dir.path())
         };
         let (mut app, _) = crate::App::boot(cli.clone());
-        app.update_settings(Msg::Directory(downloads.display().to_string()));
-        app.update_settings(Msg::Save);
+        let _ = app.update_settings(Msg::Directory(downloads.display().to_string()));
+        let _ = app.update_settings(Msg::Bandwidth("750KiB".into()));
+        let _ = app.update_settings(Msg::Save);
         let (app, _) = crate::App::boot(cli);
         let cli = app.cli;
         tokio::runtime::Builder::new_current_thread()
@@ -374,6 +382,13 @@ mod tests {
             .build()
             .unwrap()
             .block_on(async {
+                cli.limit().await.unwrap();
+                assert_eq!(
+                    std::fs::read_to_string(cli.state.join("bandwidth"))
+                        .unwrap()
+                        .trim(),
+                    "768000"
+                );
                 cli.run(
                     Command::Grab,
                     "https://example.test/a.bin\nhttps://example.test/b.bin".into(),

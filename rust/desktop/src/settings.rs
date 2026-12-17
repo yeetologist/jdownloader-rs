@@ -1,7 +1,7 @@
 use crate::{App, Cli, Message, cli};
 use iced::{
     Alignment::Center,
-    Element, Fill,
+    Element, Fill, Task,
     widget::{button, checkbox, column, container, row, scrollable, text, text_input},
 };
 use serde::{Deserialize, Serialize};
@@ -12,7 +12,7 @@ use std::{
 };
 
 const FILE: &str = "desktop-settings.json";
-const VERSION: u8 = 1;
+const VERSION: u8 = 2;
 const MAX_BYTES: u64 = 32 * 1024;
 
 #[derive(Debug, thiserror::Error)]
@@ -29,6 +29,12 @@ enum Error {
     Total,
     #[error("Use an existing absolute folder outside state, without symlinks or parent steps.")]
     Directory,
+    #[error("Enter a bandwidth limit such as 0, 512KiB or 5MB. Zero means unlimited.")]
+    Bandwidth,
+    #[error("Enter an absolute path to a settings file of at most 32 KiB, without symlinks.")]
+    Backup,
+    #[error("Settings saved, but the CLI rejected the bandwidth limit. Save again to retry.")]
+    Apply,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -42,6 +48,8 @@ pub struct Defaults {
     per_host: u16,
     connections: u16,
     directory: String,
+    #[serde(default)]
+    bandwidth: u64,
 }
 
 impl Default for Defaults {
@@ -54,8 +62,42 @@ impl Default for Defaults {
             per_host: 1,
             connections: 1,
             directory: String::new(),
+            bandwidth: 0,
         }
     }
+}
+
+fn rate(input: &str) -> Result<u64, Error> {
+    let input = input.trim();
+    let digits = input.bytes().take_while(u8::is_ascii_digit).count();
+    let (number, unit) = input.split_at(digits);
+    let unit = unit.trim().to_ascii_lowercase();
+    let factor: u64 = match unit.strip_suffix("/s").unwrap_or(&unit) {
+        "" | "b" => 1,
+        "kb" => 1_000,
+        "mb" => 1_000_000,
+        "gb" => 1_000_000_000,
+        "kib" => 1 << 10,
+        "mib" => 1 << 20,
+        "gib" => 1 << 30,
+        _ => return Err(Error::Bandwidth),
+    };
+    number
+        .parse::<u64>()
+        .ok()
+        .and_then(|n| n.checked_mul(factor))
+        .ok_or(Error::Bandwidth)
+}
+
+fn show_rate(bytes: u64) -> String {
+    [(1 << 30, "GiB"), (1 << 20, "MiB"), (1 << 10, "KiB")]
+        .into_iter()
+        .chain([(1_000_000_000, "GB"), (1_000_000, "MB"), (1_000, "kB")])
+        .find(|(unit, _)| bytes != 0 && bytes.is_multiple_of(*unit))
+        .map_or_else(
+            || bytes.to_string(),
+            |(unit, name)| format!("{}{name}", bytes / unit),
+        )
 }
 
 impl Defaults {
@@ -78,6 +120,20 @@ impl Defaults {
             args.push("--extract".into());
         }
         args
+    }
+
+    pub fn limit_args(&self) -> [String; 2] {
+        ["limit".into(), self.bandwidth.to_string()]
+    }
+
+    fn decode(data: &[u8]) -> Result<Self, Error> {
+        let mut settings: Self = serde_json::from_slice(data).map_err(|_| Error::Format)?;
+        if !(1..=VERSION).contains(&settings.version) {
+            return Err(Error::Format);
+        }
+        settings.version = VERSION;
+        settings.validate().map_err(|_| Error::Format)?;
+        Ok(settings)
     }
 
     fn validate(&self) -> Result<(), Error> {
@@ -147,11 +203,35 @@ impl Defaults {
             Ok(m) if m.is_file() && m.len() <= MAX_BYTES => (),
             _ => return Err(Error::Storage),
         }
-        let file = fs::File::open(path).map_err(|_| Error::Storage)?;
-        let settings: Self =
-            serde_json::from_reader(file.take(MAX_BYTES)).map_err(|_| Error::Format)?;
-        settings.validate().map_err(|_| Error::Format)?;
-        Ok(settings)
+        Self::decode(&bounded(&path).map_err(|_| Error::Storage)?)
+    }
+
+    fn import(path: &Path) -> Result<Self, Error> {
+        if !path.is_absolute() || !path.symlink_metadata().is_ok_and(|m| m.is_file()) {
+            return Err(Error::Backup);
+        }
+        let data = bounded(path).map_err(|_| Error::Backup)?;
+        if data.len() as u64 > MAX_BYTES {
+            return Err(Error::Backup);
+        }
+        Self::decode(&data)
+    }
+
+    fn export(&self, path: &Path) -> Result<(), Error> {
+        self.validate()?;
+        let parent = path.parent().ok_or(Error::Backup)?;
+        if !path.is_absolute()
+            || path.file_name().is_none()
+            || path.symlink_metadata().is_ok_and(|m| !m.is_file())
+            || !parent.symlink_metadata().is_ok_and(|m| m.is_dir())
+        {
+            return Err(Error::Backup);
+        }
+        let mut file = tempfile::NamedTempFile::new_in(parent).map_err(|_| Error::Backup)?;
+        serde_json::to_writer_pretty(&mut file, self).map_err(|_| Error::Backup)?;
+        file.as_file().sync_all().map_err(|_| Error::Backup)?;
+        file.persist(path).map_err(|_| Error::Backup)?;
+        Ok(())
     }
 
     fn save(&self, state: &Path) -> Result<(), Error> {
@@ -176,6 +256,14 @@ impl Defaults {
     }
 }
 
+fn bounded(path: &Path) -> io::Result<Vec<u8>> {
+    let mut data = Vec::new();
+    fs::File::open(path)?
+        .take(MAX_BYTES + 1)
+        .read_to_end(&mut data)?;
+    Ok(data)
+}
+
 #[derive(Clone)]
 pub enum Msg {
     Light(bool),
@@ -184,8 +272,14 @@ pub enum Msg {
     Host(String),
     Connections(String),
     Directory(String),
+    Bandwidth(String),
+    Path(String),
+    Import,
+    Export,
+    Reset,
     Save,
     Revert,
+    Applied(Result<(), cli::Error>),
 }
 
 pub struct Settings {
@@ -195,7 +289,9 @@ pub struct Settings {
     per_host: String,
     connections: String,
     directory: String,
-    notice: Option<Result<(), Error>>,
+    bandwidth: String,
+    path: String,
+    notice: Option<Result<&'static str, Error>>,
 }
 
 impl Settings {
@@ -221,11 +317,20 @@ impl Settings {
             per_host,
             connections,
             directory: defaults.directory.clone(),
+            bandwidth: show_rate(defaults.bandwidth),
+            path: String::new(),
             notice: None,
         }
     }
 
-    fn apply(&self, cli: &mut Cli) -> Result<(), Error> {
+    fn fill(&mut self, defaults: &Defaults, notice: &'static str) {
+        let path = std::mem::take(&mut self.path);
+        *self = Self::from(defaults);
+        self.path = path;
+        self.notice = Some(Ok(notice));
+    }
+
+    fn values(&self) -> Result<Defaults, Error> {
         let values = Defaults {
             version: VERSION,
             light: self.light,
@@ -234,71 +339,122 @@ impl Settings {
             per_host: self.per_host.parse().map_err(|_| Error::Limits)?,
             connections: self.connections.parse().map_err(|_| Error::Limits)?,
             directory: self.directory.clone(),
+            bandwidth: rate(&self.bandwidth)?,
         };
+        values.validate()?;
+        Ok(values)
+    }
+
+    fn apply(&self, cli: &mut Cli) -> Result<(), Error> {
+        let values = self.values()?;
         values.save(&cli.state)?;
         cli.defaults = values;
         Ok(())
     }
+
+    fn backup(&mut self, msg: &Msg, defaults: &Defaults) {
+        let path = PathBuf::from(self.path.trim());
+        match msg {
+            Msg::Import => match Defaults::import(&path) {
+                Ok(values) => self.fill(&values, "Imported. Review and save to apply."),
+                Err(error) => self.notice = Some(Err(error)),
+            },
+            Msg::Export => {
+                self.notice = Some(defaults.export(&path).map(|()| "Saved settings exported."));
+            }
+            _ => self.fill(&Defaults::default(), "Defaults restored. Save to apply."),
+        }
+    }
 }
 
 impl App {
-    pub fn update_settings(&mut self, msg: Msg) {
+    pub fn update_settings(&mut self, msg: Msg) -> Task<Message> {
         let s = &mut self.settings;
         s.notice = None;
         match msg {
+            Msg::Bandwidth(value) => s.bandwidth = value,
+            Msg::Path(value) => s.path = value,
+            Msg::Import | Msg::Export | Msg::Reset => s.backup(&msg, &self.cli.defaults),
+            Msg::Applied(result) => {
+                s.notice = Some(result.map(|()| "Settings saved.").map_err(|_| Error::Apply));
+            }
+            Msg::Save => {
+                if let Err(error) = s.apply(&mut self.cli) {
+                    s.notice = Some(Err(error));
+                    return Task::none();
+                }
+                let cli = self.cli.clone();
+                return Task::perform(async move { cli.limit().await }, |r| {
+                    Message::Settings(Msg::Applied(r))
+                });
+            }
             Msg::Light(light) => s.light = light,
             Msg::Extract(value) => s.extract = value,
             Msg::Jobs(value) => s.jobs = value,
             Msg::Host(value) => s.per_host = value,
             Msg::Connections(value) => s.connections = value,
             Msg::Directory(value) => s.directory = value,
-            Msg::Save => s.notice = Some(s.apply(&mut self.cli)),
             Msg::Revert => *s = Settings::from(&self.cli.defaults),
         }
+        Task::none()
     }
 
     pub fn settings(&self) -> Element<'_, Message> {
         let s = &self.settings;
-        let limit = |label: &'static str, value: &str, edit: fn(String) -> Msg| {
+        let field = |label: &'static str, value: &str, edit: fn(String) -> Msg| {
             column![text(label), text_input("", value).on_input(edit)]
                 .spacing(6)
                 .width(Fill)
         };
-        let limits = row![
-            limit("Parallel jobs (1–256)", &s.jobs, Msg::Jobs),
-            limit("Per host (1–256)", &s.per_host, Msg::Host),
-            limit(
+        let group = |title: &'static str, body: Element<'static, Msg>, hint: &'static str| {
+            container(column![text(title).size(18), body, text(hint).size(14)].spacing(10))
+                .padding(16)
+                .style(container::rounded_box)
+        };
+        let queue = row![
+            field("Parallel jobs (1–256)", &s.jobs, Msg::Jobs),
+            field("Per host (1–256)", &s.per_host, Msg::Host),
+            field(
                 "Connections per job (1–16)",
                 &s.connections,
                 Msg::Connections
             ),
         ]
         .spacing(16);
-        let queue = column![
-            text("Next queue start").size(18),
-            limits,
-            text("Jobs × connections must not exceed 256.").size(14),
+        let network = field("Global bandwidth limit", &s.bandwidth, Msg::Bandwidth);
+        let files = column![
+            text_input("Working directory", &s.directory).on_input(Msg::Directory),
             checkbox(s.extract)
                 .label("Automatically extract archives after download")
                 .on_toggle(Msg::Extract),
         ]
         .spacing(10);
-        let destination = column![
-            text("Default download directory").size(18),
-            text_input("Working directory", &s.directory).on_input(Msg::Directory),
-            text("Enter an existing absolute path or leave blank. Only newly queued, unpackaged links use this folder.").size(14),
+        let backup = column![
+            text_input("Absolute path to a settings JSON file", &s.path).on_input(Msg::Path),
+            row![
+                button("Import")
+                    .style(button::secondary)
+                    .on_press(Msg::Import),
+                button("Export saved")
+                    .style(button::secondary)
+                    .on_press(Msg::Export),
+                button("Reset to defaults")
+                    .style(button::secondary)
+                    .on_press(Msg::Reset),
+            ]
+            .spacing(10),
         ]
-        .spacing(8);
+        .spacing(10);
         let mut form = column![
             row![
                 text("Settings").size(22).width(Fill),
                 checkbox(s.light).label("Light theme").on_toggle(Msg::Light)
             ]
             .align_y(Center),
-            container(queue).padding(16).style(container::rounded_box),
-            container(destination)
-                .padding(16)
-                .style(container::rounded_box),
+            group("Queue", queue.into(), "Applies to the next queue start. Jobs × connections must not exceed 256."),
+            group("Network", network.into(), "Bytes per second, such as 512KiB or 5MB. Zero means unlimited. Saving applies it to the CLI immediately, including running transfers."),
+            group("Downloads", files.into(), "Default directory: an existing absolute path or blank. Only newly queued, unpackaged links use it."),
+            group("Backup", backup.into(), "Import and reset only fill the form; save to apply. Export writes the last saved settings."),
             row![
                 button("Save settings").on_press(Msg::Save),
                 button("Revert")
@@ -311,7 +467,7 @@ impl App {
         .padding([0, 14]);
         if let Some(result) = &s.notice {
             form = form.push(match result {
-                Ok(()) => text("Settings saved."),
+                Ok(notice) => text(*notice),
                 Err(error) => text(error.to_string()).style(text::danger),
             });
         }
@@ -328,17 +484,17 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let cli = Cli::isolated(dir.path());
         let (mut app, _) = crate::App::boot(cli.clone());
-        app.update_settings(Msg::Light(true));
-        app.update_settings(Msg::Extract(true));
-        app.update_settings(Msg::Jobs("8".into()));
-        app.update_settings(Msg::Host("2".into()));
-        app.update_settings(Msg::Connections("bad".into()));
-        app.update_settings(Msg::Save);
+        let _ = app.update_settings(Msg::Light(true));
+        let _ = app.update_settings(Msg::Extract(true));
+        let _ = app.update_settings(Msg::Jobs("8".into()));
+        let _ = app.update_settings(Msg::Host("2".into()));
+        let _ = app.update_settings(Msg::Connections("bad".into()));
+        let _ = app.update_settings(Msg::Save);
         assert_eq!(app.cli.defaults, Defaults::default());
-        app.update_settings(Msg::Connections("4".into()));
-        app.update_settings(Msg::Save);
-        app.update_settings(Msg::Light(false));
-        app.update_settings(Msg::Revert);
+        let _ = app.update_settings(Msg::Connections("4".into()));
+        let _ = app.update_settings(Msg::Save);
+        let _ = app.update_settings(Msg::Light(false));
+        let _ = app.update_settings(Msg::Revert);
         assert!(app.settings.light);
         let (restored, _) = crate::App::boot(cli);
         assert!(restored.settings.light);
@@ -474,6 +630,93 @@ mod tests {
             assert_eq!(values.destination(&state), Err(cli::Error::Directory));
             assert!(matches!(values.save(&state), Err(Error::Directory)));
         }
+    }
+
+    #[test]
+    fn migrates_version_one_and_keeps_shared_daemon_fields() {
+        let temp = tempfile::tempdir().unwrap();
+        let old =
+            r#"{"version":1,"light":true,"jobs":4,"per_host":2,"connections":3,"directory":""}"#;
+        fs::write(temp.path().join(FILE), old).unwrap();
+        let loaded = Defaults::read(temp.path()).unwrap();
+        assert_eq!(loaded.version, VERSION);
+        assert_eq!(
+            (loaded.jobs, loaded.per_host, loaded.connections),
+            (4, 2, 3)
+        );
+        assert!(loaded.light && !loaded.extract && loaded.bandwidth == 0);
+        loaded.save(temp.path()).unwrap();
+        let saved: serde_json::Value =
+            serde_json::from_slice(&fs::read(temp.path().join(FILE)).unwrap()).unwrap();
+        for key in ["jobs", "per_host", "connections", "extract", "bandwidth"] {
+            assert!(saved.get(key).is_some(), "{key}");
+        }
+        assert_eq!(saved["version"], VERSION);
+    }
+
+    #[test]
+    fn parses_and_formats_bandwidth() {
+        for (input, bytes, shown) in [
+            ("0", 0, "0"),
+            ("512KiB", 524_288, "512KiB"),
+            (" 5 MB/s ", 5_000_000, "5MB"),
+            ("1500", 1500, "1500"),
+        ] {
+            assert_eq!(rate(input).unwrap(), bytes);
+            assert_eq!(show_rate(bytes), shown);
+            assert_eq!(rate(&show_rate(bytes)).unwrap(), bytes);
+        }
+        for bad in [
+            "",
+            "-1",
+            "5 parsecs",
+            "99999999999999999999",
+            "18446744073709551615GiB",
+        ] {
+            assert!(matches!(rate(bad), Err(Error::Bandwidth)));
+        }
+    }
+
+    #[test]
+    fn import_export_and_reset_only_change_the_form_until_saved() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let cli = Cli::isolated(&root);
+        let (mut app, _) = crate::App::boot(cli.clone());
+        let _ = app.update_settings(Msg::Jobs("6".into()));
+        let _ = app.update_settings(Msg::Bandwidth("2MiB".into()));
+        let _ = app.update_settings(Msg::Save);
+        assert_eq!(app.cli.defaults.bandwidth, 2 << 20);
+        assert_eq!(app.cli.defaults.limit_args(), ["limit", "2097152"]);
+        let backup = root.join("backup.json");
+        let _ = app.update_settings(Msg::Path(backup.display().to_string()));
+        let _ = app.update_settings(Msg::Export);
+        assert!(matches!(app.settings.notice, Some(Ok(_))));
+        let _ = app.update_settings(Msg::Reset);
+        assert_eq!(app.settings.values().unwrap(), Defaults::default());
+        assert_eq!(app.cli.defaults.jobs, 6);
+        let _ = app.update_settings(Msg::Import);
+        assert_eq!(app.settings.values().unwrap(), app.cli.defaults);
+        assert_eq!(app.settings.bandwidth, "2MiB");
+        for bad in [
+            b"{".to_vec(),
+            b"{\"version\":9}".to_vec(),
+            vec![b' '; 40_000],
+        ] {
+            fs::write(&backup, bad).unwrap();
+            let _ = app.update_settings(Msg::Import);
+            assert!(matches!(app.settings.notice, Some(Err(_))));
+        }
+        for path in ["relative.json", "/", ""] {
+            let _ = app.update_settings(Msg::Path(path.into()));
+            let _ = app.update_settings(Msg::Export);
+            assert!(matches!(app.settings.notice, Some(Err(Error::Backup))));
+        }
+        let _ = app.update_settings(Msg::Bandwidth("fast".into()));
+        let _ = app.update_settings(Msg::Save);
+        assert!(matches!(app.settings.notice, Some(Err(Error::Bandwidth))));
+        let (restored, _) = crate::App::boot(cli);
+        assert_eq!(restored.cli.defaults.bandwidth, 2 << 20);
     }
 
     #[cfg(unix)]

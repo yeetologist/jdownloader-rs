@@ -117,7 +117,7 @@ impl App {
             Message::Folders(msg) => return self.update_folders(msg),
             Message::Inbox(msg) => return self.update_inbox(msg),
             Message::Logs(msg) => return self.update_logs(msg),
-            Message::Settings(msg) => self.update_settings(msg),
+            Message::Settings(msg) => return self.update_settings(msg),
             Message::Table(msg) => return self.update_table(msg),
             Message::Select(tab) => {
                 self.activity.confirm = None;

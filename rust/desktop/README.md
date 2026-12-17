@@ -24,6 +24,8 @@ Alternatively, install `jd-cli` beside `jd-desktop` and leave `JD_CLI` unset. Th
 
 ## Workflow
 
+Fresh settings allow up to 10 connections per file. Existing saved limits are preserved. For eligible GoFile files, set Connections above 1 before starting the queue to enable [parallel ranges](../crates/jd-cli/README.md#transfer-modes).
+
 - **LinkGrabber:** type a URL or use Paste to replace the masked input with text or HTML (up to 1 MiB). Collect sends it to `grab -` over stdin for local extraction. **Grab all** sends the input over stdin to `grab - --expand`. It recognizes mixed direct, Bunkr and GoFile links, deduplicates them and contacts providers to expand albums and shares. Drop a UTF-8 link list, HTML file or Windows `.url` file onto an idle window to append it for review. Dropping does not start a download. Query strings and fragments are not displayed. Check the inbox before queueing; resolving file pages can also contact the site.
 - **Preview** is local. Search the inbox, select rows and queue or remove the selection. Check remote metadata and edit the destination or package for a single link.
 - **Queue** promotes one link. Queue all and Clear inbox require a CLI with `add-links all` and `remove-links all`. Clearing needs a second click. Promotion and starting transfers are separate operations.

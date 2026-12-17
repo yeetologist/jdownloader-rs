@@ -354,3 +354,197 @@ async fn receive(
     result.map_err(|_| Error::Integrity)?;
     Ok(digest)
 }
+
+pub fn resume_parallel(
+    input: &Input<'_>,
+    connections: usize,
+    expected_md5: &str,
+    fetch: impl Fn(&HeaderMap) -> io::Result<Response> + Sync,
+    mut progress: impl FnMut(u64),
+) -> Result<Digest, Error> {
+    use std::{
+        collections::BTreeMap,
+        io::{Seek, SeekFrom},
+        sync::{Mutex, mpsc},
+        thread,
+    };
+    input.check()?;
+    if input.total > u64::MAX / 8
+        || input.dir.as_os_str().is_empty()
+        || !(1..=16).contains(&connections)
+    {
+        return Err(Error::Integrity);
+    }
+    let (mut file, mut prefix, mut hash) = input.restore()?;
+    let mut reader = open(input.dir)?;
+    reader.seek(SeekFrom::Start(prefix))?;
+    let mut position = prefix;
+    progress(position);
+    let plan = Mutex::new(Work {
+        ranges: Segments::new(prefix, Some(input.total), 4 * SIZE).map_err(|_| Error::Integrity)?,
+        unfinished: Vec::new(),
+        fast: false,
+    });
+    let mut pending = BTreeMap::new();
+    let mut buffer = vec![0; 1024 * 1024];
+    thread::scope(|scope| -> Result<(), Error> {
+        let (tx, rx) = mpsc::sync_channel(connections);
+        for _ in 0..connections {
+            let sender = tx.clone();
+            let (plan, fetch) = (&plan, &fetch);
+            thread::Builder::new().spawn_scoped(scope, move || {
+                let result = download_ranges(input, plan, fetch, &sender);
+                if let Err(error) = result {
+                    let _ = sender.send(Err(error));
+                }
+            })?;
+        }
+        drop(tx);
+        for result in rx {
+            input.check()?;
+            let (offset, bytes) = result?;
+            file.seek(SeekFrom::Start(offset))?;
+            file.write_all(&bytes)?;
+            position += bytes.len() as u64;
+            pending.insert(offset, bytes.len());
+            if pending.contains_key(&prefix) {
+                file.sync_all()?;
+                while let Some(len) = pending.remove(&prefix) {
+                    input.check()?;
+                    reader.read_exact(&mut buffer[..len])?;
+                    hash.update(&buffer[..len]);
+                    prefix += len as u64;
+                }
+                input.save(prefix, &hash)?;
+            }
+            progress(position);
+        }
+        Ok(())
+    })?;
+    input.check()?;
+    if prefix != input.total {
+        return Err(Error::Transfer);
+    }
+    let digest = Digest::from(<[u8; 32]>::from(hash.finalize()));
+    let mut verify = Cancellable::new(open(input.dir)?, input.token.clone());
+    let mut md5 = md5::Md5::new();
+    let mut sha = Sha256::new();
+    loop {
+        let n = verify.read(&mut buffer)?;
+        if n == 0 {
+            break;
+        }
+        md5.update(&buffer[..n]);
+        sha.update(&buffer[..n]);
+    }
+    input.check()?;
+    let mut checksum = String::with_capacity(32);
+    for byte in md5.finalize() {
+        use std::fmt::Write as _;
+        write!(checksum, "{byte:02x}").map_err(|_| Error::Integrity)?;
+    }
+    if sha.finalize().as_slice() != digest.as_bytes() || checksum != expected_md5 {
+        drop(file);
+        drop(reader);
+        drop(verify);
+        cleanup(input.dir)?;
+        return Err(Error::Integrity);
+    }
+    Ok(digest)
+}
+
+type Block = Result<(u64, Vec<u8>), Error>;
+
+struct Work {
+    ranges: Segments,
+    unfinished: Vec<(ByteRange, u8)>,
+    fast: bool,
+}
+
+impl Work {
+    fn next(&mut self) -> Option<(ByteRange, u8)> {
+        self.unfinished
+            .pop()
+            .or_else(|| self.ranges.next().map(|range| (range, 0)))
+    }
+}
+
+fn download_ranges(
+    input: &Input<'_>,
+    plan: &std::sync::Mutex<Work>,
+    fetch: &impl Fn(&HeaderMap) -> io::Result<Response>,
+    sender: &std::sync::mpsc::SyncSender<Block>,
+) -> Result<(), Error> {
+    let work = || plan.lock().map_err(|_| Error::Transfer);
+    loop {
+        input.check()?;
+        let Some((range, attempt)) = work()?.next() else {
+            return Ok(());
+        };
+        let (segment, mut body) = input.segment(range, &mut |headers| fetch(headers))?;
+        let mut received = 0;
+        while received < segment.length() {
+            input.check()?;
+            let size = SIZE.min(segment.length() - received);
+            let mut bytes =
+                Vec::with_capacity(usize::try_from(size).map_err(|_| Error::Integrity)?);
+            let last = received + size == segment.length();
+            let mut chunk = (&mut body).take(size + u64::from(last));
+            let started = std::time::Instant::now();
+            let mut buffer = [0; 8192];
+            let mut slow = false;
+            loop {
+                input.check()?;
+                let n = match chunk.read(&mut buffer) {
+                    Ok(n) => n,
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(_) if attempt < 2 && (bytes.len() as u64) < size => {
+                        slow = true;
+                        break;
+                    }
+                    Err(_) => return Err(Error::Transfer),
+                };
+                if n == 0 {
+                    break;
+                }
+                bytes.extend_from_slice(&buffer[..n]);
+                if bytes.len() as u64 > size {
+                    return Err(Error::Transfer);
+                }
+                if attempt == 0
+                    && started.elapsed().as_millis() >= 1200
+                    && (bytes.len() as u64) < size / 2
+                    && work()?.fast
+                {
+                    slow = true;
+                    break;
+                }
+            }
+            let copied = bytes.len() as u64;
+            if copied != size && !slow {
+                return Err(Error::Transfer);
+            }
+            if size == SIZE && started.elapsed().as_millis() < 500 {
+                work()?.fast = true;
+            }
+            if copied > 0 {
+                sender
+                    .send(Ok((segment.offset() + received, bytes)))
+                    .map_err(|_| Error::Transfer)?;
+            }
+            received += copied;
+            if copied != size {
+                let rest = Segments::new(
+                    segment.offset() + received,
+                    Some(segment.next_offset()),
+                    SIZE / 4,
+                )
+                .map_err(|_| Error::Integrity)?;
+                work()?
+                    .unfinished
+                    .extend(rest.map(|part| (part, attempt + 1)));
+                break;
+            }
+        }
+    }
+}

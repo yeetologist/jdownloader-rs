@@ -504,7 +504,7 @@ pub fn collect(url: &Url) -> Result<Vec<Url>, Error> {
         .collect())
 }
 
-fn find<A: Api>(ctx: &Context<'_, A>, url: &Url) -> Result<(Url, HeaderValue), Error> {
+fn find<A: Api>(ctx: &Context<'_, A>, url: &Url) -> Result<(Entry, HeaderValue), Error> {
     let (code, _) = split_entry(url)?;
     let (data, cookie) = ctx.contents(code)?;
     let (files, _) = level(code, &data, &[])?;
@@ -512,7 +512,7 @@ fn find<A: Api>(ctx: &Context<'_, A>, url: &Url) -> Result<(Url, HeaderValue), E
         .into_iter()
         .find(|e| &e.stored == url)
         .ok_or(Error::Missing)?;
-    Ok((found.link, cookie))
+    Ok((found, cookie))
 }
 
 fn stale(response: &Response) -> bool {
@@ -536,6 +536,7 @@ fn stale(response: &Response) -> bool {
 
 #[derive(Clone)]
 pub struct File {
+    md5: Option<String>,
     page: Url,
     password: Option<Password>,
     current: Arc<Mutex<(Url, HeaderValue)>>,
@@ -565,12 +566,18 @@ impl File {
             guest,
             password: password.as_ref(),
         };
-        let current = find(&ctx, url)?;
+        let (entry, cookie) = find(&ctx, url)?;
         Ok(Self {
             page: url.clone(),
             password,
-            current: Arc::new(Mutex::new(current)),
+            md5: entry.md5,
+            current: Arc::new(Mutex::new((entry.link, cookie))),
         })
+    }
+
+    #[must_use]
+    pub fn md5(&self) -> Option<&str> {
+        self.md5.as_deref()
     }
 
     pub fn get(&self, client: &Client, headers: &HeaderMap) -> io::Result<Response> {
@@ -615,7 +622,11 @@ impl File {
                 guest,
                 password: self.password.as_ref(),
             };
-            let fresh = find(&ctx, &self.page).map_err(failed)?;
+            let (entry, cookie) = find(&ctx, &self.page).map_err(failed)?;
+            if self.md5.is_some() && entry.md5 != self.md5 {
+                return Err(failed(Error::Invalid));
+            }
+            let fresh = (entry.link, cookie);
             *self.current.lock().map_err(|_| failed(Error::Request))? = fresh;
         }
     }

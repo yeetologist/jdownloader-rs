@@ -321,3 +321,160 @@ async fn streaming_range_checkpoints_without_requesting_each_block() -> Test {
     );
     Ok(())
 }
+
+#[test]
+fn parallel_checks_provider_checksum_and_rejects_changed_ranges() -> Test {
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path();
+    let token = CancelToken::default();
+    let job = input(dir, &token, 3, "\"a\"")?;
+    let md5 = "900150983cd24fb0d6963f7d28e17f72";
+    for (tag, data) in [
+        ("\"b\"", &b"abc"[..]),
+        ("\"a\"", b"abcd"),
+        ("\"a\"", b"ab"),
+        ("\"a\"", b"xyz"),
+    ] {
+        assert!(
+            probe::resume_parallel(
+                &job,
+                2,
+                md5,
+                |_| partial("bytes 0-2/3", tag, body(data)),
+                |_| {}
+            )
+            .is_err()
+        );
+    }
+    let result = probe::resume_parallel(
+        &job,
+        2,
+        md5,
+        |_| partial("bytes 0-2/3", "\"a\"", body(b"abc")),
+        |_| {},
+    )?;
+    assert_eq!(
+        result.as_bytes().as_slice(),
+        Sha256::digest(b"abc").as_slice()
+    );
+    Ok(())
+}
+
+#[test]
+fn parallel_restarts_at_verified_prefix() -> Test {
+    let temp = tempfile::tempdir()?;
+    let token = CancelToken::default();
+    let job = input(temp.path(), &token, 2_097_155, "\"a\"")?;
+    let md5 = "3adf4771aaed3a367464c9dd020464e8";
+    let result = probe::resume_parallel(
+        &job,
+        2,
+        md5,
+        |_| {
+            partial(
+                "bytes 0-2097154/2097155",
+                "\"a\"",
+                Box::new(io::repeat(b'X').take(1_048_576)),
+            )
+        },
+        |_| {},
+    );
+    assert!(result.is_err());
+    let mut positions = Vec::new();
+    probe::resume_parallel(
+        &job,
+        2,
+        md5,
+        |headers| {
+            assert_eq!(headers[RANGE], "bytes=1048576-2097154");
+            assert_eq!(headers[IF_RANGE], "\"a\"");
+            partial(
+                "bytes 1048576-2097154/2097155",
+                "\"a\"",
+                Box::new(io::repeat(b'X').take(1_048_576).chain(&b"abc"[..])),
+            )
+        },
+        |n| positions.push(n),
+    )?;
+    assert_eq!(positions, [1_048_576, 2_097_152, 2_097_155]);
+    Ok(())
+}
+
+#[test]
+fn parallel_assembles_out_of_order_ranges_and_reports_each_byte_once() -> Test {
+    let temp = tempfile::tempdir()?;
+    let token = CancelToken::default();
+    let job = input(temp.path(), &token, 4_194_307, "\"a\"")?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let wait = std::sync::Mutex::new(rx);
+    let mut positions = Vec::new();
+    let digest = probe::resume_parallel(
+        &job,
+        2,
+        "3e84471f3ce88ff807b3548435c665ea",
+        |headers| {
+            assert_eq!(headers[IF_RANGE], "\"a\"");
+            match headers[RANGE].to_str().map_err(io::Error::other)? {
+                "bytes=0-4194303" => {
+                    wait.lock()
+                        .map_err(|_| io::ErrorKind::Other)?
+                        .recv_timeout(std::time::Duration::from_secs(5))
+                        .map_err(io::Error::other)?;
+                    partial(
+                        "bytes 0-4194303/4194307",
+                        "\"a\"",
+                        Box::new(io::repeat(b'X').take(4_194_304)),
+                    )
+                }
+                "bytes=4194304-4194306" => {
+                    partial("bytes 4194304-4194306/4194307", "\"a\"", body(b"abc"))
+                }
+                _ => Err(io::ErrorKind::InvalidInput.into()),
+            }
+        },
+        |position| {
+            positions.push(position);
+            if position == 3 {
+                let _ = tx.send(());
+            }
+        },
+    )?;
+    assert_eq!(
+        positions,
+        [0, 3, 1_048_579, 2_097_155, 3_145_731, 4_194_307]
+    );
+    let mut expected = vec![b'X'; 4_194_304];
+    expected.extend_from_slice(b"abc");
+    assert_eq!(
+        digest.as_bytes().as_slice(),
+        Sha256::digest(expected).as_slice()
+    );
+    Ok(())
+}
+
+#[test]
+fn parallel_retries_only_missing_bytes_after_network_error() -> Test {
+    struct Reset;
+    impl Read for Reset {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(io::ErrorKind::ConnectionReset.into())
+        }
+    }
+    let temp = tempfile::tempdir()?;
+    let token = CancelToken::default();
+    let job = input(temp.path(), &token, 3, "\"a\"")?;
+    let mut positions = Vec::new();
+    probe::resume_parallel(
+        &job,
+        2,
+        "900150983cd24fb0d6963f7d28e17f72",
+        |headers| match headers[RANGE].to_str().map_err(io::Error::other)? {
+            "bytes=0-2" => partial("bytes 0-2/3", "\"a\"", Box::new((&b"a"[..]).chain(Reset))),
+            "bytes=1-2" => partial("bytes 1-2/3", "\"a\"", body(b"bc")),
+            _ => Err(io::ErrorKind::InvalidInput.into()),
+        },
+        |position| positions.push(position),
+    )?;
+    assert_eq!(positions, [0, 1, 3]);
+    Ok(())
+}

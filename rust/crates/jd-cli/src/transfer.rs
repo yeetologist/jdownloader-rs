@@ -170,6 +170,13 @@ impl Runtime {
                 {
                     transfer.parallel(slot, total, validator, digest)
                 } else {
+                    if self.connections > 1
+                        && total >= 16 * 1024 * 1024
+                        && job.digest.is_none()
+                        && let Some(md5) = transfer.target.gofile.as_ref().and_then(|f| f.md5())
+                    {
+                        return transfer.parallel_gofile(slot, total, validator, md5);
+                    }
                     transfer.sequential(slot, total, validator)
                 }
             }
@@ -244,6 +251,47 @@ impl Transfer<'_> {
             |position| progress.advance(position),
         )?;
         self.publish(slot, file, total, Some(digest))
+    }
+
+    fn parallel_gofile(
+        &self,
+        slot: Reservation,
+        total: u64,
+        validator: Validator,
+        md5: &str,
+    ) -> Result {
+        let mut progress = None;
+        let input = probe::Input {
+            dir: self.dir,
+            total,
+            validator,
+            token: self.token,
+        };
+        let digest = probe::resume_parallel(
+            &input,
+            self.runtime.connections,
+            md5,
+            |headers| {
+                let mut session = self.session.clone();
+                let mut target = self.target.clone();
+                backoff::get_with(self.runtime.retry, self.token, || {
+                    target.get(&mut session, headers)
+                })
+                .map(|response| self.limited(response))
+            },
+            |position| {
+                progress
+                    .get_or_insert_with(|| {
+                        Progress::new(&self.runtime.monitor, self.job.id, total, position)
+                    })
+                    .advance(position);
+            },
+        )?;
+        self.publish(slot, probe::open(self.dir)?, total, Some(digest))?;
+        if probe::cleanup(self.dir).is_err() {
+            eprintln!("job {}: prefix cleanup failed", self.job.id.0);
+        }
+        Ok(())
     }
 
     fn sequential(&mut self, slot: Reservation, total: u64, validator: Validator) -> Result {

@@ -104,7 +104,7 @@ impl App {
             settings: settings::Settings::load(&mut cli),
             shell: shell::Shell::load(&cli.state),
             folders: folders::State::default(),
-            inbox: inbox::State::default(),
+            inbox: inbox::State::load(&cli.state),
             logs: logs::Logs::default(),
             media: media::State::default(),
             table: table::Table::default(),

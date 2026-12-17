@@ -1039,4 +1039,112 @@ Connection: close
             assert_eq!(fs::read(&dest).unwrap_or_default(), payload);
         });
     }
+
+    #[test]
+    #[ignore = "requires JD_DESKTOP_TEST_CLI pointing at a built jd-cli"]
+    fn desktop_mixed_links_and_live_queue_controls_via_cli() {
+        let Ok(bin) = std::env::var("JD_DESKTOP_TEST_CLI") else {
+            return;
+        };
+        let Ok(tmp) = TempDir::new() else {
+            return;
+        };
+        let state = tmp.path().join("state");
+        let downloads = tmp.path().join("downloads");
+        assert!(fs::create_dir_all(&state).is_ok());
+        assert!(fs::create_dir_all(&downloads).is_ok());
+        let Some(media_port) = spawn_synthetic_mp4_server(tmp.path()) else {
+            return;
+        };
+        let native_payload = b"mixed-native-file-bytes-9876543210".to_vec();
+        let Ok(listener) = TcpListener::bind("127.0.0.1:0") else {
+            return;
+        };
+        let Ok(native_port) = listener.local_addr().map(|a| a.port()) else {
+            return;
+        };
+        let body = Arc::new(native_payload.clone());
+        thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let body = Arc::clone(&body);
+                thread::spawn(move || {
+                    let mut s = stream;
+                    let mut buf = [0u8; 1024];
+                    let _ = s.read(&mut buf);
+                    let hdr = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    let _ = s.write_all(hdr.as_bytes());
+                    let _ = s.write_all(&body);
+                });
+            }
+        });
+
+        let cli = Cli::with_program(PathBuf::from(bin), state);
+        let Ok(rt) = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+        else {
+            return;
+        };
+        rt.block_on(async {
+            let status_empty = cli
+                .queue_command(&["status".to_owned(), "--json".to_owned()])
+                .await;
+            assert!(status_empty.is_ok());
+
+            let native_url = format!("http://127.0.0.1:{native_port}/mixed.bin");
+            let native_dest = downloads.join("mixed.bin");
+            let native_dest_str = native_dest.to_string_lossy().into_owned();
+            assert!(
+                cli.call(
+                    &["add", &native_url, "--output", &native_dest_str],
+                    None,
+                    crate::cli::Error::Promote,
+                )
+                .await
+                .is_ok()
+            );
+
+            let media_url = format!("http://127.0.0.1:{media_port}/mixed-clip.mp4");
+            let spec = MediaAddSpec {
+                url: media_url,
+                output_dir: downloads.to_string_lossy().into_owned(),
+                quality: "best".to_owned(),
+                audio: "original".to_owned(),
+                subtitles: String::new(),
+                collision: "fail".to_owned(),
+                package: "MixedPkg".to_owned(),
+                playlist: false,
+                confirm_large: false,
+            };
+            assert!(cli.media_add(&spec).await.is_ok());
+
+            assert!(
+                cli.queue_command(&["priority".to_owned(), "2".to_owned(), "3".to_owned()])
+                    .await
+                    .is_ok()
+            );
+            assert!(
+                cli.queue_command(&["stop-mark".to_owned(), "job".to_owned(), "2".to_owned()])
+                    .await
+                    .is_ok()
+            );
+            assert!(cli.queue_command(&["pause".to_owned()]).await.is_ok());
+            assert!(cli.queue_command(&["resume".to_owned()]).await.is_ok());
+            let qstatus = cli
+                .queue_command(&["status".to_owned(), "--json".to_owned()])
+                .await
+                .unwrap_or_default();
+            let qjson: serde_json::Value =
+                serde_json::from_str(&qstatus).unwrap_or(serde_json::Value::Null);
+            assert_eq!(qjson["initialized"], serde_json::json!(true));
+            assert!(qjson["pending_commands"].as_u64().is_some_and(|n| n >= 4));
+
+            assert!(cli.run(Command::Start, String::new()).await.is_ok());
+            assert_eq!(fs::read(&native_dest).unwrap_or_default(), native_payload);
+            assert!(downloads.join("mixed-clip.mp4").is_file());
+        });
+    }
 }

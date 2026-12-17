@@ -102,6 +102,14 @@ fn brand() -> Element<'static, Message> {
 impl App {
     fn header(&self, m: &Model) -> Element<'static, Message> {
         let (media_label, media_ok) = self.media.tool_summary();
+        let clip_btn = button(
+            text(self.inbox.clipboard_status_label())
+                .size(13)
+                .font(BOLD),
+        )
+        .padding([8, 12])
+        .style(button::subtle)
+        .on_press(Message::Select(Tab::Links));
         let media_btn = button(text(media_label).size(13).font(BOLD))
             .padding([8, 12])
             .style(if media_ok {
@@ -114,6 +122,7 @@ impl App {
             row![
                 brand(),
                 text("JDownloader").size(23).font(BOLD).width(Fill),
+                clip_btn,
                 media_btn,
                 button(text("Refresh").size(15).font(BOLD))
                     .padding([10, 16])

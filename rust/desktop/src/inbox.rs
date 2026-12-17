@@ -93,6 +93,17 @@ pub(crate) enum Operation {
 }
 
 impl State {
+    pub(crate) fn load(state: &std::path::Path) -> Self {
+        Self {
+            clipboard: ClipboardState {
+                prefs: clipboard::Prefs::load(state),
+                ..ClipboardState::default()
+            },
+            rules: RulesState::load(state),
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn reset(&mut self) {
         let checks = std::mem::take(&mut self.checks);
         let clipboard = std::mem::take(&mut self.clipboard);

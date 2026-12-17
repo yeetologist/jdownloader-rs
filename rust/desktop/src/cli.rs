@@ -374,6 +374,14 @@ impl Cli {
             .await
     }
 
+    pub async fn queue_command(&self, args: &[String]) -> Result<String, Error> {
+        let mut owned = Vec::with_capacity(args.len() + 1);
+        owned.push("queue".to_owned());
+        owned.extend(args.iter().cloned());
+        let refs: Vec<&str> = owned.iter().map(String::as_str).collect();
+        self.call(&refs, None, Error::Control).await
+    }
+
     pub async fn status(&self) -> Result<Vec<Job>, Error> {
         self.call(&["status"], None, Error::Snapshot)
             .await?

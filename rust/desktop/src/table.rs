@@ -72,6 +72,7 @@ pub enum Msg {
     Key(Nav, bool),
     Toolbar(controls::ToolbarEvent),
     Context(u64, controls::ContextAction),
+    QueueSubmitted(Result<String, crate::cli::Error>),
 }
 
 #[derive(Default)]
@@ -463,11 +464,17 @@ impl App {
             Msg::Key(nav, shift) => return self.navigate(nav, shift),
             Msg::Toolbar(event) => {
                 table.toolbar.apply(&event);
-                return Task::none();
+                return self.submit_toolbar_event(&event);
             }
             Msg::Context(id, action) => {
                 table.menu = None;
                 return self.apply_context_action(id, action);
+            }
+            Msg::QueueSubmitted(result) => {
+                if let Err(err) = result {
+                    self.model.error = Some(err);
+                }
+                return Task::none();
             }
             other => {
                 table.adjust(model, other);
@@ -604,28 +611,92 @@ impl App {
                 }
             }
             controls::ContextAction::SetPriority(level) => {
+                let signed = level.as_signed();
                 if let Some(draft) = &mut self.table.properties
                     && draft.job_id == id
                 {
-                    let _ = level.as_signed();
                     draft.priority = level;
                 }
+                return self.submit_queue_args(vec![
+                    "priority".to_owned(),
+                    id.to_string(),
+                    signed.to_string(),
+                ]);
             }
-            controls::ContextAction::OpenFile
-            | controls::ContextAction::OpenFolder
-            | controls::ContextAction::MoveUp
-            | controls::ContextAction::MoveDown
-            | controls::ContextAction::MoveTop
-            | controls::ContextAction::MoveBottom
-            | controls::ContextAction::MoveToPackage
-            | controls::ContextAction::MergePackages
-            | controls::ContextAction::SplitPackage
-            | controls::ContextAction::ForceStart
-            | controls::ContextAction::Reset
-            | controls::ContextAction::Forget
-            | controls::ContextAction::Delete => (),
+            controls::ContextAction::OpenFolder => {
+                return Task::done(Message::Desktop(crate::desktop::Msg::Reveal(id)));
+            }
+            other => return self.submit_context_queue_action(id, other),
         }
         Task::none()
+    }
+
+    fn submit_context_queue_action(
+        &self,
+        id: u64,
+        action: controls::ContextAction,
+    ) -> Task<Message> {
+        let dir = match action {
+            controls::ContextAction::MoveUp => Some("up"),
+            controls::ContextAction::MoveDown => Some("down"),
+            controls::ContextAction::MoveTop => Some("top"),
+            controls::ContextAction::MoveBottom => Some("bottom"),
+            _ => None,
+        };
+        if let Some(dir) = dir {
+            return self.submit_queue_args(vec!["move".to_owned(), dir.to_owned(), id.to_string()]);
+        }
+        if matches!(action, controls::ContextAction::ForceStart) {
+            return self.submit_queue_args(vec!["force-start".to_owned(), id.to_string()]);
+        }
+        Task::none()
+    }
+
+    fn submit_toolbar_event(&self, event: &controls::ToolbarEvent) -> Task<Message> {
+        match event {
+            controls::ToolbarEvent::Start => self.submit_queue_args(vec!["start".to_owned()]),
+            controls::ToolbarEvent::PauseToggle => {
+                let verb = if self.table.toolbar.mode == controls::GlobalQueueMode::Paused {
+                    "pause"
+                } else {
+                    "resume"
+                };
+                self.submit_queue_args(vec![verb.to_owned()])
+            }
+            controls::ToolbarEvent::GracefulStop => {
+                self.submit_queue_args(vec!["stop-graceful".to_owned()])
+            }
+            controls::ToolbarEvent::SafeStop => {
+                self.submit_queue_args(vec!["stop-safe".to_owned()])
+            }
+            controls::ToolbarEvent::ToggleStopMark => {
+                let args = match &self.table.toolbar.stop_mark {
+                    controls::StopMarkBadge::None => {
+                        vec!["stop-mark".to_owned(), "clear".to_owned()]
+                    }
+                    controls::StopMarkBadge::Job(id) => {
+                        vec!["stop-mark".to_owned(), "job".to_owned(), id.to_string()]
+                    }
+                    controls::StopMarkBadge::Package(pkg) => {
+                        vec!["stop-mark".to_owned(), "package".to_owned(), pkg.clone()]
+                    }
+                    controls::StopMarkBadge::Hidden => {
+                        vec!["stop-mark".to_owned(), "random".to_owned()]
+                    }
+                };
+                self.submit_queue_args(args)
+            }
+            controls::ToolbarEvent::RetryFailed | controls::ToolbarEvent::ToggleSpeedLimit => {
+                Task::none()
+            }
+        }
+    }
+
+    fn submit_queue_args(&self, args: Vec<String>) -> Task<Message> {
+        let cli = self.cli.clone();
+        Task::perform(async move { cli.queue_command(&args).await }, |r| {
+            Message::Table(Msg::QueueSubmitted(r))
+        })
     }
 
     fn send_next(&mut self, action: Action) -> Task<Message> {

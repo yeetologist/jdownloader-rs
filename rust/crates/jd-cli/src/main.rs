@@ -2,6 +2,7 @@ mod commands;
 mod daemon;
 mod diagnostics;
 mod history;
+mod live_queue;
 mod media;
 mod queued;
 mod transfer;
@@ -268,6 +269,17 @@ fn run() -> Result<(), Error> {
             .enable_all()
             .build()?
             .block_on(media::run_command(&root, cmd));
+    }
+    let mut queue_iter = raw_args.clone().into_iter();
+    if let Some((state, cmd)) = live_queue::parse_command(&mut queue_iter)? {
+        let root = match state {
+            Some(dir) => dir,
+            None => env::current_dir()?.join(".jd-state"),
+        };
+        return tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(live_queue::run_command(&root, cmd));
     }
     let mut args = raw_args.into_iter().peekable();
     if args

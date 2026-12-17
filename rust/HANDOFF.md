@@ -1,5 +1,7 @@
 # Checkpoint — 2026-12-16
 
+Bunkr update: `jd-download::bunkr` supports the recognized download button, bounded metadata and signing. Dynamic queue entries retain only a stable public page and output name. An authorized file page passed live import, queue promotion, reopen and separate signing checks without requesting media. Transfer and expiry tests use synthetic data. Live CDN acceptance, full transfer and resume remain unverified. This supersedes older static-only notes below.
+
 Batch 5: the [desktop](desktop/README.md) now has Downloads, LinkGrabber, Packages, Activity and Settings. The [CLI](crates/jd-cli/README.md) has a background worker, history, terminal-job cleanup and opt-in extraction. See the [loopback measurements](evidence/standalone-bench.md) and [portable preview](packaging/README.md). These are standalone features, not Java gates. Linux synthetic checks only; verify native Windows and macOS artifacts separately. Background mode uses CLI defaults, not saved desktop limits. Packaging is manual, unsigned and does not publish a release.
 
 On `rust-migration` in `yeetologist/jdownloader-rs`, `origin` is the independent private project, `upstream` is the SVN mirror. The inherited scheduled mirror workflow is disabled on the new remote, not edited. Do not run its force-push job. Compare and review upstream changes explicitly.

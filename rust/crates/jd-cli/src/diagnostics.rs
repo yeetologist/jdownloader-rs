@@ -6,7 +6,7 @@ use jd_download::{
 };
 use std::{
     fmt, fs,
-    io::{self, ErrorKind, Write},
+    io::{self, ErrorKind, Read, Write},
     path::Path,
     str::FromStr,
     time::SystemTime,
@@ -380,13 +380,25 @@ impl Record {
 }
 
 pub fn read(root: &Path) -> io::Result<Vec<Record>> {
-    let bytes = match fs::read(root.join(FILE)) {
+    const MAX_BYTES: u64 = 128 * 1024;
+    let path = root.join(FILE);
+    match path.symlink_metadata() {
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
-        other => other?,
-    };
+        Err(e) => return Err(e),
+        Ok(m) if !m.is_file() || m.len() > MAX_BYTES => return Err(ErrorKind::InvalidData.into()),
+        Ok(_) => (),
+    }
+    let mut bytes = Vec::new();
+    fs::File::open(path)?
+        .take(MAX_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_BYTES {
+        return Err(ErrorKind::InvalidData.into());
+    }
     Ok(String::from_utf8_lossy(&bytes)
         .lines()
         .filter_map(Record::parse)
+        .take(LIMIT)
         .collect())
 }
 

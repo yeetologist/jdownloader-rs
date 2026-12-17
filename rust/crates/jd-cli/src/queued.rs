@@ -242,6 +242,22 @@ async fn packages(root: &Path, command: Command) -> Result {
     Ok(())
 }
 
+async fn recover_jobs(root: &Path, catalog: &Catalog, monitor: &Monitor) -> Result<Vec<Job>> {
+    let mut jobs = catalog.list().await?;
+    for job in &mut jobs {
+        let dir = directory(&root.join(job.id.0.to_string()))?;
+        let previous = job.state;
+        recover(catalog, job, &dir).await?;
+        if previous == State::Running && job.state != State::Running {
+            crate::diagnostics::outcome(root, job.id, job.state, None);
+        }
+        if previous != job.state {
+            snapshot(monitor, job.id, job.state, &job.output);
+        }
+    }
+    Ok(jobs)
+}
+
 async fn dispatch(root: &Path, command: Command) -> Result {
     let catalog = Catalog::open(&root.join("catalog.db")).await?;
     match command {
@@ -250,18 +266,7 @@ async fn dispatch(root: &Path, command: Command) -> Result {
         _ => (),
     }
     let monitor = Monitor::open(root)?;
-    let mut jobs = catalog.list().await?;
-    for job in &mut jobs {
-        let dir = directory(&root.join(job.id.0.to_string()))?;
-        let previous = job.state;
-        recover(&catalog, job, &dir).await?;
-        if previous == State::Running && job.state != State::Running {
-            crate::diagnostics::outcome(root, job.id, job.state, None);
-        }
-        if previous != job.state {
-            snapshot(&monitor, job.id, job.state, &job.output);
-        }
-    }
+    let jobs = recover_jobs(root, &catalog, &monitor).await?;
     match command {
         Command::Add {
             source,

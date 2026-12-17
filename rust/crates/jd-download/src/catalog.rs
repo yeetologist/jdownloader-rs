@@ -1,6 +1,8 @@
 mod history;
+mod media;
 use crate::{checkpoint::JobId, integrity::Digest};
 pub use history::HistoryEntry;
+pub use media::{MediaJobRecord, MediaJobSpec};
 use reqwest::Url;
 use std::{
     fmt, fs, io,
@@ -234,9 +236,64 @@ impl Catalog {
             if changed != 1 {
                 return Err(Error::Corrupt);
             }
+            media::remove(conn, id).await?;
             Ok(())
         })
         .await
+    }
+
+    pub async fn add_media(&self, spec: &MediaJobSpec, output: &Path) -> Result<Job> {
+        let parsed = media::validate_media_url(&spec.public_url)?;
+        let placeholder = media::placeholder_url(&parsed, &spec.extractor, &spec.media_id)?;
+        validate_url(&placeholder)?;
+        let output = destination(output)?;
+        let id = self
+            .write(async |conn| {
+                let highest = conn
+                    .prepare(
+                        "SELECT max(coalesce((SELECT max(id) FROM catalog_jobs), 0),                          coalesce((SELECT max(job) FROM catalog_history), 0))",
+                    )
+                    .await?
+                    .query_row(())
+                    .await?
+                    .get::<i64>(0)?;
+                let id = highest.checked_add(1).ok_or(Error::Database)?;
+                let insert = "INSERT INTO catalog_jobs (id, url, output, digest, state)                               VALUES (?, ?, ?, ?, ?) ON CONFLICT(output) DO NOTHING";
+                let changed = conn
+                    .execute(
+                        insert,
+                        (
+                            id,
+                            placeholder.as_str(),
+                            output.to_str().ok_or(Error::InvalidOutput)?,
+                            Option::<String>::None,
+                            State::Queued as i64,
+                        ),
+                    )
+                    .await?;
+                if changed == 0 {
+                    return Err(Error::Duplicate);
+                }
+                media::insert(conn, id, spec).await?;
+                job_id(id)
+            })
+            .await?;
+        Ok(Job {
+            id,
+            url: placeholder,
+            output,
+            digest: None,
+            state: State::Queued,
+        })
+    }
+
+    pub async fn list_media(&self) -> Result<Vec<MediaJobRecord>> {
+        media::list(&self.connect()?).await
+    }
+
+    pub async fn get_media(&self, id: JobId) -> Result<Option<MediaJobRecord>> {
+        let id = i64::try_from(id.0).map_err(|_| Error::Stale)?;
+        media::get(&self.connect()?, id).await
     }
 }
 
@@ -281,6 +338,14 @@ async fn initialize(conn: &Connection) -> Result<()> {
         0 => &[],
         1 => &[JOBS, OUTPUT],
         2 => &[history::TABLE, history::INDEX, JOBS, OUTPUT],
+        3 => &[
+            history::TABLE,
+            history::INDEX,
+            JOBS,
+            media::TABLE,
+            media::DEDUP_INDEX,
+            OUTPUT,
+        ],
         _ => return Err(Error::InvalidSchema),
     };
     for &statement in expected {
@@ -310,6 +375,9 @@ async fn initialize(conn: &Connection) -> Result<()> {
     }
     if version < 2 {
         history::migrate(conn).await?;
+    }
+    if version < 3 {
+        media::migrate(conn).await?;
     }
     Ok(())
 }

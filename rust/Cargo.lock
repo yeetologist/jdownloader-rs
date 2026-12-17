@@ -1382,6 +1382,7 @@ dependencies = [
  "http",
  "jd-download",
  "jd-form",
+ "jd-media",
  "serde",
  "serde_json",
  "sevenz-rust2",

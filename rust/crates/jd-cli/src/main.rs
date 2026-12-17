@@ -2,6 +2,7 @@ mod commands;
 mod daemon;
 mod diagnostics;
 mod history;
+mod media;
 mod queued;
 mod transfer;
 mod unified;
@@ -94,6 +95,8 @@ enum Error {
     Length,
     #[error("download failed: {0}")]
     Run(#[source] runner::Error),
+    #[error("{0}")]
+    Media(String),
 }
 
 struct Download {
@@ -248,14 +251,26 @@ fn temporary(output: &Path) -> Result<(), Error> {
 }
 
 fn run() -> Result<(), Error> {
-    let mut args = env::args_os().skip(1).peekable();
+    let raw_args: Vec<OsString> = env::args_os().skip(1).collect();
+    let mut media_iter = raw_args.clone().into_iter();
+    if let Some((state, cmd)) = media::parse_command(&mut media_iter)? {
+        let root = match state {
+            Some(dir) => dir,
+            None => env::current_dir()?.join(".jd-state"),
+        };
+        return tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(media::run_command(&root, cmd));
+    }
+    let mut args = raw_args.into_iter().peekable();
     if args
         .peek()
         .is_some_and(|s| s != "download" && s != "--help" && s != "-h")
     {
         let parsed = commands::parse(args)?;
         return tokio::runtime::Builder::new_current_thread()
-            .enable_time()
+            .enable_all()
             .build()?
             .block_on(queued::run(parsed));
     }

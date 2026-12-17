@@ -1413,6 +1413,7 @@ dependencies = [
  "percent-encoding",
  "reqwest",
  "scraper",
+ "serde",
  "serde_json",
  "sevenz-rust2",
  "sha2",

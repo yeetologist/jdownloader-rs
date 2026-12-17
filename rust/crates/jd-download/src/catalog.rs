@@ -238,6 +238,105 @@ impl Catalog {
         })
         .await
     }
+
+    pub async fn update_output(&self, id: JobId, output: &Path) -> Result<PathBuf> {
+        let output = destination(output)?;
+        let out_str = output.to_str().ok_or(Error::InvalidOutput)?.to_owned();
+        let raw_id = i64::try_from(id.0).map_err(|_| Error::Stale)?;
+        self.write(async |conn| {
+            let mut rows = conn
+                .query(
+                    "SELECT state, output FROM catalog_jobs WHERE id = ?",
+                    [raw_id],
+                )
+                .await?;
+            let row = rows.next().await?.ok_or(Error::Stale)?;
+            let state = row.get::<i64>(0)?;
+            let current = row.get::<String>(1)?;
+            drop(rows);
+            if !matches!(state, 0 | 2 | 5) {
+                return Err(Error::InvalidTransition);
+            }
+            if current == out_str {
+                return Ok(output.clone());
+            }
+            let mut dup = conn
+                .query(
+                    "SELECT 1 FROM catalog_jobs WHERE output = ? AND id != ? LIMIT 1",
+                    (out_str.as_str(), raw_id),
+                )
+                .await?;
+            if dup.next().await?.is_some() {
+                return Err(Error::Duplicate);
+            }
+            drop(dup);
+            let changed = conn
+                .execute(
+                    "UPDATE catalog_jobs SET output = ? WHERE id = ? AND state = ?",
+                    (out_str.as_str(), raw_id, state),
+                )
+                .await?;
+            if changed != 1 {
+                return Err(Error::Stale);
+            }
+            Ok(output.clone())
+        })
+        .await
+    }
+
+    pub async fn reset_to_queued(&self, id: JobId) -> Result<()> {
+        let raw_id = i64::try_from(id.0).map_err(|_| Error::Stale)?;
+        self.write(async |conn| {
+            let mut rows = conn
+                .query("SELECT state FROM catalog_jobs WHERE id = ?", [raw_id])
+                .await?;
+            let state = rows.next().await?.ok_or(Error::Stale)?.get::<i64>(0)?;
+            drop(rows);
+            if state == State::Running as i64 {
+                return Err(Error::InvalidTransition);
+            }
+            let changed = conn
+                .execute(
+                    "UPDATE catalog_jobs SET state = ? WHERE id = ? AND state = ?",
+                    [State::Queued as i64, raw_id, state],
+                )
+                .await?;
+            if changed != 1 {
+                return Err(Error::Stale);
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    pub async fn remove_inactive(&self, id: JobId) -> Result<Job> {
+        let raw_id = i64::try_from(id.0).map_err(|_| Error::Stale)?;
+        self.write(async |conn| {
+            let mut rows = conn
+                .query(
+                    "SELECT id, url, output, digest, state FROM catalog_jobs WHERE id = ?",
+                    [raw_id],
+                )
+                .await?;
+            let row = rows.next().await?.ok_or(Error::Stale)?;
+            let job = decode(&row)?;
+            drop(rows);
+            if job.state == State::Running {
+                return Err(Error::InvalidTransition);
+            }
+            let changed = conn
+                .execute(
+                    "DELETE FROM catalog_jobs WHERE id = ? AND state = ?",
+                    [raw_id, job.state as i64],
+                )
+                .await?;
+            if changed != 1 {
+                return Err(Error::Stale);
+            }
+            Ok(job)
+        })
+        .await
+    }
 }
 
 fn local_name(path: &Path) -> Result<&str> {

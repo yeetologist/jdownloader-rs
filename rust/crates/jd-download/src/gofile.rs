@@ -30,6 +30,7 @@ pub enum Error {
     RateLimited,
     Limit,
     Page,
+    Flagged,
 }
 
 impl std::fmt::Display for Error {
@@ -44,6 +45,7 @@ impl std::fmt::Display for Error {
             Self::RateLimited => "GoFile rate limit reached; retry later",
             Self::Limit => "GoFile folder tree exceeds depth, folder or file bounds",
             Self::Page => "Use grab https://gofile.io/d/CODE before queueing",
+            Self::Flagged => "GoFile flagged this file as malicious; download refused",
         })
     }
 }
@@ -370,6 +372,7 @@ pub struct Entry {
     pub folder: Vec<String>,
     pub size: Option<u64>,
     pub md5: Option<String>,
+    pub flagged: bool,
     link: Url,
 }
 
@@ -395,6 +398,14 @@ fn download_link(item: &Value) -> Result<Url, Error> {
     Ok(link)
 }
 
+fn flagged(item: &Value) -> Result<bool, Error> {
+    match &item["viruses"] {
+        Value::Null => Ok(false),
+        Value::Array(list) => Ok(!list.is_empty()),
+        _ => Err(Error::Invalid),
+    }
+}
+
 fn entry(code: &str, id: &str, item: &Value, folder: &[String]) -> Result<Entry, Error> {
     let name = item["name"].as_str().ok_or(Error::Invalid)?;
     if !identifier(id) || !safe_name(name) {
@@ -416,6 +427,7 @@ fn entry(code: &str, id: &str, item: &Value, folder: &[String]) -> Result<Entry,
         folder: folder.to_vec(),
         size: item["size"].as_u64(),
         md5,
+        flagged: flagged(item)?,
         link,
     })
 }
@@ -572,6 +584,9 @@ impl File {
             password: password.as_ref(),
         };
         let (entry, cookie) = find(&ctx, url)?;
+        if entry.flagged {
+            return Err(Error::Flagged);
+        }
         Ok(Self {
             page: url.clone(),
             password,
@@ -628,6 +643,9 @@ impl File {
                 password: self.password.as_ref(),
             };
             let (entry, cookie) = find(&ctx, &self.page).map_err(failed)?;
+            if entry.flagged {
+                return Err(failed(Error::Flagged));
+            }
             if self.md5.is_some() && entry.md5 != self.md5 {
                 return Err(failed(Error::Invalid));
             }
@@ -999,5 +1017,74 @@ mod tests {
             ),
             Err(Error::Empty)
         );
+    }
+
+    fn flagged_file(id: &str, name: &str, viruses: &Value) -> Value {
+        let mut item = file(id, name);
+        item["viruses"] = viruses.clone();
+        item
+    }
+
+    #[test]
+    fn flag_follows_java_viruses_list() {
+        let missing = file("a", "x.bin");
+        assert_eq!(flagged(&missing), Ok(false));
+        assert_eq!(flagged(&flagged_file("a", "x.bin", &json!([]))), Ok(false));
+        assert_eq!(
+            flagged(&flagged_file("a", "x.bin", &json!([{"name": "synthetic"}]))),
+            Ok(true)
+        );
+        assert_eq!(
+            flagged(&flagged_file("a", "x.bin", &json!("yes"))),
+            Err(Error::Invalid)
+        );
+    }
+
+    #[test]
+    fn flagged_listing_is_collected_but_refused_before_media()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let listing =
+            folder(&json!({"a": flagged_file("a", "x.bin", &json!([{"name": "synthetic"}]))}));
+        let api = fake(vec![reply(&listing), reply(&listing)]);
+        let guest = Guest::new();
+        let ctx = Context {
+            api: &api,
+            guest: &guest,
+            password: None,
+        };
+        let files = walk(&ctx, "Demo")?;
+        assert!(files[0].flagged);
+        let page = Url::parse("https://gofile.io/d/Demo/file/a/x.bin")?;
+        assert_eq!(
+            File::open(&api, &guest, &page, None).err(),
+            Some(Error::Flagged)
+        );
+        assert!(api.downloads.borrow().is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn clean_entry_flagged_on_renewal_is_refused() -> Result<(), Box<dyn std::error::Error>> {
+        let page = Url::parse("https://gofile.io/d/Demo/file/a/x.bin")?;
+        let api = fake(vec![
+            reply(&folder(&json!({"a": file("a", "x.bin")}))),
+            reply(&folder(
+                &json!({"a": flagged_file("a", "x.bin", &json!([{"name": "synthetic"}]))}),
+            )),
+        ]);
+        let guest = Guest::new();
+        let opened = File::open(&api, &guest, &page, None)?;
+        api.downloads.borrow_mut().extend([
+            raw(403, "text/plain", ""),
+            raw(200, "application/octet-stream", "abc"),
+        ]);
+        let error = opened
+            .fetch(&api, &guest, &HeaderMap::new())
+            .err()
+            .and_then(io::Error::into_inner)
+            .and_then(|e| e.downcast::<Error>().ok());
+        assert_eq!(error.as_deref(), Some(&Error::Flagged));
+        assert_eq!(api.downloads.borrow().len(), 1);
+        Ok(())
     }
 }

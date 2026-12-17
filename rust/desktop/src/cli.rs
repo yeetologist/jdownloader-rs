@@ -62,6 +62,8 @@ pub enum Error {
     GoFileLimit,
     #[error("Paste a GoFile /d/ share into LinkGrabber and choose Grab all.")]
     GoFilePage,
+    #[error("GoFile flagged this file as malicious. JDownloader refuses it by default.")]
+    GoFileFlagged,
     #[error(
         "No supported direct file link found on the Bunkr page. Try a direct file URL instead."
     )]
@@ -124,6 +126,7 @@ impl Error {
             Some(37) => Self::GoFileRateLimited,
             Some(38) => Self::GoFileLimit,
             Some(39) => Self::GoFilePage,
+            Some(40) => Self::GoFileFlagged,
             _ => self,
         }
     }
@@ -493,6 +496,7 @@ mod tests {
             assert_eq!(action.diagnostic(Some(37)), Error::GoFileRateLimited);
             assert_eq!(action.diagnostic(Some(38)), Error::GoFileLimit);
             assert_eq!(action.diagnostic(Some(39)), Error::GoFilePage);
+            assert_eq!(action.diagnostic(Some(40)), Error::GoFileFlagged);
             assert_eq!(action.diagnostic(Some(1)), action);
             assert_eq!(action.diagnostic(None), action);
         }

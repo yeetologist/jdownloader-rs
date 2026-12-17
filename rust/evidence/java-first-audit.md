@@ -89,3 +89,11 @@ References: [GeneralSettings](../../svn_trunk/src/org/jdownloader/settings/Gener
 2. B1/B2/G5: preserve identity and hierarchy across collection, persistence, restart and transfer. Then verify G3/G4/B3 and Q1–Q3 with synthetic traces. Keep safety constraints explicit.
 3. T1 before T2: compare request plans and response reuse before changing allocation. Measure matched workloads with repeated trials and report regressions. Keep experimental heuristics separate from defaults.
 4. For each ID, link the Java recording or blocker, Rust regression, decision on any intentional difference and verification commit. Mark a finding closed only for the tested paths. Leave unrelated P2 scope decisions visible rather than silently expanding support.
+
+## Remediation status
+
+Java replay: `bash rust/tools/javafirst.sh` compiles the unmodified plugin, crawler and downloader sources from the four trees into a temporary directory. It runs each `rust/tools/javafirst/*Cases.java` against synthetic loopback fixtures with an isolated JDownloader home and compares the `RESULT` lines with [`fixtures/javafirst.txt`](../fixtures/javafirst.txt). Only controller hooks (logging, file locks, disk reservation, link status) are stubbed in the downloader harness. Nothing contacts a provider. These are custom comparisons, not rust-anything gates.
+
+| ID | Status | Java record | Rust change and regression | Commit | Remaining |
+| --- | --- | --- | --- | --- | --- |
+| G1 | Fixed for listing, resolution and renewal | `GofileFlagCases`: missing and empty `viruses` proceed to `BrowserAdapter.openDownload`; a nonempty list raises `ERROR_FATAL` (131072) before any GET. The only request seen was the stored-link HEAD check. | `gofile.rs` `flagged`, `Entry::flagged`, `File::open` and `File::fetch` return `Error::Flagged` (desktop code 40). Tests: `flag_follows_java_viruses_list`, `flagged_listing_is_collected_but_refused_before_media`, `clean_entry_flagged_on_renewal_is_refused`. `Runtime::execute` fails in `Target::new` before probing, so publication and extraction cannot run. | see git log `fix(gofile)` | No opt-in equivalent to `isAllowMaliciousFileDownload` (Java default false); adding one is a user-visible setting and needs a decision. The queued path is covered by unit tests plus code path; the API host is fixed, so no CLI process test reaches it. |

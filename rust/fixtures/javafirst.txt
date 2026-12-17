@@ -1,0 +1,3 @@
+GofileFlagCases viruses=missing flag=false requests=[HEAD] outcome=proceeded-to-openDownload
+GofileFlagCases viruses=[] flag=false requests=[HEAD] outcome=proceeded-to-openDownload
+GofileFlagCases viruses=[{name=synthetic}] flag=true requests=[HEAD] outcome=status=131072 msg=This file was flagged as to contain malicious software! You can allow download of such files in the plugin settings. Once allowed, reset this item once and you will be able to download it.

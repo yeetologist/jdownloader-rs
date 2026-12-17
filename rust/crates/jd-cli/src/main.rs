@@ -295,6 +295,7 @@ impl Error {
             Self::GoFile(GoFile::RateLimited) => 37,
             Self::GoFile(GoFile::Limit) => 38,
             Self::GoFile(GoFile::Page) => 39,
+            Self::GoFile(GoFile::Flagged) => 40,
             _ => 1,
         }
     }
@@ -332,6 +333,7 @@ mod desktop_tests {
             (GoFile::RateLimited, 37),
             (GoFile::Limit, 38),
             (GoFile::Page, 39),
+            (GoFile::Flagged, 40),
         ] {
             let single = Error::GoFile(error).desktop_code();
             assert_eq!(single, code);

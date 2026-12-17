@@ -58,7 +58,25 @@
             '';
             meta = meta // { mainProgram = "jd-desktop"; description = "Unofficial native JDownloader migration desktop"; };
           };
-        in { inherit jd-cli jd-desktop; default = jd-desktop; };
+          jd-cli-media = pkgs.symlinkJoin {
+            name = "jd-cli-media";
+            paths = [ jd-cli ];
+            nativeBuildInputs = [ pkgs.makeWrapper ];
+            postBuild = ''
+              wrapProgram $out/bin/jd-cli --prefix PATH : ${lib.makeBinPath [ pkgs.yt-dlp pkgs.ffmpeg ]}
+            '';
+            meta = meta // { mainProgram = "jd-cli"; description = "JDownloader CLI with yt-dlp and FFmpeg runtime tools"; };
+          };
+          jd-desktop-media = pkgs.symlinkJoin {
+            name = "jd-desktop-media";
+            paths = [ jd-desktop ];
+            nativeBuildInputs = [ pkgs.makeWrapper ];
+            postBuild = ''
+              wrapProgram $out/bin/jd-desktop --prefix PATH : ${lib.makeBinPath [ pkgs.yt-dlp pkgs.ffmpeg ]}
+            '';
+            meta = meta // { mainProgram = "jd-desktop"; description = "JDownloader Desktop with yt-dlp and FFmpeg runtime tools"; };
+          };
+        in { inherit jd-cli jd-desktop jd-cli-media jd-desktop-media; default = jd-desktop; };
     in {
       packages = forAll packagesFor;
       apps = forAll (pkgs:
@@ -78,6 +96,9 @@
         default = pkgs.mkShell {
           packages = with pkgs; [ cargo rustc clippy rustfmt jdk21_headless python3 rust-anything.packages.${pkgs.stdenv.hostPlatform.system}.default ];
           JAVA_HOME = "${pkgs.jdk21_headless}";
+        };
+        media = pkgs.mkShell {
+          packages = with pkgs; [ cargo rustc clippy rustfmt yt-dlp ffmpeg python3 ];
         };
       });
     };

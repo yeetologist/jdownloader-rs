@@ -429,6 +429,13 @@ async fn start(
             value: job,
         });
     }
+    let media_map: HashMap<JobId, jd_download::catalog::MediaJobRecord> = catalog
+        .list_media()
+        .await?
+        .into_iter()
+        .map(|r| (r.job, r))
+        .collect();
+    let media_gates = std::sync::Arc::new(crate::media::MediaExecutionGates::default());
     let results = parallel::run_prioritized(
         tasks,
         limit,
@@ -436,14 +443,28 @@ async fn start(
         |id| bindings.get(&id).map_or(0, |p| p.priority),
         |job, token| {
             let dir = root.join(job.id.0.to_string());
-            let result = runtime.execute(&job, &dir, &token);
+            let result = if let Some(media) = media_map.get(&job.id) {
+                let env = crate::media::MediaRunEnv {
+                    root,
+                    dir: &dir,
+                    monitor: &runtime.monitor,
+                    active_slots: limit,
+                    gates: &media_gates,
+                };
+                crate::media::execute_media_job(&env, &job, media, &token)
+            } else {
+                runtime
+                    .execute(&job, &dir, &token)
+                    .map(|()| job.output.clone())
+            };
             let state = if result.is_ok() {
                 State::Completed
             } else {
                 requested(&dir).ok().flatten().unwrap_or(State::Failed)
             };
-            snapshot(&runtime.monitor, job.id, state, &job.output);
-            result.map(|()| job.output)
+            let out_for_snap = result.as_ref().map_or(&job.output, |p| p);
+            snapshot(&runtime.monitor, job.id, state, out_for_snap);
+            result
         },
     )?;
     let mut failed = false;

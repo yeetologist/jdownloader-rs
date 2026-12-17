@@ -5,6 +5,7 @@ mod folders;
 mod inbox;
 mod layout;
 mod logs;
+mod media;
 mod model;
 mod monitor;
 mod settings;
@@ -57,6 +58,7 @@ struct App {
     folders: folders::State,
     inbox: inbox::State,
     logs: logs::Logs,
+    media: media::State,
     settings: settings::Settings,
     shell: shell::Shell,
     table: table::Table,
@@ -72,6 +74,7 @@ enum Message {
     Folders(folders::Msg),
     Inbox(inbox::Msg),
     Logs(logs::Msg),
+    Media(media::Msg),
     Settings(settings::Msg),
     Shell(shell::Msg),
     Table(table::Msg),
@@ -103,6 +106,7 @@ impl App {
             folders: folders::State::default(),
             inbox: inbox::State::default(),
             logs: logs::Logs::default(),
+            media: media::State::default(),
             table: table::Table::default(),
             cli,
             model: Model::default(),
@@ -203,6 +207,7 @@ impl App {
             Message::Folders(msg) => return self.update_folders(msg),
             Message::Inbox(msg) => return self.update_inbox(msg),
             Message::Logs(msg) => return self.update_logs(msg),
+            Message::Media(msg) => return self.update_media(msg),
             Message::Settings(msg) => return self.update_settings(msg),
             Message::Shell(msg) => return self.shell_update(msg),
             Message::Table(msg) => return self.update_table(msg),

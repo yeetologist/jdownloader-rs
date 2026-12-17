@@ -34,11 +34,19 @@ impl App {
         .wrap();
         let body = match m.tab {
             Tab::Downloads => self.downloads(),
-            Tab::Links => self.inbox(),
-            Tab::Packages => self.packages(),
-            Tab::Settings => column![self.integration(), self.settings()]
-                .spacing(16)
+            Tab::Links => column![self.inbox(), self.media_grabber()]
+                .spacing(12)
                 .into(),
+            Tab::Packages => self.packages(),
+            Tab::Settings => iced::widget::scrollable(
+                column![
+                    self.integration(),
+                    self.settings(),
+                    self.media_tools_panel()
+                ]
+                .spacing(16),
+            )
+            .into(),
             Tab::Activity => self.activity(),
             Tab::Logs => self.logs(),
         };

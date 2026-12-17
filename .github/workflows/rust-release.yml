@@ -19,6 +19,7 @@ jobs:
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
+            /flake.lock
             /rust/
             /svn_trunk/ressourcen/license.txt
             /svn_trunk/ressourcen/licenses/lgplv2.txt
@@ -28,8 +29,9 @@ jobs:
       - run: rustup update stable --no-self-update
       - run: rustup default stable
       - run: python -B rust/packaging/test_bundle.py
-      - run: python rust/packaging/bundle.py
-      - name: Smoke test bundle offline
+      - run: python -B rust/packaging/test_workflows.py
+      - run: python rust/packaging/bundle.py --variant all --write-checksums
+      - name: Smoke test bundles offline
         shell: bash
         run: |
           for archive in rust/target/bundles/*.tar.gz rust/target/bundles/*.zip; do

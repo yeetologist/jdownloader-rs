@@ -1,0 +1,12 @@
+{"case":"script_entry_defaults","enabled":false,"trigger":"NONE","settings_empty":true}
+{"case":"event_trigger","name":"ON_DOWNLOAD_CONTROLLER_START","sync_supported":true,"default_sync":false}
+{"case":"event_trigger","name":"ON_DOWNLOAD_CONTROLLER_STOPPED","sync_supported":true,"default_sync":false}
+{"case":"event_trigger","name":"ON_PACKAGE_FINISHED","sync_supported":true,"default_sync":false}
+{"case":"event_trigger","name":"ON_ARCHIVE_EXTRACTED","sync_supported":true,"default_sync":false}
+{"case":"event_trigger","name":"ON_NEW_FILE","sync_supported":false,"default_sync":false}
+{"case":"event_trigger","name":"ON_DOWNLOADS_PAUSE","sync_supported":false,"default_sync":false}
+{"case":"event_trigger","name":"ON_DOWNLOADS_RUNNING","sync_supported":false,"default_sync":false}
+{"case":"event_trigger","name":"ON_DOWNLOADS_STOPPED","sync_supported":false,"default_sync":false}
+{"case":"event_trigger","name":"NONE","sync_supported":false,"default_sync":false}
+{"case":"shutdown_modes","modes":["SHUTDOWN","LOGOFF","STANDBY","HIBERNATE","CLOSE"]}
+{"case":"shutdown_config_defaults","shutdown_active":false,"shutdown_active_by_default":false,"show_warning_dialog":true,"force_shutdown":false,"default_mode":"SHUTDOWN","countdown_default":60,"countdown_min":5,"countdown_max":600,"countdown_step":10}

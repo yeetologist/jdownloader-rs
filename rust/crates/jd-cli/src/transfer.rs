@@ -1,7 +1,7 @@
 use crate::{Error, commands::Meter, length, reserve};
 use http::{HeaderMap, header};
 use jd_download::{
-    backoff,
+    backoff, bunkr,
     catalog::{Job, State},
     checkpoint::JobId,
     destination::{self, Reservation},
@@ -63,9 +63,13 @@ impl Target {
     }
 
     fn get(&mut self, session: &mut Session, headers: &HeaderMap) -> io::Result<Response> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
         self.fetch(
             |url| session.get(url, headers),
             |page| crate::queued::resolve_page(page)?.request(),
+            now,
         )
     }
 
@@ -73,25 +77,36 @@ impl Target {
         &mut self,
         mut send: impl FnMut(&str) -> io::Result<Response>,
         renew: impl FnOnce(url::Url) -> Result<url::Url>,
+        now: u64,
     ) -> io::Result<Response> {
-        let mut response = send(self.url.as_str())?;
-        if let Some(page) = &self.page {
-            if matches!(response.status().as_u16(), 401 | 403 | 410) {
-                drop(response);
-                self.url = renew(page.clone())
-                    .map_err(|_| io::Error::other("Bunkr link renewal failed"))?;
-                response = send(self.url.as_str())?;
+        let Some(page) = self.page.clone() else {
+            return send(self.url.as_str());
+        };
+        let mut renew = Some(renew);
+        let mut refresh = |target: &mut Self| {
+            let renew = renew
+                .take()
+                .ok_or_else(|| io::Error::other(bunkr::Failure::Expired))?;
+            target.url =
+                renew(page.clone()).map_err(|_| io::Error::other("Bunkr link renewal failed"))?;
+            if bunkr::maintenance(&target.url) {
+                return Err(io::Error::other(bunkr::Failure::Maintenance));
             }
-            if response
-                .headers()
-                .get(header::CONTENT_TYPE)
-                .and_then(|v| v.to_str().ok())
-                .is_some_and(|s| s.to_ascii_lowercase().contains("html"))
-            {
-                return Err(io::Error::other("expected a Bunkr file response"));
+            Ok(())
+        };
+        if bunkr::stale(&self.url, now) {
+            refresh(self)?;
+        }
+        let mut response = send(self.url.as_str())?;
+        if matches!(response.status().as_u16(), 401 | 403 | 410) {
+            drop(response);
+            refresh(self)?;
+            response = send(self.url.as_str())?;
+            if matches!(response.status().as_u16(), 401 | 403 | 410) {
+                return Err(io::Error::other(bunkr::Failure::Expired));
             }
         }
-        Ok(response)
+        bunkr::check(response).map_err(io::Error::other)
     }
 }
 
@@ -343,37 +358,290 @@ impl Read for Measured<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use jd_download::bunkr::Failure;
+    use std::{cell::RefCell, collections::VecDeque};
     use url::Url;
+
+    const PAGE: &str = "<a id=download-btn data-id=45>Download</a>";
+    const META: &str =
+        r#"{"mediafiles":"https://c7.cdn.cr","path":"/storage/x/clip.mp4","original":"Clip.mp4"}"#;
+    const NOW: u64 = 1_000_000;
+
+    fn page() -> Url {
+        Url::parse("https://bunkr.cr/f/demo").unwrap()
+    }
+
+    fn reply(status: u16, kind: &str, body: Vec<u8>) -> Response {
+        let mut response = Response::new(Box::new(io::Cursor::new(body)));
+        *response.status_mut() = http::StatusCode::from_u16(status).unwrap();
+        if !kind.is_empty() {
+            response
+                .headers_mut()
+                .insert(header::CONTENT_TYPE, kind.parse().unwrap());
+        }
+        response
+    }
+
+    fn resolver(tokens: &RefCell<VecDeque<&'static str>>) -> impl Fn(Url) -> Result<Url> {
+        move |source| {
+            assert_eq!(source, page());
+            let base = Url::parse("https://dl.bunkr.cr/file/45").unwrap();
+            let file = bunkr::File::resolve_with(PAGE, &base, |_| {
+                Ok(reply(200, "application/json", META.into()))
+            })?;
+            let token = tokens.borrow_mut().pop_front().unwrap();
+            let body = format!(r#"{{"token":"{token}","ex":{}}}"#, NOW + 3600);
+            Ok(file.sign_with(|| Ok(reply(200, "", body.into_bytes())))?)
+        }
+    }
+
+    fn served(data: &[u8], headers: &HeaderMap) -> Response {
+        let range = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
+        let Some((a, b)) = range
+            .and_then(|r| r.strip_prefix("bytes="))
+            .and_then(|r| r.split_once('-'))
+        else {
+            let mut full = reply(200, "video/mp4", data.to_vec());
+            full.headers_mut()
+                .insert(header::CONTENT_LENGTH, data.len().into());
+            return full;
+        };
+        let start: usize = a.parse().unwrap();
+        let end = b
+            .parse::<usize>()
+            .map_or(data.len() - 1, |e| e.min(data.len() - 1));
+        let mut part = reply(206, "video/mp4", data[start..=end].to_vec());
+        let h = part.headers_mut();
+        h.insert(header::ETAG, "\"v1\"".parse().unwrap());
+        h.insert(header::CONTENT_LENGTH, (end + 1 - start).into());
+        let content = format!("bytes {start}-{end}/{}", data.len());
+        h.insert(header::CONTENT_RANGE, content.parse().unwrap());
+        part
+    }
+
+    fn signed(token: &str, ex: u64) -> Target {
+        let url = format!("https://c7.cdn.cr/storage/x/clip.mp4?n=Clip.mp4&token={token}&ex={ex}");
+        Target {
+            page: Some(page()),
+            url: Url::parse(&url).unwrap(),
+        }
+    }
+
+    fn token(url: &str) -> String {
+        Url::parse(url)
+            .unwrap()
+            .query_pairs()
+            .find(|(k, _)| k == "token")
+            .map(|(_, v)| v.into_owned())
+            .unwrap()
+    }
 
     #[test]
     fn expired_target_renews_once_and_retains_the_page() {
-        let page = Url::parse("https://bunkr.cr/f/demo").unwrap();
-        let mut target = Target {
-            page: Some(page.clone()),
-            url: Url::parse("https://c1.cdn.cr/storage/demo.mp4?token=old").unwrap(),
-        };
-        let mut calls = 0;
+        let tokens = RefCell::new(VecDeque::from(["new"]));
+        let mut target = signed("old", NOW + 3600);
+        let mut calls = Vec::new();
         let response = target
             .fetch(
                 |url| {
-                    calls += 1;
-                    let mut response = Response::new(Box::new(io::empty()));
-                    if calls == 1 {
-                        assert!(url.ends_with("old"));
-                        *response.status_mut() = http::StatusCode::FORBIDDEN;
-                    } else {
-                        assert!(url.ends_with("new"));
-                    }
-                    Ok(response)
+                    calls.push(token(url));
+                    let status = if calls.len() == 1 { 403 } else { 200 };
+                    Ok(reply(status, "video/mp4", Vec::new()))
                 },
-                |source| {
-                    assert_eq!(source, page);
-                    Ok(Url::parse("https://c1.cdn.cr/storage/demo.mp4?token=new").unwrap())
-                },
+                resolver(&tokens),
+                NOW,
             )
             .unwrap();
         assert!(response.status().is_success());
+        assert_eq!(calls, ["old", "new"]);
+        assert_eq!(target.page, Some(page()));
+    }
+
+    #[test]
+    fn stale_signature_renews_before_requesting() {
+        let tokens = RefCell::new(VecDeque::from(["fresh"]));
+        let mut target = signed("old", NOW + 60);
+        let mut calls = Vec::new();
+        target
+            .fetch(
+                |url| {
+                    calls.push(token(url));
+                    Ok(reply(200, "video/mp4", Vec::new()))
+                },
+                resolver(&tokens),
+                NOW,
+            )
+            .unwrap();
+        assert_eq!(calls, ["fresh"]);
+        assert_eq!(bunkr::expiry(&target.url), Some(NOW + 3600));
+    }
+
+    #[test]
+    fn repeated_denial_and_error_pages_fail_without_looping() {
+        let tokens = RefCell::new(VecDeque::from(["new"]));
+        let mut target = signed("old", NOW + 3600);
+        let mut calls = 0;
+        let error = target
+            .fetch(
+                |_| {
+                    calls += 1;
+                    Ok(reply(410, "text/html", b"gone".to_vec()))
+                },
+                resolver(&tokens),
+                NOW,
+            )
+            .err()
+            .unwrap();
         assert_eq!(calls, 2);
-        assert_eq!(target.page, Some(page));
+        assert!(error.to_string().contains("expired"));
+        for (kind, body, failure) in [
+            (
+                "text/html",
+                "<h1>Server under maintenance</h1>",
+                Failure::Maintenance,
+            ),
+            (
+                "text/html",
+                "<div class=\"down_disabled\">busy</div>",
+                Failure::Disabled,
+            ),
+            ("text/html", "<p>captcha</p>", Failure::Html),
+            (
+                "application/json",
+                r#"{"error":"bad token"}"#,
+                Failure::Json,
+            ),
+        ] {
+            let tokens = RefCell::new(VecDeque::new());
+            let error = signed("t", NOW + 3600)
+                .fetch(
+                    |_| Ok(reply(200, kind, body.into())),
+                    resolver(&tokens),
+                    NOW,
+                )
+                .err()
+                .unwrap();
+            assert_eq!(error.to_string(), failure.to_string());
+        }
+        let mut direct = Target {
+            page: None,
+            url: Url::parse("https://example.test/a.html").unwrap(),
+        };
+        let response = direct
+            .fetch(
+                |_| Ok(reply(200, "text/html", Vec::new())),
+                |_| unreachable!(),
+                NOW,
+            )
+            .unwrap();
+        assert!(response.status().is_success());
+    }
+
+    #[test]
+    fn renewal_to_maintenance_media_is_rejected() {
+        let mut target = signed("old", NOW + 3600);
+        let error = target
+            .fetch(
+                |_| Ok(reply(403, "", Vec::new())),
+                |_| Ok(Url::parse("https://c7.cdn.cr/v/maint.mp4?token=x&ex=9").unwrap()),
+                NOW,
+            )
+            .err()
+            .unwrap();
+        assert_eq!(error.to_string(), Failure::Maintenance.to_string());
+    }
+
+    fn resume(
+        target: &mut Target,
+        data: &[u8],
+        deny: usize,
+    ) -> std::result::Result<Digest, probe::Error> {
+        let dir = tempfile::tempdir().unwrap();
+        let tokens = RefCell::new(VecDeque::from(["t2", "t3"]));
+        let renew = resolver(&tokens);
+        let mut requests = 0;
+        let mut fetch = |headers: &HeaderMap| {
+            target.fetch(
+                |url| {
+                    requests += 1;
+                    if requests == deny && token(url) == "t1" {
+                        return Ok(reply(403, "text/html", b"expired".to_vec()));
+                    }
+                    Ok(served(data, headers))
+                },
+                &renew,
+                NOW,
+            )
+        };
+        let Probe::Ranges { total, validator } = probe::probe(&mut fetch).unwrap() else {
+            panic!("expected ranges");
+        };
+        assert_eq!(total, data.len() as u64);
+        let input = probe::Input {
+            dir: dir.path(),
+            total,
+            validator,
+            token: &CancelToken::default(),
+        };
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let result = runtime.block_on(probe::resume(input, &mut fetch));
+        if result.is_ok() {
+            let mut out = Vec::new();
+            probe::open(dir.path())
+                .unwrap()
+                .read_to_end(&mut out)
+                .unwrap();
+            assert_eq!(out, data);
+        }
+        result
+    }
+
+    #[test]
+    fn resolver_to_ranged_transfer_renews_mid_transfer() {
+        let data: Vec<u8> = (0..2_500_000u32).map(|i| (i % 251) as u8).collect();
+        let mut target = signed("t1", NOW + 3600);
+        resume(&mut target, &data, 3).unwrap();
+        assert_eq!(token(target.url.as_str()), "t2");
+        assert_eq!(target.page, Some(page()));
+    }
+
+    #[test]
+    fn ranged_transfer_stops_on_mid_transfer_error_page() {
+        let data = vec![7u8; 1_500_000];
+        let mut target = signed("t1", NOW + 3600);
+        let dir = tempfile::tempdir().unwrap();
+        let mut requests = 0;
+        let mut fetch = |headers: &HeaderMap| {
+            target.fetch(
+                |_| {
+                    requests += 1;
+                    if requests == 3 {
+                        return Ok(reply(
+                            200,
+                            "text/html",
+                            b"<p>Server under maintenance</p>".to_vec(),
+                        ));
+                    }
+                    Ok(served(&data, headers))
+                },
+                |_| unreachable!(),
+                NOW,
+            )
+        };
+        let Probe::Ranges { total, validator } = probe::probe(&mut fetch).unwrap() else {
+            panic!("expected ranges");
+        };
+        let input = probe::Input {
+            dir: dir.path(),
+            total,
+            validator,
+            token: &CancelToken::default(),
+        };
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        assert!(runtime.block_on(probe::resume(input, &mut fetch)).is_err());
     }
 }

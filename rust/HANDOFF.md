@@ -1,6 +1,6 @@
 # Checkpoint — 2026-12-16
 
-GoFile speed follow-up: [sequential transfers](crates/jd-cli/README.md#transfer-modes) now separate checkpoint size from HTTP request size for imports without an expected digest. A bounded live sample confirmed faster transfer, not full publication or browser parity. Restart coverage uses synthetic bodies.
+GoFile speed follow-up: [sequential transfers](crates/jd-cli/README.md#transfer-modes) now separate checkpoint size from HTTP request size for imports without an expected digest. Bounded live samples varied widely: 12 MiB in 12.67 s including setup in one run but about 105 KB/s in another. In the same guest session, direct in-memory HTTP/1.1 reads without staging measured 0.08 and 0.09 MB/s for plain GETs and 0.69 MB/s for a range. The browser speed gap remains unresolved. Restart coverage uses synthetic bodies.
 
 Batch 7: use LinkGrabber → Grab all for mixed direct links, Bunkr albums and GoFile shares. Collect stays offline. See [CLI](crates/jd-cli/README.md), [desktop](desktop/README.md) and [recovery checks](evidence/e2e.md). The CLI now pools HTTP connections, accounts for assembly space and retries missing bytes within interrupted ranges. Recheck live provider behavior separately. Adaptive connection counts, continuous clipboard monitoring and a persistent extraction queue are still outstanding.
 

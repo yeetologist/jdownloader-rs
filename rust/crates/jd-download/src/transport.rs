@@ -153,6 +153,35 @@ impl Client {
         Self::send(request)
     }
 
+    pub(crate) fn gofile_account(&self) -> io::Result<crate::probe::Response> {
+        Self::send(
+            self.0
+                .post("https://api.gofile.io/accounts")
+                .header(http::header::USER_AGENT, crate::gofile::UA)
+                .header(http::header::CONTENT_TYPE, "application/json")
+                .body("{}"),
+        )
+    }
+
+    pub(crate) fn gofile_contents(
+        &self,
+        code: &str,
+        token: &str,
+        website: &str,
+    ) -> io::Result<crate::probe::Response> {
+        Self::send(
+            self.0
+                .get(format!(
+                    "https://api.gofile.io/contents/{code}?contentId={code}"
+                ))
+                .header(http::header::USER_AGENT, crate::gofile::UA)
+                .bearer_auth(token)
+                .header("X-Website-Token", website)
+                .header(http::header::ORIGIN, "https://gofile.io")
+                .header(http::header::REFERER, "https://gofile.io/"),
+        )
+    }
+
     pub(crate) fn bunkr_metadata(&self, id: u64) -> io::Result<crate::probe::Response> {
         Self::send(
             self.0

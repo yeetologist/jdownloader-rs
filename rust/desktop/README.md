@@ -22,7 +22,7 @@ Alternatively, install `jd-cli` beside `jd-desktop` and leave `JD_CLI` unset. Th
 
 ## Workflow
 
-- **LinkGrabber:** type a URL or use Paste to replace the masked input with text or HTML (up to 1 MiB). Collect sends it to `grab -` over stdin for local extraction. Fetch Bunkr instead passes a single public album or file address to `grab` on the command line and contacts the site. Query strings and fragments are not displayed. Check the inbox before queueing; resolving file pages can also contact the site.
+- **LinkGrabber:** type a URL or use Paste to replace the masked input with text or HTML (up to 1 MiB). Collect sends it to `grab -` over stdin for local extraction. Fetch Bunkr / GoFile instead passes a public Bunkr page or a GoFile `https://gofile.io/d/CODE` share to `grab` on the command line and contacts the site. Query strings and fragments are not displayed. Check the inbox before queueing; resolving file pages can also contact the site.
 - **Preview** is local. Search the inbox, select rows and queue or remove the selection. Check remote metadata and edit the destination or package for a single link.
 - **Queue** promotes one link. Queue all and Clear inbox require a CLI with `add-links all` and `remove-links all`. Clearing needs a second click. Promotion and starting transfers are separate operations.
 - **LinkGrabber selections:** filter by host, type or availability. Duplicate flags are hints, not content comparisons. Check availability contacts sites (four concurrent checks at most). Preview names with `{n}`, `{host}`, `{name}`, `{ext}` or `{file}`. Earlier promotions remain queued if a later rename fails.

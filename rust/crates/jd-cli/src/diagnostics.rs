@@ -229,7 +229,8 @@ impl Failure {
             Error::Status(status) => Self::status(*status),
             Error::Get(kind) => Self::new(Category::Network, format!("io-{kind:?}")),
             Error::PageRequest(e) | Error::Io(e) => Self::io(e),
-            Error::Url | Error::Command(_) => Self::new(Category::Link, "-"),
+            Error::GoFile(jd_download::gofile::Error::Request) => Self::new(Category::Network, "-"),
+            Error::GoFile(_) | Error::Url | Error::Command(_) => Self::new(Category::Link, "-"),
             Error::Path | Error::Destination(destination::Error::InvalidName(_)) => {
                 Self::new(Category::Destination, "name")
             }

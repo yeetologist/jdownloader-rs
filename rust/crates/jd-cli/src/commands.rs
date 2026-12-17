@@ -9,7 +9,7 @@ use url::Url;
 pub const USAGE: &str =
     "Usage: jd-cli [--state DIR] add URL [--output PATH] [--sha256 HEX] [--package NAME]
        jd-cli [--state DIR] grab FILE|- [--base URL]
-       jd-cli [--state DIR] grab BUNKR_ALBUM_OR_FILE_URL
+       jd-cli [--state DIR] grab BUNKR_OR_GOFILE_URL
        jd-cli [--state DIR] links [SELECTION]
        jd-cli [--state DIR] check ID
        jd-cli [--state DIR] add-links SELECTION [--package NAME]
@@ -53,7 +53,7 @@ pub enum Command {
         digest: Option<Digest>,
         package: Option<String>,
     },
-    BunkrPage(Url),
+    RemotePage(Url),
     Grab {
         input: PathBuf,
         base: Option<Url>,
@@ -207,11 +207,7 @@ pub fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Args, Error> {
         Some("grab") => {
             let input = args.next().ok_or(Error::Usage)?;
             if let Some(raw) = input.to_str().filter(|s| s.contains("://")) {
-                let url = queued_url(raw)?;
-                if !jd_download::grab::is_album(&url) && !jd_download::grab::is_file_page(&url) {
-                    return Err(Error::Usage);
-                }
-                Command::BunkrPage(url)
+                remote_page(raw)?
             } else {
                 let input = if input == "-" {
                     input.into()
@@ -390,6 +386,17 @@ fn network_settings(values: [Option<u64>; 4]) -> Result<(Timeouts, Policy), Erro
         retry.max_elapsed = Duration::from_secs(secs);
     }
     Ok((timeouts, retry))
+}
+
+fn remote_page(raw: &str) -> Result<Command, Error> {
+    let url = queued_url(raw)?;
+    if !jd_download::gofile::is_share(&url)
+        && !jd_download::grab::is_album(&url)
+        && !jd_download::grab::is_file_page(&url)
+    {
+        return Err(Error::Usage);
+    }
+    Ok(Command::RemotePage(url))
 }
 
 fn queued_url(raw: &str) -> Result<Url, Error> {

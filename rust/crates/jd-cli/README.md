@@ -81,6 +81,12 @@ jd-cli limit 0
 
 Use the same state directory in a second terminal. `status` reads the last published snapshot without locking the queue; it can be stale after a crash until reconciliation. `events` prints the last 128 updates, not a continuous stream. Neither includes URLs. Limits persist and apply to queued response bodies, including parallel segments. Rates are bytes per second (`MB` decimal, `MiB` binary); zero removes that limit. Both global and per-job limits apply. One-shot `download` is independent.
 
+## GoFile public shares
+
+Run `jd-cli grab https://gofile.io/d/CODE`, then `jd-cli links`, `jd-cli add-link ID` and `jd-cli start`. Use the same state directory throughout. `grab -` only collects text locally; it does not expand shares.
+
+The importer handles single files and files directly inside a public folder. Fetch subfolders separately. Passwords, private shares and premium accounts are unsupported. Inbox URLs under `/d/CODE/file/ID/NAME` are internal references, not browser links. Checks and transfers resolve them again using a new guest session. Guest credentials and temporary download URLs are not stored. Live import, a range probe and queue promotion passed on one public share; full transfer and resume remain unverified.
+
 ## Bunkr albums and public file pages
 
 ```sh

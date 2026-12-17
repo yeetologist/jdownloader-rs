@@ -13,6 +13,7 @@ pub mod direct;
 pub mod engine;
 pub mod ephemeral;
 pub mod events;
+pub mod gofile;
 pub mod grab;
 pub mod integrity;
 pub mod lifecycle;

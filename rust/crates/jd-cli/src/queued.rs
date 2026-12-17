@@ -138,7 +138,10 @@ pub(crate) async fn locked(root: &Path, command: Command) -> Result {
         }
     }
     match command {
-        Command::BunkrPage(url) => {
+        Command::RemotePage(url) => {
+            if jd_download::gofile::is_share(&url) {
+                return collect(root, jd_download::gofile::collect(&url)?).await;
+            }
             if grab::is_file_page(&url) {
                 return collect(root, vec![resolve_page(url)?.stored]).await;
             }
@@ -557,6 +560,7 @@ pub fn resolve_page(url: Url) -> Result<Resolved> {
         stored,
         dynamic: None,
     };
+    jd_download::gofile::is_entry(&url)?;
     if grab::is_album(&url) {
         return Err(io::Error::other("album page: use grab ALBUM_URL").into());
     }

@@ -28,7 +28,9 @@ pub enum Error {
     Snapshot,
     #[error("Some downloads failed or could not start. Check job states and output permissions.")]
     Start,
-    #[error("Use a public Bunkr album or file address without credentials, query or fragment.")]
+    #[error(
+        "Use a public Bunkr page or GoFile /d/ address without credentials, query or fragment."
+    )]
     Page,
     #[error("Enter links or paste up to 1 MiB of text.")]
     Input,
@@ -42,6 +44,8 @@ pub enum Error {
     Dynamic,
     #[error("Bunkr could not provide download details. Try again later.")]
     Service,
+    #[error("Could not open GoFile. Use Fetch with a public /d/ link containing accessible files.")]
+    GoFile,
     #[error(
         "No supported direct file link found on the Bunkr page. Try a direct file URL instead."
     )]
@@ -95,6 +99,7 @@ impl Error {
             Some(28) => Self::Http,
             Some(29) => Self::Request,
             Some(30) => Self::Service,
+            Some(31) => Self::GoFile,
             _ => self,
         }
     }
@@ -310,7 +315,7 @@ impl Cli {
     pub async fn run(&self, command: Command, input: String) -> Result<(), Error> {
         match command {
             Command::Grab => self.call(&["grab", "-"], Some(&input), Error::Grab).await?,
-            Command::Bunkr => {
+            Command::Fetch => {
                 self.call(&["grab", page(&input)?.as_str()], None, Error::Grab)
                     .await?
             }
@@ -412,15 +417,25 @@ fn claim(state: &Path) -> Result<File, Error> {
 fn page(input: &str) -> Result<Url, Error> {
     let raw = input.trim();
     let url = Url::parse(raw).map_err(|_| Error::Page)?;
+    let supported = match url.host_str() {
+        Some("bunkr.cr") => url.path().starts_with("/a/") || url.path().starts_with("/f/"),
+        Some("gofile.io") => url.path().strip_prefix("/d/").is_some_and(|s| {
+            let code = s.strip_suffix('/').unwrap_or(s);
+            (1..=128).contains(&code.len())
+                && code
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        }),
+        _ => false,
+    };
     if raw.chars().any(char::is_whitespace)
         || url.scheme() != "https"
-        || url.host_str() != Some("bunkr.cr")
+        || !supported
         || url.port().is_some()
         || !url.username().is_empty()
         || url.password().is_some()
         || url.query().is_some()
         || url.fragment().is_some()
-        || !(url.path().starts_with("/a/") || url.path().starts_with("/f/"))
     {
         return Err(Error::Page);
     }
@@ -537,6 +552,9 @@ mod tests {
 
     #[test]
     fn remote_grab_rejects_local_files_and_sensitive_urls() {
+        assert!(page("https://gofile.io/d/Example").is_ok());
+        assert!(page("https://gofile.io/d/Example?token=secret").is_err());
+        assert!(page("https://gofile.io.evil.test/d/Example").is_err());
         assert!(page("https://bunkr.cr/a/test").is_ok());
         assert!(page("https://bunkr.cr/f/test").is_ok());
         for raw in [

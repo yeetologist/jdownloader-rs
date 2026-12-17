@@ -1,5 +1,7 @@
 # Checkpoint — 2026-12-16
 
+GoFile: use LinkGrabber → Fetch Bunkr / GoFile with a public `https://gofile.io/d/CODE` share. Top-level files only. An approved live share returned 21 files, zero duplicates on repeat, a successful HTTP 206 metadata probe and one queue promotion. Full transfer and resume remain unverified. See the CLI README.
+
 Batch 6: persistent desktop state, worker reattachment and shared queue policies, rolling diagnostics, grouped Downloads, LinkGrabber checks and naming, 7z extraction, disk preflight, Bunkr stale-link recovery and Nix packaging. Run `nix run .#jd-desktop` at the repository root. The worker now reloads desktop queue settings between batches, superseding Batch 5 below. Test with isolated state. Live transfers and native non-Linux validation remain outstanding.
 
 Bunkr update: `jd-download::bunkr` supports the recognized download button, bounded metadata and signing. Dynamic queue entries retain only a stable public page and output name. An authorized file page passed live import, queue promotion, reopen and separate signing checks without requesting media. Transfer and expiry tests use synthetic data. Live CDN acceptance, full transfer and resume remain unverified. This supersedes older static-only notes below.

@@ -88,6 +88,14 @@ impl Session {
         })
     }
 
+    pub fn get_gofile(
+        &self,
+        file: &crate::gofile::File,
+        headers: &HeaderMap,
+    ) -> io::Result<crate::probe::Response> {
+        file.get(&self.client, headers)
+    }
+
     pub fn get(
         &mut self,
         url: &str,

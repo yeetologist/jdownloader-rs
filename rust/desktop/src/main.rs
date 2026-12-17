@@ -223,7 +223,7 @@ impl App {
                 }
             }
             Message::Run(command) if model.begin(command) => {
-                let input = if matches!(command, Command::Grab | Command::Bunkr) {
+                let input = if matches!(command, Command::Grab | Command::Fetch) {
                     model.input.clone()
                 } else {
                     String::new()

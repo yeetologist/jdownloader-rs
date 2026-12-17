@@ -139,18 +139,23 @@ fn parses_collection_and_runtime_flags() -> Result<(), Error> {
 }
 
 #[test]
-fn only_explicit_bunkr_pages_enable_remote_collection() -> Result<(), Error> {
+fn only_explicit_supported_pages_enable_remote_collection() -> Result<(), Error> {
     assert!(
-        matches!(parsed(&["grab","https://bunkr.cr/a/Example"])?.command,Command::BunkrPage(url) if url.path()=="/a/Example")
+        matches!(parsed(&["grab","https://bunkr.cr/a/Example"])?.command,Command::RemotePage(url) if url.path()=="/a/Example")
     );
     assert!(matches!(
         parsed(&["grab", "https://bunkr.cr/f/Example"])?.command,
-        Command::BunkrPage(_)
+        Command::RemotePage(_)
     ));
     assert!(matches!(
         parsed(&["add", "https://bunkr.cr/f/Example"])?.command,
         Command::Add { output: None, .. }
     ));
+    assert!(matches!(
+        parsed(&["grab", "https://gofile.io/d/Example"])?.command,
+        Command::RemotePage(_)
+    ));
+    assert!(parsed(&["grab", "https://gofile.io/d/Example/file/id/name"]).is_err());
     assert!(parsed(&["grab", "https://other.test/a/Example"]).is_err());
     assert!(parsed(&["grab", "https://bunkr.cr/a/Example?token=x"]).is_err());
     Ok(())

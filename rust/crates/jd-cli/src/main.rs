@@ -79,6 +79,8 @@ enum Error {
     Destination(#[from] destination::Error),
     #[error(transparent)]
     Io(#[from] io::Error),
+    #[error(transparent)]
+    GoFile(#[from] jd_download::gofile::Error),
     #[error("could not request Bunkr page: {0}")]
     PageRequest(io::Error),
     #[error("GET failed: {0}")]
@@ -209,9 +211,12 @@ async fn download(job: Download) -> Result<(), Error> {
     let db = temp.path().join("queue.db");
     let token = CancelToken::default();
     let client = transport::Client::new()?;
-    let response = client
-        .get(url.as_str(), &HeaderMap::new())
-        .map_err(|e| Error::Get(e.kind()))?;
+    let response = if jd_download::gofile::is_entry(&url)? {
+        jd_download::gofile::File::resolve(&url)?.get(&client, &HeaderMap::new())
+    } else {
+        client.get(url.as_str(), &HeaderMap::new())
+    }
+    .map_err(|e| Error::Get(e.kind()))?;
     let total = length(&response)?;
     let mut input = Some((response.into_body(), slot));
     let path = runner::run_one(&db, total, &token, 1, || {
@@ -280,6 +285,7 @@ impl Error {
             Self::Status(StatusCode::NOT_FOUND | StatusCode::GONE) => 27,
             Self::Status(_) => 28,
             Self::PageRequest(_) => 29,
+            Self::GoFile(_) => 31,
             _ => 1,
         }
     }

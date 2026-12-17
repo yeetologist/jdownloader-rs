@@ -87,10 +87,13 @@ pub fn check_bunkr(file: &crate::bunkr::File) -> Result<Metadata, Error> {
 fn inspect(url: &Url, filename: Option<String>) -> Result<Metadata, Error> {
     let mut headers = HeaderMap::new();
     headers.insert(RANGE, HeaderValue::from_static("bytes=0-0"));
-    let (head, _) = Session::new()
-        .and_then(|mut session| session.get(url.as_str(), &headers))
-        .map_err(|_| Error::Fetch)?
-        .into_parts();
+    let response = if crate::gofile::is_entry(url).map_err(|_| Error::InvalidUrl)? {
+        let file = crate::gofile::File::resolve(url).map_err(|_| Error::Fetch)?;
+        Session::new().and_then(|session| session.get_gofile(&file, &headers))
+    } else {
+        Session::new().and_then(|mut session| session.get(url.as_str(), &headers))
+    };
+    let (head, _) = response.map_err(|_| Error::Fetch)?.into_parts();
     let request = Request {
         start: 0,
         end_inclusive: Some(0),

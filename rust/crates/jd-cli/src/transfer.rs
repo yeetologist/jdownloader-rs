@@ -49,6 +49,7 @@ struct Transfer<'a> {
 struct Target {
     url: url::Url,
     page: Option<url::Url>,
+    gofile: Option<jd_download::gofile::File>,
 }
 
 impl Target {
@@ -58,9 +59,15 @@ impl Target {
             Ok(Self {
                 url: crate::queued::resolve_page(page.clone())?.request()?,
                 page: Some(page),
+                gofile: None,
             })
         } else {
             Ok(Self {
+                gofile: if jd_download::gofile::is_entry(&page)? {
+                    Some(jd_download::gofile::File::resolve(&page)?)
+                } else {
+                    None
+                },
                 url: page,
                 page: None,
             })
@@ -68,6 +75,9 @@ impl Target {
     }
 
     fn get(&mut self, session: &mut Session, headers: &HeaderMap) -> io::Result<Response> {
+        if let Some(file) = &self.gofile {
+            return session.get_gofile(file, headers);
+        }
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
@@ -451,6 +461,7 @@ mod tests {
         let url = format!("https://c7.cdn.cr/storage/x/clip.mp4?n=Clip.mp4&token={token}&ex={ex}");
         Target {
             page: Some(page()),
+            gofile: None,
             url: Url::parse(&url).unwrap(),
         }
     }
@@ -553,6 +564,7 @@ mod tests {
         }
         let mut direct = Target {
             page: None,
+            gofile: None,
             url: Url::parse("https://example.test/a.html").unwrap(),
         };
         let response = direct

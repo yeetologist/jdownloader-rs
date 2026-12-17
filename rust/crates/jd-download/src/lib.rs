@@ -7,6 +7,7 @@ pub mod bulk;
 pub mod bunkr;
 pub mod catalog;
 pub mod checkpoint;
+pub mod collection;
 pub mod contentrange;
 pub mod destination;
 pub mod direct;

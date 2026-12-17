@@ -45,6 +45,7 @@ pub mod schedule;
 pub mod scheduler;
 pub mod segments;
 pub mod session;
+mod session_lock;
 pub mod signals;
 pub mod simulation;
 pub mod space;

@@ -7,8 +7,9 @@ use std::{
     collections::HashMap,
     fmt,
     panic::{AssertUnwindSafe, catch_unwind},
-    sync::{Mutex, PoisonError},
+    sync::{Condvar, Mutex, MutexGuard, PoisonError},
     thread,
+    time::{Duration, Instant},
 };
 
 pub struct Task<T> {
@@ -51,6 +52,7 @@ struct Batch<T, R> {
     active: HashMap<JobId, CancelToken>,
     results: Vec<(usize, JobId, R)>,
     failure: Option<Error>,
+    admitted: usize,
 }
 
 impl<T, R> Batch<T, R> {
@@ -91,54 +93,111 @@ pub fn run_prioritized<T: Send, R: Send>(
     priority: impl Fn(JobId) -> i32,
     execute: impl Fn(T, CancelToken) -> R + Sync,
 ) -> Result<Vec<(JobId, R)>, Error> {
-    let mut scheduler = Scheduler::new(global, per_host).map_err(Error::Schedule)?;
-    let count = tasks.len();
-    let mut pending = HashMap::with_capacity(count);
-    for (index, task) in tasks.into_iter().enumerate() {
-        scheduler
+    let feed = Feed {
+        global,
+        per_host,
+        tick: Duration::ZERO,
+        linger: Duration::ZERO,
+    };
+    run_feed(tasks, &feed, priority, |_| Vec::new(), execute)
+}
+
+pub struct Feed {
+    pub global: usize,
+    pub per_host: usize,
+    pub tick: Duration,
+    pub linger: Duration,
+}
+
+fn admit<T, R>(
+    state: &mut Batch<T, R>,
+    tasks: Vec<Task<T>>,
+    priority: &impl Fn(JobId) -> i32,
+    strict: bool,
+) -> Result<(), Error> {
+    for task in tasks {
+        if !strict
+            && (state.pending.contains_key(&task.job) || state.active.contains_key(&task.job))
+        {
+            continue;
+        }
+        state
+            .scheduler
             .enqueue_package(task.job, task.host, 0, priority(task.job))
             .map_err(Error::Schedule)?;
-        pending.insert(task.job, (index, task.value));
+        let index = state.admitted;
+        state.admitted += 1;
+        state.pending.insert(task.job, (index, task.value));
     }
-    let batch = Mutex::new(Batch {
+    Ok(())
+}
+
+pub fn run_feed<T: Send, R: Send>(
+    tasks: Vec<Task<T>>,
+    feed: &Feed,
+    priority: impl Fn(JobId) -> i32,
+    refill: impl Fn(&dyn Fn(JobId) -> bool) -> Vec<Task<T>>,
+    execute: impl Fn(T, CancelToken) -> R + Sync,
+) -> Result<Vec<(JobId, R)>, Error> {
+    let scheduler = Scheduler::new(feed.global, feed.per_host).map_err(Error::Schedule)?;
+    let mut initial = Batch {
         scheduler,
-        pending,
+        pending: HashMap::with_capacity(tasks.len()),
         active: HashMap::new(),
-        results: Vec::with_capacity(count),
+        results: Vec::with_capacity(tasks.len()),
         failure: None,
-    });
+        admitted: 0,
+    };
+    admit(&mut initial, tasks, &priority, true)?;
+    let batch = Mutex::new(initial);
+    let wake = Condvar::new();
     let lock = || batch.lock().unwrap_or_else(PoisonError::into_inner);
     thread::scope(|scope| {
         let mut workers = Vec::new();
-        let mut state = lock();
-        while let Some(first) = state.next() {
-            let execute = &execute;
-            let worker = thread::Builder::new().spawn_scoped(scope, move || {
-                let mut current = Some(first);
-                while let Some((lease, index, value)) = current {
-                    let result = catch_unwind(AssertUnwindSafe(|| execute(value, lease.token())));
-                    let mut state = lock();
-                    let Ok(output) = result else {
-                        state.stop(Error::WorkerPanicked);
-                        return;
-                    };
-                    if let Err(error) = state.scheduler.complete(&lease) {
-                        state.stop(Error::Schedule(error));
-                        return;
-                    }
-                    state.active.remove(&lease.job());
-                    state.results.push((index, lease.job(), output));
-                    current = state.next();
+        let mut quiet = Instant::now();
+        loop {
+            let mut state = lock();
+            while let Some(first) = state.next() {
+                let execute = &execute;
+                let (lock, wake) = (&lock, &wake);
+                let worker = thread::Builder::new().spawn_scoped(scope, move || {
+                    work(first, lock, wake, execute);
+                });
+                if let Ok(handle) = worker {
+                    workers.push(handle);
+                } else {
+                    state.stop(Error::Spawn);
+                    break;
                 }
-            });
-            if let Ok(handle) = worker {
-                workers.push(handle);
-            } else {
-                state.stop(Error::Spawn);
+            }
+            if state.failure.is_some() || feed.tick.is_zero() {
                 break;
             }
+            let idle = state.active.is_empty();
+            if !idle {
+                state = wake
+                    .wait_timeout(state, feed.tick)
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .0;
+            }
+            drop(state);
+            let fresh = refill(&|job| {
+                let state = lock();
+                state.pending.contains_key(&job) || state.active.contains_key(&job)
+            });
+            let mut state = lock();
+            if let Err(error) = admit(&mut state, fresh, &priority, false) {
+                state.stop(error);
+            }
+            if !state.pending.is_empty() || !state.active.is_empty() {
+                quiet = Instant::now();
+            } else if idle && quiet.elapsed() >= feed.linger {
+                break;
+            } else if idle {
+                drop(state);
+                thread::sleep(feed.tick);
+            }
         }
-        drop(state);
         for worker in workers {
             if worker.join().is_err() {
                 lock().stop(Error::WorkerPanicked);
@@ -149,7 +208,7 @@ pub fn run_prioritized<T: Send, R: Send>(
     if let Some(error) = state.failure {
         return Err(error);
     }
-    if state.results.len() != count {
+    if state.results.len() != state.admitted {
         return Err(Error::MissingTask);
     }
     state.results.sort_unstable_by_key(|entry| entry.0);
@@ -158,4 +217,34 @@ pub fn run_prioritized<T: Send, R: Send>(
         .into_iter()
         .map(|(_, job, value)| (job, value))
         .collect())
+}
+
+fn work<'a, T, R>(
+    first: (Lease, usize, T),
+    lock: &impl Fn() -> MutexGuard<'a, Batch<T, R>>,
+    wake: &Condvar,
+    execute: &impl Fn(T, CancelToken) -> R,
+) where
+    T: 'a,
+    R: 'a,
+{
+    let mut current = Some(first);
+    while let Some((lease, index, value)) = current {
+        let result = catch_unwind(AssertUnwindSafe(|| execute(value, lease.token())));
+        let mut state = lock();
+        let Ok(output) = result else {
+            state.stop(Error::WorkerPanicked);
+            wake.notify_all();
+            return;
+        };
+        if let Err(error) = state.scheduler.complete(&lease) {
+            state.stop(Error::Schedule(error));
+            wake.notify_all();
+            return;
+        }
+        state.active.remove(&lease.job());
+        state.results.push((index, lease.job(), output));
+        current = state.next();
+        wake.notify_all();
+    }
 }

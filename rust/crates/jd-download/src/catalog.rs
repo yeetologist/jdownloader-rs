@@ -1,15 +1,18 @@
 mod history;
 mod media;
-use crate::{checkpoint::JobId, integrity::Digest};
+use crate::{
+    checkpoint::JobId,
+    integrity::Digest,
+    session_lock::{Handle, Session},
+};
 pub use history::HistoryEntry;
 pub use media::{MediaJobRecord, MediaJobSpec};
 use reqwest::Url;
 use std::{
     fmt, fs, io,
     path::{Component, Path, PathBuf},
-    time::Duration,
 };
-use turso::{Builder, Connection, Database, Row, Value, transaction::TransactionBehavior};
+use turso::{Connection, Row, Value, transaction::TransactionBehavior};
 
 const JOBS: &str = "CREATE TABLE catalog_jobs (id INTEGER PRIMARY KEY CHECK (id > 0), \
     url TEXT NOT NULL, output TEXT NOT NULL, digest TEXT, \
@@ -96,18 +99,17 @@ impl From<turso::Error> for Error {
 type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Clone)]
-pub struct Catalog(Database);
+pub struct Catalog(String);
 
 impl Catalog {
     pub async fn open(path: &Path) -> Result<Self> {
-        let name = local_name(path)?;
-        let catalog = Self(Builder::new_local(name).build().await?);
+        let catalog = Self(local_name(path)?.to_owned());
         catalog.write(initialize).await?;
         Ok(catalog)
     }
 
     async fn write<T>(&self, apply: impl AsyncFnOnce(&Connection) -> Result<T>) -> Result<T> {
-        let mut conn = self.connect()?;
+        let mut conn = self.connect().await?;
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .await?;
@@ -123,10 +125,8 @@ impl Catalog {
         }
     }
 
-    fn connect(&self) -> Result<Connection> {
-        let conn = self.0.connect()?;
-        conn.busy_timeout(Duration::from_secs(2))?;
-        Ok(conn)
+    async fn connect(&self) -> Result<Handle> {
+        Ok(Handle::new(Session::open(&self.0).await?)?)
     }
 
     pub async fn add(&self, url: &str, output: &Path, digest: Option<Digest>) -> Result<Job> {
@@ -174,7 +174,7 @@ impl Catalog {
     }
 
     pub async fn list(&self) -> Result<Vec<Job>> {
-        let conn = self.connect()?;
+        let conn = self.connect().await?;
         let mut rows = conn
             .query(
                 "SELECT id, url, output, digest, state FROM catalog_jobs ORDER BY id",
@@ -212,7 +212,7 @@ impl Catalog {
     }
 
     pub async fn history(&self) -> Result<Vec<HistoryEntry>> {
-        history::list(&self.connect()?).await
+        history::list(&*self.connect().await?).await
     }
 
     pub async fn forget(&self, id: JobId) -> Result<()> {
@@ -288,12 +288,12 @@ impl Catalog {
     }
 
     pub async fn list_media(&self) -> Result<Vec<MediaJobRecord>> {
-        media::list(&self.connect()?).await
+        media::list(&*self.connect().await?).await
     }
 
     pub async fn get_media(&self, id: JobId) -> Result<Option<MediaJobRecord>> {
         let id = i64::try_from(id.0).map_err(|_| Error::Stale)?;
-        media::get(&self.connect()?, id).await
+        media::get(&*self.connect().await?, id).await
     }
 
     pub async fn update_output(&self, id: JobId, output: &Path) -> Result<PathBuf> {

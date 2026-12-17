@@ -140,41 +140,70 @@ pub(crate) async fn locked(root: &Path, command: Command) -> Result {
     locked_with(root, command, None).await
 }
 
+fn exclusive(command: &Command) -> bool {
+    matches!(
+        command,
+        Command::Start { .. } | Command::Mirror(_) | Command::Serve { .. } | Command::Forget(_)
+    )
+}
+
+fn shared(command: &Command) -> bool {
+    matches!(
+        command,
+        Command::RemotePage(_)
+            | Command::Grab { .. }
+            | Command::Links(_)
+            | Command::Filtered
+            | Command::RestoreFiltered(_)
+            | Command::ClearFiltered
+            | Command::RemoveLinks(_)
+            | Command::Check(_)
+            | Command::Package { .. }
+            | Command::Packages
+            | Command::Edit { .. }
+            | Command::RemovePackage(_)
+            | Command::Unbind(_)
+    )
+}
+
 pub(crate) async fn locked_with(root: &Path, command: Command, global: Control) -> Result {
+    if shared(&command) {
+        return inbox(root, command).await;
+    }
     let lock = File::options()
         .create(true)
         .truncate(false)
         .write(true)
         .open(root.join("queue.lock"))?;
-    match lock.try_lock() {
-        Ok(()) => (),
+    let held = match lock.try_lock() {
+        Ok(()) => true,
         Err(TryLockError::Error(e)) => return Err(e.into()),
-        Err(TryLockError::WouldBlock) => {
-            let (id, signal) = control(&command).ok_or(Error::QueueBusy)?;
-            signals::send(&root.join(id.to_string()), signal)?;
-            println!("{id} {signal:?} requested");
-            return Ok(());
-        }
+        Err(TryLockError::WouldBlock) if exclusive(&command) => return Err(Error::QueueBusy),
+        Err(TryLockError::WouldBlock) => false,
+    };
+    if let Command::Mirror(raw) = command {
+        let cmd = crate::mirrors::parse(&mut raw.into_iter())?;
+        return crate::mirrors::execute(root, cmd).await;
     }
+    dispatch(root, command, global, held).await
+}
+
+async fn inbox(root: &Path, command: Command) -> Result {
     match command {
         Command::RemotePage(url) => {
             if jd_download::gofile::is_share(&url) {
-                return collect(root, shared(&url)?).await;
+                return collect(root, shared_folder(&url)?).await;
             }
             if grab::is_file_page(&url) {
                 return collect(root, vec![resolve_page(url)?.stored.into()]).await;
             }
-            return collect(root, plain(album_links(&url)?)).await;
-        }
-        Command::Mirror(raw) => {
-            let cmd = crate::mirrors::parse(&mut raw.into_iter())?;
-            return crate::mirrors::execute(root, cmd).await;
+            collect(root, plain(album_links(&url)?)).await
         }
         Command::Grab {
             input,
             base,
             expand,
-        } => return grab_file(root, &input, base.as_ref(), expand).await,
+        } => grab_file(root, &input, base.as_ref(), expand).await,
         Command::Links(selection) => {
             let urls = links(root).await?;
             let ids = match selection {
@@ -184,37 +213,30 @@ pub(crate) async fn locked_with(root: &Path, command: Command, global: Control) 
             for id in ids {
                 println!("{id} {}", link(&urls, id)?);
             }
-            return Ok(());
+            Ok(())
         }
         command @ (Command::Filtered | Command::RestoreFiltered(_) | Command::ClearFiltered) => {
-            return filtered(root, command).await;
+            filtered(root, command).await
         }
         Command::RemoveLinks(spec) => {
             let inbox = Inbox::open(&root.join("links.db")).await?;
             let ids = bulk::select(&inbox.list().await?, &spec)?;
             bulk::remove(&inbox, &ids).await?;
             println!("Removed {} links", ids.len());
-            return Ok(());
+            Ok(())
         }
         Command::Check(id) => {
             let urls = links(root).await?;
-            drop(lock);
             let url = resolve_page(link(&urls, id)?.clone())?;
             let info = match url.dynamic {
                 Some(file) => jd_download::metadata::check_bunkr(&file)?,
                 None => jd_download::metadata::check(&url.stored)?,
             };
             println!("{id} {info}");
-            return Ok(());
+            Ok(())
         }
-        command @ (Command::Package { .. }
-        | Command::Packages
-        | Command::Edit { .. }
-        | Command::RemovePackage(_)
-        | Command::Unbind(_)) => return packages(root, command).await,
-        _ => (),
+        command => packages(root, command).await,
     }
-    dispatch(root, command, global).await
 }
 
 async fn packages(root: &Path, command: Command) -> Result {
@@ -291,12 +313,15 @@ async fn recover_jobs(root: &Path, catalog: &Catalog, monitor: &Monitor) -> Resu
     Ok(jobs)
 }
 
-async fn dispatch(root: &Path, command: Command, global: Control) -> Result {
+async fn dispatch(root: &Path, command: Command, global: Control, held: bool) -> Result {
     let catalog = Catalog::open(&root.join("catalog.db")).await?;
     match command {
         Command::History => return crate::history::list(&catalog).await,
         Command::Forget(id) => return crate::history::forget(root, &catalog, JobId(id)).await,
         _ => (),
+    }
+    if !held {
+        return alongside(root, &catalog, command).await;
     }
     let monitor = Monitor::open(root)?;
     let jobs = recover_jobs(root, &catalog, &monitor).await?;
@@ -357,6 +382,74 @@ async fn dispatch(root: &Path, command: Command, global: Control) -> Result {
             println!("{id} {to:?}");
         }
     }
+    Ok(())
+}
+
+async fn alongside(root: &Path, catalog: &Catalog, command: Command) -> Result {
+    match command {
+        Command::Add {
+            source,
+            output,
+            digest,
+            package,
+        } => {
+            let job = enqueue(root, catalog, source, output, digest, package).await?;
+            println!("{} Queued {}", job.id.0, job.output.display());
+        }
+        Command::Promote { selection, package } => {
+            let urls = links(root).await?;
+            let ids = bulk::select(&urls, &selection)?;
+            let mut first_failure = None;
+            for id in ids {
+                match enqueue(root, catalog, Source::Link(id), None, None, package.clone()).await {
+                    Ok(job) => println!("{} Queued {}", job.id.0, job.output.display()),
+                    Err(error) => {
+                        first_failure.get_or_insert_with(|| error.desktop_code());
+                        eprintln!("link {id}: {error}");
+                    }
+                }
+            }
+            if let Some(code) = first_failure {
+                return Err(Error::Promotion(code));
+            }
+        }
+        Command::List => {
+            for job in catalog.list().await? {
+                println!("{} {:?} {}", job.id.0, job.state, job.output.display());
+            }
+        }
+        command => return control_alongside(root, catalog, &command).await,
+    }
+    Ok(())
+}
+
+async fn control_alongside(root: &Path, catalog: &Catalog, command: &Command) -> Result {
+    let (id, to) = match *command {
+        Command::Pause(id) => (id, State::Paused),
+        Command::Cancel(id) => (id, State::Cancelled),
+        Command::Resume(id) => (id, State::Queued),
+        _ => return Err(Error::QueueBusy),
+    };
+    let job = catalog
+        .list()
+        .await?
+        .into_iter()
+        .find(|j| j.id.0 == id)
+        .ok_or_else(|| io::Error::other("unknown job"))?;
+    let Some((id, signal)) = control(command) else {
+        if job.state == State::Running {
+            return Err(Error::QueueBusy);
+        }
+        catalog.transition(job.id, job.state, to).await?;
+        signals::clear(&root.join(id.to_string()))?;
+        println!("{id} {to:?}");
+        return Ok(());
+    };
+    signals::send(&root.join(id.to_string()), signal)?;
+    if job.state != State::Running && catalog.transition(job.id, job.state, to).await.is_ok() {
+        cleanup(&root.join(id.to_string()), to)?;
+    }
+    println!("{id} {signal:?} requested");
     Ok(())
 }
 
@@ -453,6 +546,56 @@ async fn recover(catalog: &Catalog, job: &mut Job, dir: &Path) -> Result {
     Ok(())
 }
 
+struct Hosts(std::sync::Mutex<HashMap<String, HostKey>>);
+
+impl Hosts {
+    fn tasks(&self, jobs: Vec<Job>) -> Result<Vec<Task<Job>>> {
+        let mut hosts = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut tasks = Vec::new();
+        for job in jobs.into_iter().filter(|j| j.state == State::Queued) {
+            let url = Url::parse(&job.url).map_err(|_| Error::Url)?;
+            let name = url
+                .host_str()
+                .ok_or(Error::Url)?
+                .trim_end_matches('.')
+                .to_owned();
+            let key = HostKey(hosts.len() as u64);
+            let host = *hosts.entry(name).or_insert(key);
+            tasks.push(Task {
+                job: job.id,
+                host,
+                value: job,
+            });
+        }
+        Ok(tasks)
+    }
+}
+
+const REFILL: std::time::Duration = std::time::Duration::from_millis(500);
+
+fn refill(
+    catalog: &Catalog,
+    plan: &Plan,
+    hosts: &Hosts,
+    known: &dyn Fn(JobId) -> bool,
+) -> Vec<Task<Job>> {
+    let Ok(Ok(jobs)) = blocking(catalog.list()) else {
+        return Vec::new();
+    };
+    let skipped = plan.skipped();
+    let fresh: Vec<Job> = jobs
+        .into_iter()
+        .filter(|job| job.state == State::Queued && !known(job.id) && !skipped.contains(&job.id))
+        .collect();
+    if fresh.is_empty() || blocking(plan.refresh(catalog)).is_err() {
+        return Vec::new();
+    }
+    hosts.tasks(fresh).unwrap_or_default()
+}
+
 fn start(
     root: &Path,
     catalog: &Catalog,
@@ -462,35 +605,31 @@ fn start(
     runtime: &transfer::Runtime,
     plan: &Plan,
 ) -> Result {
-    let mut hosts = HashMap::new();
-    let mut tasks = Vec::new();
     let mut jobs = jobs;
     plan.live.arrange(&mut jobs);
-    for job in jobs.into_iter().filter(|j| j.state == State::Queued) {
-        let url = Url::parse(&job.url).map_err(|_| Error::Url)?;
-        let name = url
-            .host_str()
-            .ok_or(Error::Url)?
-            .trim_end_matches('.')
-            .to_owned();
-        let key = HostKey(hosts.len() as u64);
-        let host = *hosts.entry(name).or_insert(key);
-        tasks.push(Task {
-            job: job.id,
-            host,
-            value: job,
-        });
-    }
+    let hosts = Hosts(std::sync::Mutex::default());
+    let tasks = hosts.tasks(jobs)?;
+    let feed = parallel::Feed {
+        global: limit,
+        per_host,
+        tick: REFILL,
+        linger: std::time::Duration::ZERO,
+    };
     let done = std::sync::atomic::AtomicBool::new(false);
     let results = std::thread::scope(|scope| {
         scope.spawn(|| drain_while_running(root, catalog, plan, &done));
-        let results = parallel::run_prioritized(
-            tasks,
-            limit,
-            per_host,
-            |id| plan.live.priority(id, &plan.bindings),
-            |job, token| activate(root, catalog, runtime, plan, &job, &token),
-        );
+        let runner = scope.spawn(|| {
+            parallel::run_feed(
+                tasks,
+                &feed,
+                |id| plan.live.priority(id, &plan.bindings()),
+                |known| refill(catalog, plan, &hosts, known),
+                |job, token| activate(root, catalog, runtime, plan, &job, &token),
+            )
+        });
+        let results = runner
+            .join()
+            .unwrap_or(Err(parallel::Error::WorkerPanicked));
         done.store(true, std::sync::atomic::Ordering::Relaxed);
         results
     })?;
@@ -540,17 +679,68 @@ fn blocking<T>(work: impl std::future::Future<Output = T>) -> io::Result<T> {
 
 pub(crate) type Control = Option<std::sync::Arc<std::sync::Mutex<GlobalControl>>>;
 
+type Media = HashMap<JobId, jd_download::catalog::MediaJobRecord>;
+
 pub(crate) struct Plan {
-    bindings: HashMap<JobId, Package>,
+    bindings: std::sync::Mutex<HashMap<JobId, Package>>,
     packages: Packages,
     live: Live,
-    media: HashMap<JobId, jd_download::catalog::MediaJobRecord>,
+    media: std::sync::Mutex<Media>,
     gates: std::sync::Arc<crate::media::MediaExecutionGates>,
     slots: usize,
     ran: std::sync::Mutex<Vec<(Job, State)>>,
+    skipped: std::sync::Mutex<std::collections::HashSet<JobId>>,
 }
 
 impl Plan {
+    fn bindings(&self) -> HashMap<JobId, Package> {
+        self.bindings
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    fn media(&self, job: JobId) -> Option<jd_download::catalog::MediaJobRecord> {
+        self.media
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&job)
+            .cloned()
+    }
+
+    fn skipped(&self) -> std::collections::HashSet<JobId> {
+        self.skipped
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    fn skip(&self, job: JobId) {
+        self.skipped
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(job);
+    }
+
+    async fn refresh(&self, catalog: &Catalog) -> Result {
+        let bindings = self.packages.assignments().await?;
+        let media: Media = catalog
+            .list_media()
+            .await?
+            .into_iter()
+            .map(|r| (r.job, r))
+            .collect();
+        *self
+            .bindings
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = bindings;
+        *self
+            .media
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = media;
+        Ok(())
+    }
+
     async fn automate(&self, root: &Path, catalog: &Catalog) -> Result {
         let ran = std::mem::take(
             &mut *self
@@ -561,14 +751,14 @@ impl Plan {
         let jobs: Vec<Job> = ran.iter().map(|(job, _)| job.clone()).collect();
         let outcomes: Vec<(JobId, State)> =
             ran.iter().map(|(job, state)| (job.id, *state)).collect();
-        crate::automation::dispatch_queue_batch(root, catalog, &jobs, &self.bindings, &outcomes)
-            .await
+        let bindings = self.bindings();
+        crate::automation::dispatch_queue_batch(root, catalog, &jobs, &bindings, &outcomes).await
     }
 
     async fn settle(&self, catalog: &Catalog) -> Result {
         self.live.finish(&self.live.attempted()).await?;
         let jobs = catalog.list().await?;
-        self.live.settle(&jobs, &self.bindings).await
+        self.live.settle(&jobs, &self.bindings()).await
     }
 
     async fn load(root: &Path, catalog: &Catalog, slots: usize, control: Control) -> Result<Self> {
@@ -580,18 +770,21 @@ impl Plan {
             live.clear_mark().await?;
         }
         Ok(Self {
-            bindings,
+            bindings: std::sync::Mutex::new(bindings),
             packages,
             live,
-            media: catalog
-                .list_media()
-                .await?
-                .into_iter()
-                .map(|r| (r.job, r))
-                .collect(),
+            media: std::sync::Mutex::new(
+                catalog
+                    .list_media()
+                    .await?
+                    .into_iter()
+                    .map(|r| (r.job, r))
+                    .collect(),
+            ),
             gates: std::sync::Arc::default(),
             slots,
             ran: std::sync::Mutex::default(),
+            skipped: std::sync::Mutex::default(),
         })
     }
 }
@@ -609,7 +802,8 @@ fn activate(
             .ok()
             .and_then(std::result::Result::ok)
     };
-    if !plan.live.admit(job.id, current, &plan.bindings) {
+    if !plan.live.admit(job.id, current, &plan.bindings()) {
+        plan.skip(job.id);
         return Finished::Skipped;
     }
     match blocking(catalog.transition(job.id, State::Queued, State::Running)) {
@@ -618,7 +812,7 @@ fn activate(
         Err(error) => return Finished::Catalog(error.into()),
     }
     let dir = root.join(job.id.0.to_string());
-    let result = if let Some(media) = plan.media.get(&job.id) {
+    let result = if let Some(media) = plan.media(job.id) {
         let env = crate::media::MediaRunEnv {
             root,
             dir: &dir,
@@ -626,7 +820,7 @@ fn activate(
             active_slots: plan.slots,
             gates: &plan.gates,
         };
-        crate::media::execute_media_job(&env, job, media, token)
+        crate::media::execute_media_job(&env, job, &media, token)
     } else {
         runtime
             .execute(job, &dir, token)
@@ -874,7 +1068,7 @@ async fn grab_file(root: &Path, input: &Path, base: Option<&Url>, expand: bool) 
         return collect(root, plain(urls)).await;
     }
     let gathered = crate::unified::gather(urls, |kind, url| match kind {
-        crate::unified::Kind::GoFileShare => shared(url),
+        crate::unified::Kind::GoFileShare => shared_folder(url),
         _ => Ok(plain(album_links(url)?)),
     });
     println!("{}", gathered.summary);
@@ -903,7 +1097,7 @@ fn plain(urls: Vec<Url>) -> Vec<Collected> {
     urls.into_iter().map(Collected::from).collect()
 }
 
-fn shared(url: &Url) -> Result<Vec<Collected>> {
+fn shared_folder(url: &Url) -> Result<Vec<Collected>> {
     Ok(jd_download::gofile::collect(url)?
         .into_iter()
         .map(|entry| Collected {

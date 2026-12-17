@@ -1,15 +1,15 @@
 use crate::{
     plugin::{Error, Plan, Plugin},
     publish::validate_name,
+    session_lock::{Handle, Session},
 };
 use jd_form::{cancel::CancelToken, destination::validate};
 use reqwest::Url;
 use std::{
     fmt, fs, io,
     path::{Path, PathBuf},
-    time::Duration,
 };
-use turso::{Builder, Connection, Database, transaction::TransactionBehavior};
+use turso::{Connection, transaction::TransactionBehavior};
 
 pub struct Direct;
 
@@ -99,13 +99,12 @@ const UNIQUE_URL: &str = "CREATE UNIQUE INDEX inbox_url ON inbox_links (url)";
 const FOLDERS: &str = "CREATE TABLE inbox_folders (link INTEGER PRIMARY KEY, \
     folder TEXT NOT NULL) STRICT";
 
-pub struct Inbox(Database);
+pub struct Inbox(String);
 
 impl Inbox {
     pub async fn open(path: &Path) -> Result<Self, InboxError> {
-        let name = local_name(path)?;
-        let inbox = Self(Builder::new_local(name).build().await?);
-        let mut conn = inbox.connect()?;
+        let inbox = Self(local_name(path)?.to_owned());
+        let mut conn = inbox.connect().await?;
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .await?;
@@ -117,10 +116,8 @@ impl Inbox {
         Ok(inbox)
     }
 
-    pub(crate) fn connect(&self) -> Result<Connection, InboxError> {
-        let conn = self.0.connect()?;
-        conn.busy_timeout(Duration::from_secs(2))?;
-        Ok(conn)
+    pub(crate) async fn connect(&self) -> Result<Handle, InboxError> {
+        Ok(Handle::new(Session::open(&self.0).await?)?)
     }
 
     pub async fn insert(&self, url: &Url) -> Result<bool, InboxError> {
@@ -134,7 +131,7 @@ impl Inbox {
         if folder.is_some_and(|f| relative_folder(f).is_none()) {
             return Err(InboxError::InvalidFolder);
         }
-        let conn = self.connect()?;
+        let conn = self.connect().await?;
         let changed = conn
             .execute(
                 "INSERT INTO inbox_links (url) VALUES (?) ON CONFLICT(url) DO NOTHING",
@@ -154,7 +151,7 @@ impl Inbox {
     }
 
     pub async fn folders(&self) -> Result<Vec<Option<PathBuf>>, InboxError> {
-        let conn = self.connect()?;
+        let conn = self.connect().await?;
         let mut rows = conn
             .query(
                 "SELECT f.folder FROM inbox_links l LEFT JOIN inbox_folders f ON f.link = l.id ORDER BY l.id",
@@ -172,7 +169,7 @@ impl Inbox {
     }
 
     pub async fn list(&self) -> Result<Vec<Url>, InboxError> {
-        let conn = self.connect()?;
+        let conn = self.connect().await?;
         let mut rows = conn
             .query("SELECT url FROM inbox_links ORDER BY id", ())
             .await?;

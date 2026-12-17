@@ -13,7 +13,7 @@ Reference entry points in read-only `svn_trunk`:
 
 ### Isolated Java Fixture Recording
 
-Harness: `rust/tools/DailyCollectionCases.java` invoked via `DAILY_COLLECTION_RECORD=1 bash rust/tools/daily-collection-java.sh` (JDK 21, headless, isolated temporary `user.home` and `TMPDIR`, zero edits to `svn_trunk`).
+Harness: `rust/tools/daily_collection_java/DailyCollectionCases.java` invoked via `DAILY_COLLECTION_RECORD=1 bash rust/tools/daily-collection-java.sh` (JDK 21, headless, isolated temporary `user.home` and `TMPDIR`, zero edits to `svn_trunk`).
 
 Recorded fixture file: `rust/fixtures/daily-collection.jsonl` (15 cases):
 - 10 pattern cases (`RuleWrapper.createPattern` + `CompiledRegexFilter.matches`): wildcard `*` and `?`, case-insensitive default, regex capture, `CONTAINS`, `EQUALS`, `CONTAINS_NOT`, `EQUALS_NOT`.
@@ -38,7 +38,7 @@ Recorded fixture file: `rust/fixtures/daily-collection.jsonl` (15 cases):
 Branch: `feature/daily-collection` (isolated from `main` and `rust-migration`; no edits to `svn_*`, shared `main.rs`, `layout.rs`, queue internals, or provider extractors).
 
 - `636ff62b` — `test(collection): record Java reference fixtures for packagizer and link filters`
-  - `rust/tools/DailyCollectionCases.java`, `rust/tools/daily-collection-java.sh`, `rust/fixtures/daily-collection.jsonl`
+  - `rust/tools/daily_collection_java/DailyCollectionCases.java`, `rust/tools/daily-collection-java.sh`, `rust/fixtures/daily-collection.jsonl`
 - `0f88ada7` — `feat(collection): add Packagizer, deny filters, typed conditions, dry-run, and JSON rule bundles`
   - `rust/crates/jd-download/src/collection.rs`, `conditions.rs`, `rules.rs`, `engine.rs`
   - Shared concrete typed conditions (filename, category, extension, size, host, source URL, package name, status, origin, duplicate, comment, provider, resolution, duration, creator, playlist), Exact/Contains/StartsWith/EndsWith/Wildcard/safe-Regex, AND semantics, unknown metadata modeling, ordered `run_by_url` / `run_by_file` + `<jd:...>` substitutions, `drop_by_url` / `drop_by_file`, restore bypass limited strictly to ordinary matching filter, side-effect-free `dry_run`, versioned JSON import/export with preview & rollback, and optional disabled templates.

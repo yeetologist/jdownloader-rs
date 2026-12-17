@@ -141,6 +141,29 @@ pub struct File {
     path: String,
 }
 
+fn cdn(origin: &str) -> bool {
+    origin
+        .strip_prefix("https://")
+        .and_then(|s| s.strip_suffix(".cdn.cr"))
+        .is_some_and(|label| {
+            label.starts_with('c')
+                && label.as_bytes().get(1).is_some_and(u8::is_ascii_digit)
+                && label.len() <= 63
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+}
+
+pub(crate) fn referer<'a>(page: &'a Url, media: &Url) -> Option<&'a str> {
+    (grab::is_file_page(page)
+        && (grab::media_url(media)
+            || (cdn(&media.origin().ascii_serialization())
+                && media.path().starts_with("/storage/")
+                && grab::media_path(media))))
+    .then_some(page.as_str())
+}
+
 fn button(input: &str, base: &Url) -> Result<u64, Error> {
     if !grab::is_intermediate(base) {
         return Err(Error::InvalidIntermediate);
@@ -205,17 +228,7 @@ impl File {
 
     fn parse(data: &Value) -> Result<Self, Error> {
         let origin = data["mediafiles"].as_str().ok_or(Error::Service)?;
-        let label = origin
-            .strip_prefix("https://")
-            .and_then(|s| s.strip_suffix(".cdn.cr"))
-            .ok_or(Error::NoMedia)?;
-        if !label.starts_with('c')
-            || !label.as_bytes().get(1).is_some_and(u8::is_ascii_digit)
-            || label.len() > 63
-            || !label
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
-        {
+        if !cdn(origin) {
             return Err(Error::NoMedia);
         }
         let raw = data["path"].as_str().ok_or(Error::Service)?;
@@ -318,6 +331,21 @@ impl File {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn scoped_media_referer() {
+        let page = Url::parse("https://bunkr.cr/f/demo").unwrap();
+        let media = Url::parse("https://c7.cdn.cr/storage/x/clip.mp4?token=demo").unwrap();
+        assert_eq!(referer(&page, &media), Some(page.as_str()));
+        assert_eq!(referer(&media, &page), None);
+        for other in [
+            "https://c7.cdn.cr.example/storage/x/clip.mp4",
+            "https://c7.cdn.cr/api",
+            "http://c7.cdn.cr/storage/x/clip.mp4",
+        ] {
+            assert_eq!(referer(&page, &Url::parse(other).unwrap()), None);
+        }
+    }
 
     fn metadata() -> Value {
         json!({"mediafiles":"https://c1na-b.cdn.cr", "path":"/storage/demo/a%20b.mp4", "original":"A & B.mp4"})

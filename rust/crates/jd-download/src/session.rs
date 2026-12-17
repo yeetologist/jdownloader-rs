@@ -101,6 +101,15 @@ impl Session {
         url: &str,
         headers: &HeaderMap,
     ) -> io::Result<Response<Box<dyn Read + Send>>> {
+        self.get_media(url, headers, None)
+    }
+
+    pub fn get_media(
+        &mut self,
+        url: &str,
+        headers: &HeaderMap,
+        page: Option<&Url>,
+    ) -> io::Result<crate::probe::Response> {
         if headers.contains_key(IF_RANGE) && !headers.contains_key(RANGE) {
             return Err(Error::MissingRange.into());
         }
@@ -116,7 +125,10 @@ impl Session {
                 return Err(Error::Cycle.into());
             }
             let cookie = self.cookie_header(&current)?;
-            let mut response = self.client.get_scoped(current.as_str(), headers, cookie)?;
+            let referer = page.and_then(|page| crate::bunkr::referer(page, &current));
+            let mut response =
+                self.client
+                    .get_scoped(current.as_str(), headers, cookie, referer)?;
             self.store(&current, response.headers());
             response.headers_mut().remove(SET_COOKIE);
             if !matches!(response.status().as_u16(), 301..=303 | 307 | 308) {

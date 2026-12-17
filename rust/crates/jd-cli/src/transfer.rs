@@ -83,8 +83,9 @@ impl Target {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
+        let page = self.page.clone();
         self.fetch(
-            |url| session.get(url, headers),
+            |url| session.get_media(url, headers, page.as_ref()),
             |page| crate::queued::resolve_page(page)?.request(),
             now,
         )
@@ -150,6 +151,7 @@ impl Runtime {
             session: Session::with_timeouts(self.timeouts)?,
             target: Target::new(&job.url)?,
         };
+        let connections = transfer.connections();
         let probe = probe::probe(|headers| transfer.get(headers))?;
         transfer.reserve_space(&probe, &slot)?;
         match probe {
@@ -165,12 +167,12 @@ impl Runtime {
                 transfer.publish(slot, body, total, job.digest)
             }
             Probe::Ranges { total, validator } => {
-                if self.connections > 1
+                if connections > 1
                     && let Some(digest) = job.digest
                 {
                     transfer.parallel(slot, total, validator, digest)
                 } else {
-                    if self.connections > 1
+                    if connections > 1
                         && total >= 16 * 1024 * 1024
                         && job.digest.is_none()
                         && let Some(md5) = transfer.target.gofile.as_ref().and_then(|f| f.md5())
@@ -184,7 +186,25 @@ impl Runtime {
     }
 }
 
+fn provider_limit(requested: usize, bunkr: bool, gofile: bool) -> usize {
+    if bunkr {
+        1
+    } else if gofile {
+        requested.min(3)
+    } else {
+        requested
+    }
+}
+
 impl Transfer<'_> {
+    fn connections(&self) -> usize {
+        provider_limit(
+            self.runtime.connections,
+            self.target.page.is_some(),
+            self.target.gofile.is_some(),
+        )
+    }
+
     fn get(&mut self, headers: &HeaderMap) -> io::Result<Response> {
         let response = backoff::get_with(self.runtime.retry, self.token, || {
             self.target.get(&mut self.session, headers)
@@ -201,7 +221,7 @@ impl Transfer<'_> {
             },
             Probe::Ranges { total, .. } => {
                 std::fs::create_dir_all(self.dir)?;
-                let needed = if self.runtime.connections > 1 && self.job.digest.is_some() {
+                let needed = if self.connections() > 1 && self.job.digest.is_some() {
                     segments::required_space(self.dir, *total)?
                 } else {
                     total.saturating_sub(space::used(self.dir)?)
@@ -235,7 +255,7 @@ impl Transfer<'_> {
             digest,
             validator,
             token: self.token,
-            connections: self.runtime.connections,
+            connections: self.connections(),
         };
         let mut progress = Progress::new(&self.runtime.monitor, self.job.id, total, 0);
         let file = segments::resume(
@@ -269,7 +289,7 @@ impl Transfer<'_> {
         };
         let digest = probe::resume_parallel(
             &input,
-            self.runtime.connections,
+            self.connections(),
             md5,
             |headers| {
                 let mut session = self.session.clone();
@@ -304,7 +324,14 @@ impl Transfer<'_> {
         let token = self.token;
         let monitor = &self.runtime.monitor;
         let expected = self.job.digest;
-        let stream = self.target.gofile.is_some() && expected.is_none();
+        let md5 = self
+            .target
+            .gofile
+            .as_ref()
+            .and_then(|file| file.md5())
+            .map(str::to_owned);
+        let stream =
+            (self.target.gofile.is_some() || self.target.page.is_some()) && expected.is_none();
         let fetch = |headers: &HeaderMap| {
             if stream {
                 return self.get(headers);
@@ -345,10 +372,15 @@ impl Transfer<'_> {
             };
             let digest = if stream {
                 let mut live = None;
-                runtime.block_on(probe::resume_stream(input, fetch, |position| {
-                    live.get_or_insert_with(|| Progress::new(monitor, job, total, position))
-                        .advance(position);
-                }))?
+                runtime.block_on(probe::resume_stream(
+                    input,
+                    md5.as_deref(),
+                    fetch,
+                    |position| {
+                        live.get_or_insert_with(|| Progress::new(monitor, job, total, position))
+                            .advance(position);
+                    },
+                ))?
             } else {
                 runtime.block_on(probe::resume(input, fetch))?
             };
@@ -474,6 +506,15 @@ mod tests {
     const META: &str =
         r#"{"mediafiles":"https://c7.cdn.cr","path":"/storage/x/clip.mp4","original":"Clip.mp4"}"#;
     const NOW: u64 = 1_000_000;
+
+    #[test]
+    fn provider_connection_limits() {
+        for n in 1..=16 {
+            assert_eq!(provider_limit(n, true, false), 1);
+            assert_eq!(provider_limit(n, false, true), n.min(3));
+            assert_eq!(provider_limit(n, false, false), n);
+        }
+    }
 
     fn page() -> Url {
         Url::parse("https://bunkr.cr/f/demo").unwrap()

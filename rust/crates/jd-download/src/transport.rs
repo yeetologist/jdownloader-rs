@@ -187,7 +187,7 @@ impl Client {
         url: &str,
         headers: &HeaderMap,
     ) -> io::Result<Response<Box<dyn Read + Send>>> {
-        self.get_scoped(url, headers, None)
+        self.get_scoped(url, headers, None, None)
     }
 
     pub(crate) fn get_scoped(
@@ -195,6 +195,7 @@ impl Client {
         url: &str,
         headers: &HeaderMap,
         cookie: Option<HeaderValue>,
+        referer: Option<&str>,
     ) -> io::Result<Response<Box<dyn Read + Send>>> {
         for (name, value) in headers {
             if !(matches!(*name, RANGE | IF_RANGE)
@@ -213,6 +214,9 @@ impl Client {
             .get(checked_url(url)?)
             .header(ACCEPT_ENCODING, "identity")
             .headers(headers.clone());
+        if let Some(page) = referer {
+            request = request.header(http::header::REFERER, page);
+        }
         if let Some(mut value) = cookie {
             value.set_sensitive(true);
             request = request.header(COOKIE, value);
@@ -248,6 +252,8 @@ impl Client {
             self.0
                 .http
                 .post("https://api.gofile.io/accounts")
+                .header(http::header::ORIGIN, "https://gofile.io")
+                .header(http::header::REFERER, "https://gofile.io")
                 .header(http::header::USER_AGENT, crate::gofile::UA)
                 .header(http::header::CONTENT_TYPE, "application/json")
                 .body("{}"),

@@ -294,22 +294,24 @@ pub async fn resume(
     input: Input<'_>,
     fetch: impl FnMut(&HeaderMap) -> io::Result<Response>,
 ) -> Result<Digest, Error> {
-    receive(input, fetch, SIZE, |_| {}).await
+    receive(input, fetch, SIZE, None, |_| {}).await
 }
 
 pub async fn resume_stream(
     input: Input<'_>,
+    expected_md5: Option<&str>,
     fetch: impl FnMut(&HeaderMap) -> io::Result<Response>,
     progress: impl FnMut(u64),
 ) -> Result<Digest, Error> {
     let window = input.total.max(1);
-    receive(input, fetch, window, progress).await
+    receive(input, fetch, window, expected_md5, progress).await
 }
 
 async fn receive(
     input: Input<'_>,
     mut fetch: impl FnMut(&HeaderMap) -> io::Result<Response>,
     window: u64,
+    expected_md5: Option<&str>,
     mut progress: impl FnMut(u64),
 ) -> Result<Digest, Error> {
     input.check()?;
@@ -348,6 +350,10 @@ async fn receive(
     }
     input.check()?;
     let digest = Digest::from(<[u8; 32]>::from(hash.finalize()));
+    if let Some(md5) = expected_md5 {
+        drop(file);
+        return verify_provider(&input, digest, md5);
+    }
     let mut reader = Cancellable::new(open(input.dir)?, input.token.clone());
     let result = integrity::verify(&mut reader, input.total, digest);
     input.check()?;
@@ -426,6 +432,13 @@ pub fn resume_parallel(
         return Err(Error::Transfer);
     }
     let digest = Digest::from(<[u8; 32]>::from(hash.finalize()));
+    drop(file);
+    drop(reader);
+    verify_provider(input, digest, expected_md5)
+}
+
+fn verify_provider(input: &Input<'_>, digest: Digest, expected_md5: &str) -> Result<Digest, Error> {
+    let mut buffer = vec![0; 1024 * 1024];
     let mut verify = Cancellable::new(open(input.dir)?, input.token.clone());
     let mut md5 = md5::Md5::new();
     let mut sha = Sha256::new();
@@ -444,8 +457,6 @@ pub fn resume_parallel(
         write!(checksum, "{byte:02x}").map_err(|_| Error::Integrity)?;
     }
     if sha.finalize().as_slice() != digest.as_bytes() || checksum != expected_md5 {
-        drop(file);
-        drop(reader);
         drop(verify);
         cleanup(input.dir)?;
         return Err(Error::Integrity);

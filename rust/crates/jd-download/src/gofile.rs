@@ -129,7 +129,12 @@ impl Api for Client {
         headers: &HeaderMap,
         cookie: HeaderValue,
     ) -> io::Result<Response> {
-        self.get_scoped(link.as_str(), headers, Some(cookie))
+        self.get_scoped(
+            link.as_str(),
+            headers,
+            Some(cookie),
+            Some("https://gofile.io/"),
+        )
     }
 }
 

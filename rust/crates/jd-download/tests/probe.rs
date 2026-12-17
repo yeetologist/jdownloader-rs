@@ -284,6 +284,7 @@ async fn streaming_range_checkpoints_without_requesting_each_block() -> Test {
     let mut positions = Vec::new();
     let first = probe::resume_stream(
         job()?,
+        None,
         |headers| {
             assert_eq!(headers[RANGE], "bytes=0-2097154");
             assert_eq!(headers[IF_RANGE], "\"a\"");
@@ -302,6 +303,7 @@ async fn streaming_range_checkpoints_without_requesting_each_block() -> Test {
     positions.clear();
     let digest = probe::resume_stream(
         job()?,
+        None,
         |headers| {
             assert_eq!(headers[RANGE], "bytes=1048576-2097154");
             assert_eq!(headers[IF_RANGE], "\"a\"");
@@ -319,6 +321,32 @@ async fn streaming_range_checkpoints_without_requesting_each_block() -> Test {
         digest.as_bytes().as_slice(),
         Sha256::digest(vec![42; 2_097_155]).as_slice()
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn stream_checks_provider_checksum_and_discards_bad_prefix() -> Test {
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path();
+    let token = CancelToken::default();
+    for data in [b"xyz", b"abc"] {
+        let result = probe::resume_stream(
+            input(dir, &token, 3, "\"a\"")?,
+            Some("900150983cd24fb0d6963f7d28e17f72"),
+            |_| partial("bytes 0-2/3", "\"a\"", body(data)),
+            |_| {},
+        )
+        .await;
+        if data == b"xyz" {
+            assert!(matches!(result, Err(probe::Error::Integrity)));
+            assert!(probe::open(dir).is_err());
+        } else {
+            assert_eq!(
+                result?.as_bytes().as_slice(),
+                Sha256::digest(b"abc").as_slice()
+            );
+        }
+    }
     Ok(())
 }
 

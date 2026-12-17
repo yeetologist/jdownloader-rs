@@ -68,7 +68,7 @@ impl Default for Defaults {
             extract: false,
             jobs: 3,
             per_host: 1,
-            connections: 10,
+            connections: 1,
             directory: String::new(),
             bandwidth: 0,
             network: NETWORK,
@@ -590,7 +590,7 @@ mod tests {
                 "--per-host",
                 "1",
                 "--connections",
-                "10"
+                "1"
             ]
         );
         assert_eq!(initial.destination(&state), Ok(None));

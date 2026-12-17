@@ -249,6 +249,9 @@ impl App {
                     m.notice = "Added to Downloads. Choose Start to transfer.";
                 }
                 Ok(_) => m.notice = "Selection removed from the inbox.",
+                Err(Error::Clear) => {
+                    m.notice = "Removal failed. Check the CLI version and queue lock.";
+                }
                 Err(error) => m.error = Some(error),
             }
             return self.refresh();
@@ -384,6 +387,8 @@ impl App {
             let mut card = row![select].spacing(10).align_y(Center);
             if state.selected.is_empty() {
                 card = card.push(run(m, "Queue", Command::Promote(id)).style(button::secondary));
+            } else {
+                card = card.push(iced::widget::Space::new().height(31));
             }
             links = links.push(container(card).width(Fill).padding(10).style(if selected {
                 container::bordered_box
@@ -392,19 +397,19 @@ impl App {
             }));
         }
         body = body.push(self.inbox_toolbar(shown));
-        if !state.selected.is_empty() {
-            body = body.push(self.selection_actions());
-        }
         if shown == 0 {
             let hint = if m.data.links.is_empty() {
                 "Collect links to review them here."
             } else {
                 "No matches. Try another host or filename."
             };
-            body.push(container(text(hint)).center(Fill)).into()
-        } else {
-            body.push(scrollable(links).height(Fill)).into()
+            return body.push(container(text(hint)).center(Fill)).into();
         }
+        body = body.push(scrollable(links).height(Fill));
+        if !state.selected.is_empty() {
+            body = body.push(self.selection_actions());
+        }
+        body.into()
     }
 
     fn inbox_toolbar(&self, shown: usize) -> Element<'_, Message> {
@@ -445,8 +450,12 @@ impl App {
     fn selection_actions(&self) -> Element<'_, Message> {
         let idle = self.model.idle();
         let state = &self.inbox;
+        let summary = state.single().map_or_else(
+            || format!("{} selected", state.selected.len()),
+            |id| format!("Selected   #{id}"),
+        );
         let mut bar = row![
-            text(format!("{} selected", state.selected.len())).width(Fill),
+            text(summary).width(Fill),
             action("Deselect", idle, Msg::Deselect)
         ]
         .spacing(8)

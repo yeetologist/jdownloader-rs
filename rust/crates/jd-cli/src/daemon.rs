@@ -10,6 +10,7 @@ use std::{
     fs::{File, TryLockError},
     io::{self, Read},
     path::Path,
+    sync::{Arc, Mutex, PoisonError},
     time::{Duration, Instant, SystemTime},
 };
 
@@ -86,6 +87,13 @@ pub async fn drain_live_commands(
         .stop_mark()
         .await
         .map_err(|err| Error::from(io::Error::other(err.to_string())))?;
+    if stop_mark == StopMark::Hidden {
+        store
+            .set_stop_mark(&StopMark::None)
+            .await
+            .map_err(|err| Error::from(io::Error::other(err.to_string())))?;
+        global.finish_stop();
+    }
     Ok((report, stop_mark))
 }
 
@@ -97,14 +105,16 @@ pub async fn run(root: &Path) -> Result<(), Error> {
     control.unlock()?;
     let mut previous = None;
     let mut checked = Instant::now();
-    let mut global = GlobalControl {
+    let shared = Arc::new(Mutex::new(GlobalControl {
         mode: GlobalMode::Running,
         ..GlobalControl::default()
-    };
+    }));
     while control.metadata()?.len() == 0 {
         let mut stop_blocked = false;
+        let mut global = *shared.lock().unwrap_or_else(PoisonError::into_inner);
         if stamp(&root.join("live_queue.db"))?.is_some() {
             let (report, stop_mark) = drain_live_commands(root, &mut global).await?;
+            *shared.lock().unwrap_or_else(PoisonError::into_inner) = global;
             if report.applied > 0 {
                 previous = None;
             }
@@ -118,7 +128,7 @@ pub async fn run(root: &Path) -> Result<(), Error> {
             let revision = (db, stamp(&root.join("catalog.db-wal"))?);
             if previous != Some(revision) || checked.elapsed() >= Duration::from_secs(30) {
                 let command = defaults(root)?;
-                match queued::locked(root, command).await {
+                match queued::locked_with(root, command, Some(Arc::clone(&shared))).await {
                     Ok(()) | Err(Error::Failed) => {
                         previous = Some(revision);
                         checked = Instant::now();

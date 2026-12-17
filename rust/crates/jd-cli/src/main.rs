@@ -1,3 +1,4 @@
+mod activation;
 mod commands;
 mod daemon;
 mod diagnostics;

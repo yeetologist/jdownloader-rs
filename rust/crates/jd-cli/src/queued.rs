@@ -1,5 +1,6 @@
 use crate::{
     Error,
+    activation::Live,
     commands::{self, Args, Command, Source},
     reserve, transfer,
 };
@@ -10,6 +11,7 @@ use jd_download::{
     direct::Inbox,
     grab,
     integrity::Digest,
+    live_queue::GlobalControl,
     monitor::{self, Monitor},
     packages::{Package, Packages},
     parallel::{self, Task},
@@ -128,6 +130,10 @@ fn link(urls: &[Url], id: u64) -> Result<&Url> {
 }
 
 pub(crate) async fn locked(root: &Path, command: Command) -> Result {
+    locked_with(root, command, None).await
+}
+
+pub(crate) async fn locked_with(root: &Path, command: Command, global: Control) -> Result {
     let lock = File::options()
         .create(true)
         .truncate(false)
@@ -194,7 +200,7 @@ pub(crate) async fn locked(root: &Path, command: Command) -> Result {
         | Command::Unbind(_)) => return packages(root, command).await,
         _ => (),
     }
-    dispatch(root, command).await
+    dispatch(root, command, global).await
 }
 
 async fn packages(root: &Path, command: Command) -> Result {
@@ -271,7 +277,7 @@ async fn recover_jobs(root: &Path, catalog: &Catalog, monitor: &Monitor) -> Resu
     Ok(jobs)
 }
 
-async fn dispatch(root: &Path, command: Command) -> Result {
+async fn dispatch(root: &Path, command: Command, global: Control) -> Result {
     let catalog = Catalog::open(&root.join("catalog.db")).await?;
     match command {
         Command::History => return crate::history::list(&catalog).await,
@@ -328,7 +334,7 @@ async fn dispatch(root: &Path, command: Command) -> Result {
             if !jobs.iter().any(|job| job.state == State::Queued) {
                 return Ok(());
             }
-            let plan = Plan::load(root, &catalog, limit).await?;
+            let plan = Plan::load(root, &catalog, limit, global).await?;
             let runtime = transfer::Runtime {
                 limits: Limits::open(root)?,
                 monitor,
@@ -337,7 +343,9 @@ async fn dispatch(root: &Path, command: Command) -> Result {
                 timeouts,
                 retry,
             };
-            start(root, &catalog, jobs, limit, per_host, &runtime, &plan)?;
+            let outcome = start(root, &catalog, jobs, limit, per_host, &runtime, &plan);
+            plan.settle(&catalog).await?;
+            outcome?;
         }
         command => {
             let (id, to) = match command {
@@ -414,6 +422,8 @@ fn start(
 ) -> Result {
     let mut hosts = HashMap::new();
     let mut tasks = Vec::new();
+    let mut jobs = jobs;
+    plan.live.arrange(&mut jobs);
     for job in jobs.into_iter().filter(|j| j.state == State::Queued) {
         let url = Url::parse(&job.url).map_err(|_| Error::Url)?;
         let name = url
@@ -429,13 +439,19 @@ fn start(
             value: job,
         });
     }
-    let results = parallel::run_prioritized(
-        tasks,
-        limit,
-        per_host,
-        |id| plan.bindings.get(&id).map_or(0, |p| p.priority),
-        |job, token| activate(root, catalog, runtime, plan, &job, &token),
-    )?;
+    let done = std::sync::atomic::AtomicBool::new(false);
+    let results = std::thread::scope(|scope| {
+        scope.spawn(|| drain_while_running(root, catalog, plan, &done));
+        let results = parallel::run_prioritized(
+            tasks,
+            limit,
+            per_host,
+            |id| plan.live.priority(id, &plan.bindings),
+            |job, token| activate(root, catalog, runtime, plan, &job, &token),
+        );
+        done.store(true, std::sync::atomic::Ordering::Relaxed);
+        results
+    })?;
     let mut failed = false;
     let mut extraction_error = None;
     for (id, finished) in results {
@@ -480,20 +496,36 @@ fn blocking<T>(work: impl std::future::Future<Output = T>) -> io::Result<T> {
         .block_on(work))
 }
 
+pub(crate) type Control = Option<std::sync::Arc<std::sync::Mutex<GlobalControl>>>;
+
 pub(crate) struct Plan {
     bindings: HashMap<JobId, Package>,
+    packages: Packages,
+    live: Live,
     media: HashMap<JobId, jd_download::catalog::MediaJobRecord>,
     gates: std::sync::Arc<crate::media::MediaExecutionGates>,
     slots: usize,
 }
 
 impl Plan {
-    async fn load(root: &Path, catalog: &Catalog, slots: usize) -> Result<Self> {
+    async fn settle(&self, catalog: &Catalog) -> Result {
+        self.live.finish(&self.live.attempted()).await?;
+        let jobs = catalog.list().await?;
+        self.live.settle(&jobs, &self.bindings).await
+    }
+
+    async fn load(root: &Path, catalog: &Catalog, slots: usize, control: Control) -> Result<Self> {
+        let packages = Packages::open(&root.join("packages.db")).await?;
+        let bindings = packages.assignments().await?;
+        let live = Live::load(root, control).await?;
+        live.drain(root, catalog, &packages, slots).await?;
+        if live.is_set() && live.mark_reached(&catalog.list().await?, &bindings) {
+            live.clear_mark().await?;
+        }
         Ok(Self {
-            bindings: Packages::open(&root.join("packages.db"))
-                .await?
-                .assignments()
-                .await?,
+            bindings,
+            packages,
+            live,
             media: catalog
                 .list_media()
                 .await?
@@ -514,6 +546,14 @@ fn activate(
     job: &Job,
     token: &CancelToken,
 ) -> Finished {
+    let current = || {
+        blocking(catalog.list())
+            .ok()
+            .and_then(std::result::Result::ok)
+    };
+    if !plan.live.admit(job.id, current, &plan.bindings) {
+        return Finished::Skipped;
+    }
     match blocking(catalog.transition(job.id, State::Queued, State::Running)) {
         Ok(Ok(())) => (),
         Ok(Err(_)) => return Finished::Skipped,
@@ -549,6 +589,29 @@ fn activate(
         result.as_ref().map_or(&job.output, |p| p),
     );
     Finished::Done(state, result)
+}
+
+fn drain_while_running(
+    root: &Path,
+    catalog: &Catalog,
+    plan: &Plan,
+    done: &std::sync::atomic::AtomicBool,
+) {
+    let tick = std::time::Duration::from_millis(250);
+    let mut waited = std::time::Duration::ZERO;
+    while !done.load(std::sync::atomic::Ordering::Relaxed) {
+        std::thread::sleep(tick);
+        waited += tick;
+        if waited >= std::time::Duration::from_secs(1) {
+            waited = std::time::Duration::ZERO;
+            if let Err(error) = blocking(plan.live.drain(root, catalog, &plan.packages, plan.slots))
+                .map_err(Error::from)
+                .and_then(|r| r)
+            {
+                eprintln!("live queue: {error}");
+            }
+        }
+    }
 }
 
 fn finish(

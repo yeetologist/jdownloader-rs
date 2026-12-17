@@ -521,3 +521,29 @@ fn check_reports_metadata_without_queuing() -> io::Result<()> {
     assert!(!state.join("catalog.db").exists());
     Ok(())
 }
+
+#[test]
+fn extraction_is_opt_in_and_failure_keeps_published_archive() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let state = dir.path().join("state");
+    for (name, flags, success) in [
+        ("untouched.zip", vec!["start"], true),
+        ("broken.zip", vec!["start", "--extract"], false),
+        ("ordinary.bin", vec!["start", "--extract"], true),
+    ] {
+        let source = listener()?;
+        let output = dir.path().join(name);
+        assert!(
+            add(&state, &url(&source, "/file")?, &output)?
+                .status
+                .success()
+        );
+        let server = serve(source, vec![response("200 OK", "abc", None)]);
+        let result = run(&state, &flags)?;
+        server.join().map_err(|_| io::ErrorKind::Other)??;
+        assert_eq!(result.status.success(), success);
+        assert_eq!(fs::read(output)?, b"abc");
+    }
+    assert_eq!(list(&state)?.matches("Completed").count(), 3);
+    Ok(())
+}

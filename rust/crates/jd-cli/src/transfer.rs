@@ -28,6 +28,7 @@ pub struct Runtime {
     pub limits: Limits,
     pub monitor: Monitor,
     pub connections: usize,
+    pub extract: bool,
 }
 
 struct Transfer<'a> {

@@ -109,8 +109,8 @@ jd-cli remove-package Papers
 
 Renames preserve job bindings. Priority changes apply to bound jobs; folder changes only apply to future jobs. `unbind` takes a job ID, not an inbox position. Only empty packages can be removed.
 
-## Local monitoring and ZIP extraction
+## Local monitoring and archive extraction
 
 `jd-cli serve 0` prints an available IPv4 loopback address; specify a port instead of zero for a fixed address. Use a local HTTP/1.1 client with the printed address for `GET /status`, `GET /events` or `GET /subscribe` (server-sent events). This read-only interface has no authentication. Use it only on a trusted machine. Browser-originated requests are rejected. `serve PORT --start` drains one queue snapshot with default limits and exits when done. It does not watch for new jobs or install a system service.
 
-`jd-cli extract ARCHIVE.zip NEW_DIRECTORY` extracts stored or deflated ZIP entries to a new directory under a trusted parent. Limits include 4,096 entries, 256 MiB per file and 512 MiB total. Extraction is explicit, not a post-download hook.
+`jd-cli extract ARCHIVE NEW_DIRECTORY` extracts stored or deflated ZIP, TAR and gzip-compressed TAR archives to a new directory under a trusted parent. Limits include 4,096 entries, 256 MiB per file and 512 MiB total. Extraction is off by default. Use `start --extract` to unpack successful `.zip`, `.tar` and `.tar.gz` downloads into new sibling directories named after each archive without its suffix. Existing destinations are not replaced. Extraction errors make the command fail but leave the archive and completed job intact. Use `extract` with a fresh destination to retry.

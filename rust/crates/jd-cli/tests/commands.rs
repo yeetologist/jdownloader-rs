@@ -35,7 +35,8 @@ fn parses_all_controls_and_limits() -> Result<(), Error> {
         Command::Start {
             jobs: 8,
             per_host: 2,
-            connections: 1
+            connections: 1,
+            extract: false,
         }
     ));
     assert!(matches!(
@@ -55,9 +56,19 @@ fn parses_all_controls_and_limits() -> Result<(), Error> {
         Command::Start {
             jobs: 3,
             per_host: 1,
-            connections: 1
+            connections: 1,
+            extract: false,
         }
     ));
+    assert!(matches!(
+        parsed(&["start", "--extract", "--jobs", "2"])?.command,
+        Command::Start {
+            extract: true,
+            jobs: 2,
+            ..
+        }
+    ));
+    assert!(parsed(&["start", "--extract", "--extract"]).is_err());
     assert!(parsed(&["start", "--jobs", "0"]).is_err());
     assert!(parsed(&["start", "--jobs", "257"]).is_err());
     Ok(())

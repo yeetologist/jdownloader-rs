@@ -17,7 +17,7 @@ pub const USAGE: &str =
        jd-cli [--state DIR] remove-package NAME
        jd-cli [--state DIR] unbind JOB_ID
        jd-cli [--state DIR] serve PORT [--start]
-       jd-cli extract ZIP DEST
+       jd-cli extract ARCHIVE DEST
        jd-cli download-temporary --output PATH < URL_FILE
        jd-cli [--state DIR] add-link ID [--output PATH] [--sha256 HEX] [--package NAME]
        jd-cli [--state DIR] add-package NAME [--folder DIR] [--priority INTEGER]
@@ -25,7 +25,7 @@ pub const USAGE: &str =
        jd-cli [--state DIR] status|events
        jd-cli [--state DIR] limit RATE [--job ID]
        jd-cli [--state DIR] list
-       jd-cli [--state DIR] start [--jobs N] [--per-host N] [--connections N]
+       jd-cli [--state DIR] start [--jobs N] [--per-host N] [--connections N] [--extract]
        jd-cli [--state DIR] pause ID
        jd-cli [--state DIR] resume ID
        jd-cli [--state DIR] cancel ID";
@@ -93,6 +93,7 @@ pub enum Command {
         jobs: usize,
         per_host: usize,
         connections: usize,
+        extract: bool,
     },
     Pause(u64),
     Resume(u64),
@@ -285,8 +286,13 @@ pub fn start(args: &mut impl Iterator<Item = OsString>) -> Result<Command, Error
     let mut jobs = None;
     let mut per_host = None;
     let mut connections = None;
+    let mut extract = false;
     while let Some(flag) = args.next() {
         let slot = match flag.to_str() {
+            Some("--extract") if !extract => {
+                extract = true;
+                continue;
+            }
             Some("--connections") if connections.is_none() => &mut connections,
             Some("--jobs") if jobs.is_none() => &mut jobs,
             Some("--per-host") if per_host.is_none() => &mut per_host,
@@ -300,6 +306,7 @@ pub fn start(args: &mut impl Iterator<Item = OsString>) -> Result<Command, Error
         return Err(Error::Connections);
     }
     Ok(Command::Start {
+        extract,
         connections: usize::try_from(connections).map_err(|_| Error::Connections)?,
         jobs: usize::try_from(jobs.unwrap_or(3)).map_err(|_| Error::Limit)?,
         per_host: usize::try_from(per_host.unwrap_or(1)).map_err(|_| Error::Limit)?,

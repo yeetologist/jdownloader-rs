@@ -287,6 +287,7 @@ async fn dispatch(root: &Path, command: Command) -> Result {
             jobs: limit,
             per_host,
             connections,
+            extract,
         } => {
             let bindings = Packages::open(&root.join("packages.db"))
                 .await?
@@ -296,6 +297,7 @@ async fn dispatch(root: &Path, command: Command) -> Result {
                 limits: Limits::open(root)?,
                 monitor,
                 connections,
+                extract,
             };
             start(root, &catalog, jobs, limit, per_host, &runtime, &bindings).await?;
         }
@@ -400,14 +402,15 @@ async fn start(
                 requested(&dir).ok().flatten().unwrap_or(State::Failed)
             };
             snapshot(&runtime.monitor, job.id, state, &job.output);
-            result
+            result.map(|()| job.output)
         },
     )?;
     let mut failed = false;
+    let mut extraction_error = None;
     for (id, outcome) in results {
         let dir = root.join(id.0.to_string());
-        let state = match outcome {
-            Ok(()) => State::Completed,
+        let state = match &outcome {
+            Ok(_) => State::Completed,
             Err(e) => {
                 if let Some(to) = requested(&dir)? {
                     to
@@ -422,11 +425,37 @@ async fn start(
         cleanup(&dir, state)?;
         signals::clear(&dir)?;
         println!("{} {state:?}", id.0);
+        if runtime.extract
+            && let Ok(path) = outcome
+            && supported(&path)
+        {
+            match jd_download::archive::extract_auto(&path) {
+                Ok(dest) => println!("{} Extracted {}", id.0, dest.display()),
+                Err(error) => {
+                    eprintln!("job {}: extraction failed: {error}", id.0);
+                    extraction_error = Some(error);
+                }
+            }
+        }
     }
     if failed {
         return Err(Error::Failed);
     }
+    if let Some(error) = extraction_error {
+        return Err(error.into());
+    }
     Ok(())
+}
+
+fn supported(path: &Path) -> bool {
+    let name = path
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_ascii_lowercase();
+    [".zip", ".tar", ".tar.gz"]
+        .iter()
+        .any(|suffix| name.ends_with(suffix))
 }
 
 fn snapshot(monitor: &Monitor, id: JobId, state: State, output: &Path) {

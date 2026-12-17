@@ -194,8 +194,12 @@ impl Transfer<'_> {
             },
             Probe::Ranges { total, .. } => {
                 std::fs::create_dir_all(self.dir)?;
-                let staged = space::used(self.dir)?;
-                space::ensure_all(&[(self.dir, total.saturating_sub(staged)), (parent, *total)])?;
+                let needed = if self.runtime.connections > 1 && self.job.digest.is_some() {
+                    segments::required_space(self.dir, *total)?
+                } else {
+                    total.saturating_sub(space::used(self.dir)?)
+                };
+                space::ensure_all(&[(self.dir, needed), (parent, *total)])?;
                 return Ok(());
             }
         };

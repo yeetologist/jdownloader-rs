@@ -9,7 +9,7 @@ use crate::{
     validators::{self, Validator},
 };
 use cache::Cache;
-pub use cache::cleanup;
+pub use cache::{cleanup, required_space};
 use http::{HeaderMap, Method, header::IF_RANGE};
 use jd_form::cancel::{CancelToken, Cancellable};
 use std::{

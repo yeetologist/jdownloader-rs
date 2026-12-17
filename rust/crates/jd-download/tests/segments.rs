@@ -577,3 +577,23 @@ fn parallel_reopen_keeps_completed_tail_across_a_hole() -> Result {
     cleanup(dir.path())?;
     empty(dir.path())
 }
+
+#[test]
+fn parallel_space_includes_assembly_and_only_credits_complete_chunks() -> Result {
+    use jd_download::segments::required_space;
+    let dir = tempfile::tempdir()?;
+    assert_eq!(required_space(dir.path(), 3)?, 38);
+    let cache = dir.path().join("segments");
+    fs::create_dir(&cache)?;
+    fs::write(cache.join(".tmp123Abc"), [1; 3])?;
+    fs::write(cache.join("unrelated"), [2; 100])?;
+    let chunk = cache.join("0000000000000000.chunk");
+    fs::write(&chunk, [0; 34])?;
+    assert_eq!(required_space(dir.path(), 3)?, 38);
+    assert!(!cache.join(".tmp123Abc").exists());
+    assert!(cache.join("unrelated").exists());
+    fs::write(chunk, [0; 35])?;
+    assert_eq!(required_space(dir.path(), 3)?, 3);
+    assert_eq!(required_space(dir.path(), u64::MAX)?, u64::MAX);
+    Ok(())
+}

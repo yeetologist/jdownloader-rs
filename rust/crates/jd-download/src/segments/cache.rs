@@ -19,7 +19,7 @@ fn random(suffix: &str) -> bool {
 }
 
 fn temporary(name: &str) -> bool {
-    name.strip_prefix(TEMP).is_some_and(random)
+    name.strip_prefix(TEMP).is_some_and(random) || name.strip_prefix(".tmp").is_some_and(random)
 }
 
 fn sweep(dir: &Path) -> io::Result<()> {
@@ -69,6 +69,32 @@ fn regular(path: &Path) -> io::Result<Option<u64>> {
     Ok(Some(meta.len()))
 }
 
+pub fn required_space(dir: &Path, total: u64) -> io::Result<u64> {
+    let cache = dir.join(DIRECTORY);
+    let mut missing = total.saturating_add(total.div_ceil(SIZE).saturating_mul(32));
+    if directory(dir)? && directory(&cache)? {
+        sweep(&cache)?;
+        for entry in fs::read_dir(cache)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let Some(offset) = name
+                .to_str()
+                .and_then(|s| s.strip_suffix(".chunk"))
+                .filter(|s| s.len() == 16)
+                .and_then(|s| u64::from_str_radix(s, 16).ok())
+                .filter(|offset| *offset < total && offset % SIZE == 0)
+            else {
+                continue;
+            };
+            let length = (total - offset).min(SIZE) + 32;
+            if regular(&entry.path())? == Some(length) {
+                missing = missing.saturating_sub(length);
+            }
+        }
+    }
+    Ok(total.saturating_add(missing))
+}
+
 pub fn cleanup(dir: &Path) -> io::Result<()> {
     let cache = dir.join(DIRECTORY);
     if !directory(dir)? || !directory(&cache)? {
@@ -83,7 +109,7 @@ pub fn cleanup(dir: &Path) -> io::Result<()> {
                 offset.len() == 16 && offset.bytes().all(|b| b.is_ascii_hexdigit())
             })
         });
-        let stale = temporary(name) || name.strip_prefix(".tmp").is_some_and(random);
+        let stale = temporary(name);
         if (chunk || stale) && regular(&entry.path())?.is_some() {
             fs::remove_file(entry.path())?;
         }

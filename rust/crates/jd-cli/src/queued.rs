@@ -153,6 +153,10 @@ pub(crate) async fn locked(root: &Path, command: Command) -> Result {
             let text = fetch_page(&url)?;
             return collect(root, page_links(&url, &text)?).await;
         }
+        Command::Mirror(raw) => {
+            let cmd = crate::mirrors::parse(&mut raw.into_iter())?;
+            return crate::mirrors::execute(root, cmd).await;
+        }
         Command::Grab {
             input,
             base,
@@ -325,7 +329,8 @@ async fn dispatch(root: &Path, command: Command) -> Result {
             timeouts,
             retry,
         } => {
-            if !jobs.iter().any(|job| job.state == State::Queued) {
+            let has_mirrors = root.join("mirrors.db").exists();
+            if !has_mirrors && !jobs.iter().any(|job| job.state == State::Queued) {
                 return Ok(());
             }
             let bindings = Packages::open(&root.join("packages.db"))
@@ -340,7 +345,7 @@ async fn dispatch(root: &Path, command: Command) -> Result {
                 timeouts,
                 retry,
             };
-            start(root, &catalog, jobs, limit, per_host, &runtime, &bindings).await?;
+            start_with_mirrors(root, &catalog, jobs, limit, per_host, &runtime, &bindings).await?;
         }
         command => {
             let (id, to) = match command {
@@ -398,6 +403,40 @@ async fn recover(catalog: &Catalog, job: &mut Job, dir: &Path) -> Result {
         signals::clear(dir)?;
     }
     Ok(())
+}
+
+async fn start_with_mirrors(
+    root: &Path,
+    catalog: &Catalog,
+    jobs: Vec<Job>,
+    limit: usize,
+    per_host: usize,
+    runtime: &transfer::Runtime,
+    bindings: &HashMap<JobId, Package>,
+) -> Result {
+    let (standalone_jobs, mirror_res) = if root.join("mirrors.db").exists() {
+        let (standalone, _) = crate::mirrors::partition_jobs(root, jobs).await?;
+        let res = crate::mirrors::run_groups(root, runtime).await;
+        (standalone, res)
+    } else {
+        (jobs, Ok(()))
+    };
+    let queue_res = if standalone_jobs.iter().any(|job| job.state == State::Queued) {
+        start(
+            root,
+            catalog,
+            standalone_jobs,
+            limit,
+            per_host,
+            runtime,
+            bindings,
+        )
+        .await
+    } else {
+        Ok(())
+    };
+    mirror_res?;
+    queue_res
 }
 
 async fn start(

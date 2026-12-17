@@ -34,7 +34,8 @@ pub const USAGE: &str =
        jd-cli [--state DIR] forget ID
        jd-cli [--state DIR] pause ID
        jd-cli [--state DIR] resume ID
-       jd-cli [--state DIR] cancel ID";
+       jd-cli [--state DIR] cancel ID
+       jd-cli [--state DIR] mirror add|list|show|group|ungroup|prefer|priority|pause|resume|cancel|history ...";
 
 pub struct Args {
     pub root: PathBuf,
@@ -114,6 +115,7 @@ pub enum Command {
     Pause(u64),
     Resume(u64),
     Cancel(u64),
+    Mirror(Vec<OsString>),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -234,6 +236,7 @@ pub fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Args, Error> {
         Some("pause") => Command::Pause(job_id(args.next().as_deref())?),
         Some("resume") => Command::Resume(job_id(args.next().as_deref())?),
         Some("cancel") => Command::Cancel(job_id(args.next().as_deref())?),
+        Some("mirror") => Command::Mirror(args.by_ref().collect()),
         _ => return Err(Error::Usage),
     };
     if args.next().is_some() {

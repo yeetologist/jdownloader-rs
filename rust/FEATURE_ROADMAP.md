@@ -14,8 +14,8 @@ Status: **Planned** = approved, not started; **In progress** = active implementa
 | Smart collection | Partial | Integrated on `integration/unified`: rules applied by the CLI, clipboard polling, synthetic tests only. `feature/daily-collection`: optional clipboard monitoring, mixed links, duplicate suppression, bounded asynchronous analysis and provider-aware grouping. Manual paste and offline collection stay available. |
 | Packagizer and LinkGrabber | Partial | Integrated on `integration/unified`: by-URL deny filters and promotion Packagizer; no by-file pass. `feature/daily-collection`: ordered Java rule passes, recoverable filtering, safe actions, rule preview/editor, persistent edits, hierarchical selection and optional confirmation. |
 | Live queue and controls | Partial | Integrated on `integration/unified`: activation honours live order, priority, stop marks and daemon controls. `feature/daily-queue`: live editing and ordering, priority, global pause, graceful stop, force start, stop marks, retry vs reset. Reuse the existing daemon; coordinate with audit Q1–Q5. |
-| Unified desktop | Planned | Coordinator integrates shared CLI, toolbar, tables, properties, shortcuts, context menus, live bandwidth and concurrency controls after branch checks. |
-| Mirror selection | Planned | Prove equivalent content before fallback; never assume identity from a filename or reuse unsafe partial data. |
+| Unified desktop | Partial | Integrated on `integration/unified` (not promoted): toolbar, tables, properties, shortcuts, filtered links, clipboard, automation rules and legacy import in one desktop over the shared CLI; no mirror, schedule or Folder Watch UI. Coordinator integrates shared CLI, toolbar, tables, properties, shortcuts, context menus, live bandwidth and concurrency controls after branch checks. |
+| Mirror selection | Implemented | Integrated on `integration/unified` (`feature/mirrors`): CLI and daemon only; mirror groups run before ordinary jobs; no desktop UI. Prove equivalent content before fallback; never assume identity from a filename or reuse unsafe partial data. |
 
 ### Daily Driver acceptance
 
@@ -31,12 +31,12 @@ Measure 100 pasted links, 1,000 imported links, 10,000 displayed entries, 50 act
 
 | Milestone | Status | Boundary |
 | --- | --- | --- |
-| Browser companion | Planned | Brave/Chromium then Firefox; shared extension, Native Messaging, user-initiated collection, popup and optional handoff only after acknowledged acceptance. No credential collection. |
+| Browser companion | Implemented | Integrated on `integration/unified` (`feature/browser-bridge`): media intent queues through the media pipeline; offline Node and framed host tests only, no browser registration or live session. Brave/Chromium then Firefox; shared extension, Native Messaging, user-initiated collection, popup and optional handoff only after acknowledged acceptance. No credential collection. |
 | Click’n’Load | Deferred | Optional validated local submission after the browser bridge; no arbitrary script execution. |
-| Timed scheduler and Folder Watch | Planned | Daemon schedules, timezone and missed-run handling; stable, deduplicated text/URL/JSON and compatible `.crawljob` imports. |
-| Event automation | Planned | Typed triggers, conditions and approved actions. Loop prevention; power actions require explicit consent, successful completion and a cancellable countdown. |
+| Timed scheduler and Folder Watch | Implemented | Integrated on `integration/unified` (`feature/schedule-watch`): daemon-side; scheduled stop pauses resumably and shares live controls; Folder Watch imports pass deny filters; CLI only. Daemon schedules, timezone and missed-run handling; stable, deduplicated text/URL/JSON and compatible `.crawljob` imports. |
+| Event automation | Implemented | Integrated on `integration/unified` (`feature/event-actions`): runs after each batch; pause uses the live queue; desktop rule editor; power and conversion actions inert. Typed triggers, conditions and approved actions. Loop prevention; power actions require explicit consent, successful completion and a cancellable countdown. |
 | Self-hosted web management | Deferred | Local-only first; require a separate security review, authentication, permissions and encryption before remote exposure. Do not expose the diagnostic listener. |
-| Java data import | Planned | Preview copies of lists, packages, preferences and compatible rules; validate, deduplicate and support rollback. No credentials or unverified partial reuse. |
-| Cross-platform release | Planned | Verify Linux, Windows and macOS bundles, sustained resource use and recovery on actual target runners. |
+| Java data import | Implemented | Integrated on `integration/unified` (`feature/legacy-import`): imported rules drive live collection until rolled back; desktop wizard. Preview copies of lists, packages, preferences and compatible rules; validate, deduplicate and support rollback. No credentials or unverified partial reuse. |
+| Cross-platform release | Partial | Integrated on `integration/unified` (`feature/release-platforms`): Linux x86_64 standard and media bundles reproducible and smoke-tested locally; other targets unverified. Verify Linux, Windows and macOS bundles, sustained resource use and recovery on actual target runners. |
 
 Defer unrelated host plugins, obsolete Java behavior, unrestricted scripting, CAPTCHA integrations, reconnect automation, premium accounts and proxy rotation. Prefer existing native providers and approved media tools.

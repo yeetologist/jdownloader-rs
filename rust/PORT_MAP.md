@@ -1,6 +1,6 @@
 # JDownloader migration checkpoint
 
-Unified local integration (`integration/unified`, not promoted): see [unified integration evidence](evidence/unified-integration.md). Media: [MEDIA_PROGRESS.md](MEDIA_PROGRESS.md) and [ADR 0004](../docs/adr/0004-media-yt-dlp-ffmpeg.md).
+Unified local integration (`integration/unified`, not promoted): all ten feature branches integrated; see [unified integration evidence](evidence/unified-integration.md) for wiring, verification, known issues and open decisions. Media: [MEDIA_PROGRESS.md](MEDIA_PROGRESS.md) and [ADR 0004](../docs/adr/0004-media-yt-dlp-ffmpeg.md).
 
 [Java-first remediation](evidence/java-first-audit.md#remediation-status) since `2d09ed41`. Fixed for the tested paths: G1, G2, D1, D2, G3, G4, G5, B1, B2, Q1, Q2, Q3. Partial: B3 (no timed host cooldown), T6 (header does not override a safe URL leaf), G6 (no password prompt), B4 (CDN URLs stay Direct). Measured, awaiting decision: T1 (stream remaining range for no-digest Direct jobs; would change `crash.rs` expectations) and T2 (segment size). Verified or preserved without change: T3, T4, T5, Q4, Q5, Q6, Q7, Q8. `bash rust/tools/javafirst.sh` replays the unmodified GoFile, DirectHTTP, Bunkr and HTTPDownloader sources against synthetic loopback fixtures and compares with [`fixtures/javafirst.txt`](fixtures/javafirst.txt); `bash rust/tools/rangeplan.sh BIN` measures request plans. Custom comparisons, not rust-anything gates.
 

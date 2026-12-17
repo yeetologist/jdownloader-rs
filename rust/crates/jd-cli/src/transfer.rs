@@ -256,7 +256,11 @@ impl Transfer<'_> {
         let token = self.token;
         let monitor = &self.runtime.monitor;
         let expected = self.job.digest;
+        let stream = self.target.gofile.is_some() && expected.is_none();
         let fetch = |headers: &HeaderMap| {
+            if stream {
+                return self.get(headers);
+            }
             let start = headers
                 .get(header::RANGE)
                 .and_then(|v| v.to_str().ok())
@@ -291,7 +295,15 @@ impl Transfer<'_> {
                 validator,
                 token,
             };
-            let digest = runtime.block_on(probe::resume(input, fetch))?;
+            let digest = if stream {
+                let mut live = None;
+                runtime.block_on(probe::resume_stream(input, fetch, |position| {
+                    live.get_or_insert_with(|| Progress::new(monitor, job, total, position))
+                        .advance(position);
+                }))?
+            } else {
+                runtime.block_on(probe::resume(input, fetch))?
+            };
             self.publish(slot, probe::open(dir)?, total, Some(digest))?;
             if probe::cleanup(dir).is_err() {
                 eprintln!("job {}: prefix cleanup failed", job.0);

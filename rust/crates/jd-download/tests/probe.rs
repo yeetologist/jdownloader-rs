@@ -274,3 +274,50 @@ async fn cancellation_never_advances_checkpoint() -> Test {
     ));
     Ok(())
 }
+
+#[tokio::test]
+async fn streaming_range_checkpoints_without_requesting_each_block() -> Test {
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path();
+    let token = CancelToken::default();
+    let job = || input(dir, &token, 2_097_155, "\"a\"");
+    let mut positions = Vec::new();
+    let first = probe::resume_stream(
+        job()?,
+        |headers| {
+            assert_eq!(headers[RANGE], "bytes=0-2097154");
+            assert_eq!(headers[IF_RANGE], "\"a\"");
+            partial(
+                "bytes 0-2097154/2097155",
+                "\"a\"",
+                Box::new(io::repeat(42).take(1_048_580)),
+            )
+        },
+        |position| positions.push(position),
+    )
+    .await;
+    assert!(first.is_err());
+    assert_eq!(positions, [0, 1_048_576]);
+    assert_eq!(probe::open(dir)?.metadata()?.len(), 1_048_576);
+    positions.clear();
+    let digest = probe::resume_stream(
+        job()?,
+        |headers| {
+            assert_eq!(headers[RANGE], "bytes=1048576-2097154");
+            assert_eq!(headers[IF_RANGE], "\"a\"");
+            partial(
+                "bytes 1048576-2097154/2097155",
+                "\"a\"",
+                Box::new(io::repeat(42).take(1_048_579)),
+            )
+        },
+        |position| positions.push(position),
+    )
+    .await?;
+    assert_eq!(positions, [1_048_576, 2_097_152, 2_097_155]);
+    assert_eq!(
+        digest.as_bytes().as_slice(),
+        Sha256::digest(vec![42; 2_097_155]).as_slice()
+    );
+    Ok(())
+}

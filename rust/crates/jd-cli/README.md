@@ -65,7 +65,7 @@ Package folders default to the current directory and are created if necessary. W
 
 ## Transfer modes
 
-Queued downloads request `bytes=0-0` first. A server that ignores the range and returns a full 200 response is streamed directly. For a valid partial response with a usable validator and total length, transfers use conditional 1 MiB ranges. A missing or weak validator can require a fresh full GET. Changed range identities fail closed.
+Queued downloads request `bytes=0-0` first. A server that ignores the range and returns a full 200 response is streamed directly. For a valid partial response with a usable validator and total length, transfers normally use conditional 1 MiB ranges. For GoFile jobs without a supplied SHA-256, the CLI instead requests the entire remaining range once and commits each 1 MiB block locally. Restarting rechecks the durable prefix and requests only the remaining bytes. A missing or weak validator can require a fresh full GET. Changed range identities fail closed.
 
 - Default: one connection per job. After an interruption, sequential downloads can reuse a committed prefix. Without an expected digest the CLI hashes local data and checks the server validator. This detects local corruption but does not independently authenticate the file.
 - `--connections N` (1–16, jobs × connections ≤ 256): parallel assembly requires a supplied SHA-256 and negotiated ranges. Otherwise the transfer stays sequential. Each segment inherits cookies from the probe; later cookie changes are isolated. After interruption, repeat the parallel start command to reuse matching complete segments, including out-of-order segments. Publication still requires the whole-file digest. `--per-host` counts jobs, not connections.

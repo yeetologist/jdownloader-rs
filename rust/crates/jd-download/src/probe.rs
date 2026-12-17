@@ -253,8 +253,7 @@ impl Input<'_> {
         &self,
         range: ByteRange,
         fetch: &mut impl FnMut(&HeaderMap) -> io::Result<Response>,
-        buffer: &mut Vec<u8>,
-    ) -> Result<u64, Error> {
+    ) -> Result<(contentrange::Segment, Body), Error> {
         let ByteRange::Closed(bounds) = range else {
             return Err(Error::Integrity);
         };
@@ -267,7 +266,7 @@ impl Input<'_> {
             .map_err(Error::Validator)?;
         let response = fetch(request.headers());
         self.check()?;
-        let (head, mut body) = response.map_err(|_| Error::Fetch)?.into_parts();
+        let (head, body) = response.map_err(|_| Error::Fetch)?.into_parts();
         if self
             .validator
             .check(head.status, &head.headers)
@@ -287,18 +286,31 @@ impl Input<'_> {
         else {
             return Err(Error::Changed);
         };
-        buffer.clear();
-        let copied = writecancel::copy(&mut body, buffer, segment.length(), self.token.clone());
-        self.check()?;
-        segment
-            .check_delivered(copied.map_err(|_| Error::Transfer)?)
-            .map_err(Error::Range)
+        Ok((segment, body))
     }
 }
 
 pub async fn resume(
     input: Input<'_>,
+    fetch: impl FnMut(&HeaderMap) -> io::Result<Response>,
+) -> Result<Digest, Error> {
+    receive(input, fetch, SIZE, |_| {}).await
+}
+
+pub async fn resume_stream(
+    input: Input<'_>,
+    fetch: impl FnMut(&HeaderMap) -> io::Result<Response>,
+    progress: impl FnMut(u64),
+) -> Result<Digest, Error> {
+    let window = input.total.max(1);
+    receive(input, fetch, window, progress).await
+}
+
+async fn receive(
+    input: Input<'_>,
     mut fetch: impl FnMut(&HeaderMap) -> io::Result<Response>,
+    window: u64,
+    mut progress: impl FnMut(u64),
 ) -> Result<Digest, Error> {
     input.check()?;
     if input.total > u64::MAX / 8 || input.dir.as_os_str().is_empty() {
@@ -306,15 +318,33 @@ pub async fn resume(
     }
     let (mut file, prefix, mut hash) = input.restore()?;
     let mut buffer = Vec::new();
-    let segments = Segments::new(prefix, Some(input.total), SIZE).map_err(|_| Error::Integrity)?;
+    progress(prefix);
+    let segments =
+        Segments::new(prefix, Some(input.total), window).map_err(|_| Error::Integrity)?;
     for range in segments {
-        tokio::task::yield_now().await;
         input.check()?;
-        let end = input.segment(range, &mut fetch, &mut buffer)?;
-        file.write_all(&buffer)?;
-        file.sync_all()?;
-        hash.update(&buffer);
-        input.save(end, &hash)?;
+        let (segment, mut body) = input.segment(range, &mut fetch)?;
+        let mut received = 0;
+        while received < segment.length() {
+            tokio::task::yield_now().await;
+            input.check()?;
+            let remaining = segment.length() - received;
+            let size = remaining.min(SIZE);
+            buffer.clear();
+            let mut chunk = (&mut body).take(if remaining > SIZE { size } else { size + 1 });
+            let copied = writecancel::copy(&mut chunk, &mut buffer, size, input.token.clone());
+            input.check()?;
+            received += copied.map_err(|_| Error::Transfer)?;
+            if remaining <= SIZE || buffer.len() as u64 != size {
+                segment.check_delivered(received).map_err(Error::Range)?;
+            }
+            file.write_all(&buffer)?;
+            file.sync_all()?;
+            hash.update(&buffer);
+            let end = segment.offset() + received;
+            input.save(end, &hash)?;
+            progress(end);
+        }
     }
     input.check()?;
     let digest = Digest::from(<[u8; 32]>::from(hash.finalize()));

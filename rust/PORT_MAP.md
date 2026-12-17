@@ -2,7 +2,7 @@
 
 Batch 7: [standalone reliability checks](evidence/e2e.md) exercise large files, fault handling and restart. Provider renewal, mixed imports, split archives and desktop monitoring are native behavior, not new Java gates or recordings.
 
-GoFile public shares are a standalone Rust feature based on `GoFileIoCrawler` and `GofileIo`. Synthetic checks and live import, metadata and queue promotion, not a Java gate or recording.
+[GoFile streaming resume](crates/jd-download/tests/probe.rs) checks interrupted bodies and conditional suffix requests independently of Java. GoFile public shares are a standalone Rust feature based on `GoFileIoCrawler` and `GofileIo`. Synthetic checks and live import, metadata and queue promotion, not a Java gate or recording.
 
 Batch 6 extends standalone Rust behavior only: CLI/desktop policies, diagnostics, lifecycle, table and inbox workflows, bounded 7z extraction, Bunkr transfer checks and Nix distribution. No new Java gates or recordings.
 

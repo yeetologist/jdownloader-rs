@@ -1,5 +1,7 @@
 # Checkpoint — 2026-12-16
 
+Media integration (`feature/media-yt-dlp-ffmpeg`): see [MEDIA_PROGRESS.md](MEDIA_PROGRESS.md) and [ADR 0004](../docs/adr/0004-media-yt-dlp-ffmpeg.md).
+
 [Java-first audit at `2d09ed41`](evidence/java-first-audit.md): open GoFile safety and full-response integrity gaps, direct-download reproductions, Bunkr identity loss and queue differences. Review before tuning. No runtime fixes or new gates.
 
 Provider transfer policy: fresh desktop settings now use one connection per file (`GeneralSettings.getMaxChunksPerFile`). GoFile entries cap at three and Bunkr file pages at one. Media requests carry the GoFile homepage or validated Bunkr file page as Referer. Bunkr now streams the remaining range without a supplied digest; GoFile verifies available MD5 on this path too. Offline checks only; the earlier timings below do not measure this change.

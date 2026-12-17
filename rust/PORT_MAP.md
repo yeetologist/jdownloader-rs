@@ -1,5 +1,7 @@
 # JDownloader migration checkpoint
 
+Media integration (`feature/media-yt-dlp-ffmpeg`): see [MEDIA_PROGRESS.md](MEDIA_PROGRESS.md) and [ADR 0004](../docs/adr/0004-media-yt-dlp-ffmpeg.md).
+
 [Java-first audit at `2d09ed41`](evidence/java-first-audit.md): open GoFile safety and full-response integrity gaps, direct-download reproductions, Bunkr identity loss and queue differences. Review before tuning. No runtime fixes or new gates.
 
 Recognized GoFile entries and Bunkr file pages use Java plugin chunk caps and scoped media referrers. Static Bunkr media stored as direct URLs can lose that policy. Offline Rust tests are not Java gates or live performance measurements. See [transfer modes](crates/jd-cli/README.md#transfer-modes).

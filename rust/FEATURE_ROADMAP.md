@@ -9,6 +9,7 @@ Status: **Planned** = approved, not started; **In progress** = active implementa
 | Workflow | Status | Owner branch and acceptance criteria |
 | --- | --- | --- |
 | Native direct HTTP, GoFile and Bunkr | Partial | `rust-migration`: preserve working transfers, fix [publication and provider gaps](evidence/java-first-audit.md). |
+| Native Pixeldrain (incl. `pixeldrain.eu.cc`) and Filester | Java verified | `feature/pixeldrain-filester`: public files, lists/albums (`Grab selected` vs `Grab all`), filesystem/nested folders, SHA-256 verification, bounded live smoke; see [evidence](evidence/pixeldrain-filester.md). |
 | Java-first remediation | In progress | `rust-migration`: essential and high-value items fixed or measured through `75f086d4`; T1/T2 performance defaults and B3/T6/G6/B4 remainders await decisions. See [status](evidence/java-first-audit.md#remediation-status). |
 | Media | In progress | Integrated on `integration/unified` (not promoted). `feature/media-yt-dlp-ffmpeg`: `567d0565` CLI checkpoint. Desktop preview → format selection → persistent download → merge → verify → publish → history. Exercise interrupted processing. |
 | Smart collection | Partial | Integrated on `integration/unified`: rules applied by the CLI, clipboard polling, synthetic tests only. `feature/daily-collection`: optional clipboard monitoring, mixed links, duplicate suppression, bounded asynchronous analysis and provider-aware grouping. Manual paste and offline collection stay available. |

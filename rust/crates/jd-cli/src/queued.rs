@@ -1387,6 +1387,8 @@ async fn collect(root: &Path, items: Vec<Collected>) -> Result {
             || jd_download::pixeldrain::has_selected_item(&item.url)
         {
             item.url.clone()
+        } else if jd_download::pixeldrain::is_entry(&item.url) {
+            jd_download::pixeldrain::canonical(&item.url).unwrap_or(item.url)
         } else {
             registry.resolve(&item.url, &CancelToken::default())?.url
         };

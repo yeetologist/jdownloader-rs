@@ -49,39 +49,7 @@ pub struct DuplicateReport {
 #[must_use]
 pub fn extract_provider_id(raw_url: &str) -> Option<String> {
     let url = Url::parse(raw_url).ok()?;
-    collection_identity::provider_id(&url).or_else(|| mirrored_provider_id(&url))
-}
-
-fn mirrored_provider_id(url: &Url) -> Option<String> {
-    let host = url.host_str()?.to_ascii_lowercase();
-    let segments: Vec<&str> = url.path_segments()?.filter(|s| !s.is_empty()).collect();
-    if host == "pixeldrain.com"
-        || host.ends_with(".pixeldrain.com")
-        || host == "pixeldrain.eu.cc"
-        || host.ends_with(".pixeldrain.eu.cc")
-    {
-        match segments.as_slice() {
-            ["u", id, ..] | ["api", "file", id, ..] if valid_id(id) => {
-                return Some(format!("pixeldrain.com://{id}"));
-            }
-            _ => {}
-        }
-    }
-    if (host == "filester.me" || host.ends_with(".filester.me"))
-        && let ["d", id, ..] = segments.as_slice()
-        && valid_id(id)
-    {
-        return Some(format!("filester.me://{id}"));
-    }
-    None
-}
-
-fn valid_id(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= 128
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+    collection_identity::provider_id(&url)
 }
 
 #[must_use]

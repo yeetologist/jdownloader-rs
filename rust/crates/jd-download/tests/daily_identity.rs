@@ -11,6 +11,7 @@ fn history_identity_keys_match_collection_identity() -> Result<(), url::ParseErr
     for raw in [
         "https://pixeldrain.com/u/abc123",
         "https://pixeldrain.com/api/file/abc123",
+        "https://pixeldrain.eu.cc/api/file/abc123",
         "https://filester.me/d/AbC123",
         "https://example.test/files/a.bin#part",
         "https://pixeldrain.com/l/list01#item=1",

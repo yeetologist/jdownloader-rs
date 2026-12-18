@@ -100,6 +100,7 @@ fn offline_collect_preserves_pixeldrain_alt_album_and_deduplicates() {
     let state = dir.path().join("state");
     let input = "https://pixeldrain.eu.cc/#album=PfYpEZVA&item=0\n\
                  https://pixeldrain.com/l/PfYpEZVA#item=0\n\
+                 https://pixeldrain.eu.cc/api/file/Abc12345\n\
                  https://pixeldrain.com/u/Abc12345\n\
                  https://filester.me/d/TzSWRty\n\
                  https://pixeldrain.eu.cc/#album=PfYpEZVA&item=0\n";

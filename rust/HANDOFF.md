@@ -1,5 +1,7 @@
 # Checkpoint — 2026-12-18
 
+Hierarchical packages (`daily/packages-59X4kHZJ`): `jd-download::package_ops`, `jd-cli pkg ...`, and consistent hierarchical Downloads/LinkGrabber package UI with persisted expand/collapse, aggregate speed/progress/ETA, inline rename, drag/drop, merge/split, bulk destination preview, pending-only default, explicit safe partial migration, and confirmed cancel/delete; preserves `desktop-performance` windowing and clipped layers. See [daily packages evidence](evidence/daily-packages.md).
+
 Desktop responsiveness: local `feature/desktop-performance` on `18df29a5`, not promoted. See [matched Wayland measurements and preview](evidence/desktop-performance.md). Keep tiny-skia and the CLI path. Follow up on link checkbox and active tails, wrapped-card cold layout, small windows and frame pacing; GPU and Swing timing not verified.
 
 Live UI (`2f808b05`): visible multiline LinkGrabber input, collection and queue edits during transfers, running batches admit newly queued jobs. See [live UI evidence](evidence/live-ui.md).

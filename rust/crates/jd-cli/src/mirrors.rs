@@ -417,7 +417,11 @@ async fn run_single_group(
             state: State::Running,
         };
         let token = CancelToken::default();
-        let outcome = runtime.execute(&job, &dir, &token);
+        let outcome =
+            std::thread::scope(|scope| scope.spawn(|| runtime.execute(&job, &dir, &token)).join())
+                .unwrap_or(Err(Error::Parallel(
+                    jd_download::parallel::Error::WorkerPanicked,
+                )));
         let now = now_epoch_secs();
         match outcome {
             Ok(()) => {

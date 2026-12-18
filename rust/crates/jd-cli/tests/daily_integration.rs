@@ -1,7 +1,10 @@
 use std::{
-    fs, io,
+    fs,
+    io::{self, BufRead, BufReader, Write},
+    net::{TcpListener, TcpStream},
     path::{Path, PathBuf},
     process::Command,
+    thread,
 };
 
 fn cli(dir: &Path, args: &[&str]) -> Command {
@@ -191,5 +194,96 @@ fn folder_watch_staging_uses_collection_duplicate_tiers() -> io::Result<()> {
     assert!(filtered.contains("Duplicate"), "{filtered}");
     let list = run(root, &["list"])?;
     assert_eq!(list.lines().count(), 1, "{list}");
+    Ok(())
+}
+
+fn respond(stream: TcpStream, body: &[u8]) -> io::Result<()> {
+    let mut reader = BufReader::new(stream.try_clone()?);
+    let mut line = String::new();
+    reader.read_line(&mut line)?;
+    let path = line.split_whitespace().nth(1).unwrap_or("/").to_owned();
+    let head = line.starts_with("HEAD ");
+    let mut range = None;
+    loop {
+        let mut header = String::new();
+        if reader.read_line(&mut header)? == 0 || header == "\r\n" {
+            break;
+        }
+        if let Some(value) = header.to_ascii_lowercase().strip_prefix("range: bytes=") {
+            let (first, last) = value.trim().split_once('-').unwrap_or(("0", ""));
+            let start: usize = first.parse().unwrap_or(0);
+            let end: usize = last.parse().unwrap_or(body.len() - 1);
+            range = Some((start, end.min(body.len() - 1)));
+        }
+    }
+    let mut stream = stream;
+    if path.starts_with("/down") {
+        return stream.write_all(
+            b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        );
+    }
+    let (status, start, end) = match range {
+        Some((start, end)) => ("206 Partial Content", start, end),
+        None => ("200 OK", 0, body.len() - 1),
+    };
+    let part = &body[start..=end];
+    let content_range = if range.is_some() {
+        format!("Content-Range: bytes {start}-{end}/{}\r\n", body.len())
+    } else {
+        String::new()
+    };
+    let reply = format!(
+        "HTTP/1.1 {status}\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\nETag: \"m1\"\r\nConnection: close\r\n{content_range}\r\n",
+        part.len()
+    );
+    stream.write_all(reply.as_bytes())?;
+    if !head {
+        stream.write_all(part)?;
+    }
+    Ok(())
+}
+
+fn ranged_server(body: Vec<u8>) -> io::Result<String> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let base = format!("http://{}", listener.local_addr()?);
+    thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let body = body.clone();
+            thread::spawn(move || respond(stream, &body));
+        }
+    });
+    Ok(base)
+}
+
+#[test]
+fn verified_mirror_falls_back_over_a_range_capable_server() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    state(root)?;
+    let body: Vec<u8> = (0..40_000u32).map(|i| (i % 251) as u8).collect();
+    let digest = String::from("8f272ca6d96caedf3d860ff34ed21868f04ce18a2f41686f513c3c989146ca79");
+    let base = ranged_server(body.clone())?;
+    let primary = format!("{base}/down/m.bin");
+    let secondary = format!("{base}/m.bin");
+    for (url, priority) in [(primary.as_str(), "10"), (secondary.as_str(), "0")] {
+        run(
+            root,
+            &[
+                "mirror",
+                "add",
+                url,
+                "--output",
+                "m.bin",
+                "--sha256",
+                &digest,
+                "--priority",
+                priority,
+            ],
+        )?;
+    }
+    let output = cli(root, &["start"]).output()?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!stderr.contains("panicked"), "{stderr}");
+    assert_eq!(fs::read(root.join("m.bin"))?, body);
     Ok(())
 }

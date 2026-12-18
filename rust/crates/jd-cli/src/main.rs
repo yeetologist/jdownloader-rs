@@ -9,6 +9,7 @@ mod legacy_import;
 mod live_queue;
 mod media;
 mod mirrors;
+mod package_cli;
 mod queued;
 mod schedule_watch;
 mod schedule_watch_cli;
@@ -51,6 +52,8 @@ enum Error {
     Integrity(#[from] jd_download::integrity::Error),
     #[error(transparent)]
     Package(#[from] jd_download::packages::Error),
+    #[error(transparent)]
+    PackageOps(#[from] jd_download::package_ops::Error),
     #[error(transparent)]
     Inbox(#[from] jd_download::direct::InboxError),
     #[error(transparent)]
@@ -296,6 +299,17 @@ fn run() -> Result<(), Error> {
             .enable_all()
             .build()?
             .block_on(media::run_command(&root, cmd));
+    }
+    let mut pkg_iter = raw_args.clone().into_iter();
+    if let Some((state, cmd)) = package_cli::parse_command(&mut pkg_iter)? {
+        let root = match state {
+            Some(dir) => dir,
+            None => env::current_dir()?.join(".jd-state"),
+        };
+        return tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(package_cli::run_command(&root, cmd));
     }
     let mut queue_iter = raw_args.clone().into_iter();
     if let Some((state, cmd)) = live_queue::parse_command(&mut queue_iter)? {

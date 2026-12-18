@@ -830,8 +830,13 @@ fn activate(
         Ok(Err(_)) => return Finished::Skipped,
         Err(error) => return Finished::Catalog(error.into()),
     }
-    let dir = root.join(job.id.0.to_string());
-    let result = if let Some(media) = plan.media(job.id) {
+    let latest = blocking(catalog.list())
+        .ok()
+        .and_then(std::result::Result::ok)
+        .and_then(|list| list.into_iter().find(|item| item.id == job.id))
+        .unwrap_or_else(|| job.clone());
+    let dir = root.join(latest.id.0.to_string());
+    let result = if let Some(media) = plan.media(latest.id) {
         let env = crate::media::MediaRunEnv {
             root,
             dir: &dir,
@@ -839,11 +844,11 @@ fn activate(
             active_slots: plan.slots,
             gates: &plan.gates,
         };
-        crate::media::execute_media_job(&env, job, &media, token)
+        crate::media::execute_media_job(&env, &latest, &media, token)
     } else {
         runtime
-            .execute(job, &dir, token)
-            .map(|()| job.output.clone())
+            .execute(&latest, &dir, token)
+            .map(|()| latest.output.clone())
     };
     let state = match (&result, requested(&dir)) {
         (Ok(_), _) => State::Completed,

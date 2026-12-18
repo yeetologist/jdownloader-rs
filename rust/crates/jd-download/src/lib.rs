@@ -28,6 +28,7 @@ pub mod local;
 pub mod metadata;
 pub mod mirrors;
 pub mod monitor;
+pub mod package_ops;
 pub mod packages;
 pub mod parallel;
 pub mod pixeldrain;

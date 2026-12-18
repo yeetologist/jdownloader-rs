@@ -155,7 +155,7 @@ impl App {
             )
             .into()
         };
-        column![controls, body].spacing(12).into()
+        column![self.decisions(), controls, body].spacing(12).into()
     }
 }
 

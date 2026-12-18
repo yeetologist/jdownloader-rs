@@ -1,6 +1,7 @@
 mod activity;
 mod automation;
 mod cli;
+mod decisions;
 mod desktop;
 mod folders;
 mod inbox;
@@ -63,6 +64,7 @@ struct App {
     folders: folders::State,
     inbox: inbox::State,
     logs: logs::Logs,
+    decisions: decisions::Decisions,
     media: media::State,
     automation: automation::AutomationEditorState,
     legacy: legacy_import::Wizard,
@@ -82,6 +84,7 @@ enum Message {
     Folders(folders::Msg),
     Inbox(inbox::Msg),
     Logs(logs::Msg),
+    Decisions(decisions::Msg),
     Automation(automation::Msg),
     Legacy(legacy_import::Msg),
     Media(media::Msg),
@@ -118,6 +121,7 @@ impl App {
             folders: folders::State::default(),
             inbox: inbox::State::load(&cli.state),
             logs: logs::Logs::default(),
+            decisions: decisions::Decisions::default(),
             media: media::State::default(),
             automation: automation::AutomationEditorState::default(),
             legacy: legacy_import::Wizard::default(),
@@ -259,6 +263,7 @@ impl App {
             Message::Folders(msg) => return self.update_folders(msg),
             Message::Inbox(msg) => return self.update_inbox(msg),
             Message::Logs(msg) => return self.update_logs(msg),
+            Message::Decisions(msg) => return self.update_decisions(msg),
             Message::Automation(msg) => return self.update_automation(msg),
             Message::Legacy(msg) => return self.update_legacy(msg),
             Message::Media(msg) => return self.update_media(msg),
@@ -273,7 +278,10 @@ impl App {
                 self.inbox.dismiss();
                 model.tab = tab;
                 if tab == Tab::Logs {
-                    return self.update_logs(logs::Msg::Load);
+                    return Task::batch([
+                        self.update_logs(logs::Msg::Load),
+                        self.update_decisions(decisions::Msg::Load),
+                    ]);
                 }
                 model.confirm_clear = false;
                 if tab == Tab::Activity && model.idle() {

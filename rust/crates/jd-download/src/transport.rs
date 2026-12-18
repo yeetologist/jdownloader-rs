@@ -319,16 +319,30 @@ impl Client {
         body: String,
         cookie: Option<HeaderValue>,
     ) -> io::Result<crate::probe::Response> {
+        self.post_form_as(url, body, cookie, None)
+    }
+
+    pub(crate) fn post_form_as(
+        &self,
+        url: &str,
+        body: String,
+        cookie: Option<HeaderValue>,
+        agent: Option<&str>,
+    ) -> io::Result<crate::probe::Response> {
         let mut req = self
             .0
             .http
-            .post(url)
+            .post(checked_url(url)?)
             .header(
                 http::header::CONTENT_TYPE,
                 "application/x-www-form-urlencoded",
             )
             .body(body);
-        if let Some(cookie) = cookie {
+        if let Some(agent) = agent {
+            req = req.header(http::header::USER_AGENT, agent);
+        }
+        if let Some(mut cookie) = cookie {
+            cookie.set_sensitive(true);
             req = req.header(http::header::COOKIE, cookie);
         }
         self.pooled(req)

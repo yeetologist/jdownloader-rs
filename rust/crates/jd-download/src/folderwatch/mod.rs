@@ -94,11 +94,50 @@ pub struct ParsedFile {
     pub unsupported: Vec<UnsupportedOption>,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImportMode {
+    #[default]
+    LinkGrabber,
+    DirectQueue,
+}
+
+impl ImportMode {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::LinkGrabber => "linkgrabber",
+            Self::DirectQueue => "direct_queue",
+        }
+    }
+
+    #[must_use]
+    pub fn parse_name(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "linkgrabber" | "link-grabber" | "link_grabber" | "stage" => Some(Self::LinkGrabber),
+            "direct" | "direct-queue" | "direct_queue" | "queue" => Some(Self::DirectQueue),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct StagedDestination {
+    pub url: String,
+    pub root_id: u64,
+    pub destination_dir: Option<PathBuf>,
+    pub package_name: Option<String>,
+    pub priority: Option<i32>,
+    pub created_at: DateTime<Utc>,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct WatchRootSpec {
     pub path: PathBuf,
     pub enabled: bool,
     pub processed_dir: Option<PathBuf>,
+    pub destination_dir: Option<PathBuf>,
+    pub import_mode: ImportMode,
     pub stability_secs: u64,
     pub max_file_bytes: u64,
     pub max_entries: usize,
@@ -111,6 +150,8 @@ impl WatchRootSpec {
             path,
             enabled: true,
             processed_dir: None,
+            destination_dir: None,
+            import_mode: ImportMode::LinkGrabber,
             stability_secs: DEFAULT_STABILITY_SECS,
             max_file_bytes: DEFAULT_MAX_FILE_BYTES,
             max_entries: DEFAULT_MAX_ENTRIES,
@@ -124,6 +165,8 @@ pub struct WatchRoot {
     pub path: PathBuf,
     pub enabled: bool,
     pub processed_dir: Option<PathBuf>,
+    pub destination_dir: Option<PathBuf>,
+    pub import_mode: ImportMode,
     pub stability_secs: u64,
     pub max_file_bytes: u64,
     pub max_entries: usize,
@@ -180,6 +223,7 @@ pub trait JobImporter {
 pub enum Error {
     InvalidPath,
     SymlinkRejected,
+    SelfLoopRejected,
     InvalidLimits,
     DuplicateRoot,
     NotFound,
@@ -197,6 +241,9 @@ impl fmt::Display for Error {
         match self {
             Self::InvalidPath => f.write_str("expected an explicit local non-symlink directory"),
             Self::SymlinkRejected => f.write_str("symlink paths are rejected by folder watch"),
+            Self::SelfLoopRejected => {
+                f.write_str("watch destination or processed directory overlaps watch root")
+            }
             Self::InvalidLimits => f.write_str("folder watch size or entry limits out of bounds"),
             Self::DuplicateRoot => f.write_str("watch root is already configured"),
             Self::NotFound => f.write_str("watch root not found"),

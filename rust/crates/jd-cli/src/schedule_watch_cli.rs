@@ -2,20 +2,36 @@ use crate::{Error, commands, schedule_watch};
 use chrono::{DateTime, Utc};
 use jd_download::{
     folderwatch::{
-        DEFAULT_MAX_ENTRIES, DEFAULT_MAX_FILE_BYTES, DEFAULT_STABILITY_SECS, WatchRootSpec,
-        WatchStore,
+        DEFAULT_MAX_ENTRIES, DEFAULT_MAX_FILE_BYTES, DEFAULT_STABILITY_SECS, ImportMode,
+        WatchRootSpec, WatchStore,
     },
     schedule::{
         ActiveWindow, Clock, DstAmbiguousPolicy, DstGapPolicy, DstPolicy, ManualClock,
-        MissedRunPolicy, ScheduleAction, ScheduleSpec, ScheduleStore, SystemClock, Trigger,
-        Weekday,
+        MissedRunPolicy, ScheduleAction, ScheduleEntry, ScheduleSpec, ScheduleStore, SystemClock,
+        Trigger, Weekday, next_run_at,
     },
     throttle,
 };
+use serde::Serialize;
 use std::{
     ffi::OsString,
     path::{Path, PathBuf},
 };
+
+#[derive(Serialize)]
+struct ScheduleListItem {
+    #[serde(flatten)]
+    entry: ScheduleEntry,
+    next_run_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Serialize)]
+struct ScanSummary {
+    imported: usize,
+    rejected: usize,
+    deduplicated: usize,
+    pending_stability: usize,
+}
 
 pub async fn run_schedule(root: &Path, args: &[OsString]) -> Result<(), Error> {
     let mut iter = args.iter();
@@ -30,18 +46,7 @@ pub async fn run_schedule(root: &Path, args: &[OsString]) -> Result<(), Error> {
             let entry = store.add(spec, Utc::now()).await?;
             println!("added schedule #{} ({})", entry.id, entry.name);
         }
-        "list" => {
-            for entry in store.list().await? {
-                println!(
-                    "#{}\t{}\tenabled={}\ttz={}\tlast_slot={}",
-                    entry.id,
-                    entry.name,
-                    entry.enabled,
-                    entry.timezone,
-                    entry.last_slot_key.as_deref().unwrap_or("-")
-                );
-            }
-        }
+        "list" => run_schedule_list(&store, iter).await?,
         "enable" => {
             let id = parse_id(iter.next())?;
             store.set_enabled(id, true).await?;
@@ -57,27 +62,8 @@ pub async fn run_schedule(root: &Path, args: &[OsString]) -> Result<(), Error> {
             store.remove(id).await?;
             println!("removed schedule #{id}");
         }
-        "runs" => {
-            let filter = iter.next().map(|s| parse_id(Some(s))).transpose()?;
-            for run in store.runs(filter).await? {
-                println!(
-                    "#{}\tschedule={}\tslot={}\tstatus={:?}\tdetail={}",
-                    run.id, run.schedule_id, run.slot_key, run.status, run.detail
-                );
-            }
-        }
-        "notifications" => {
-            for note in store.notifications().await? {
-                println!(
-                    "#{}\tschedule={}\tat={}\ttitle={}\tmessage={}",
-                    note.id,
-                    note.schedule_id,
-                    note.created_at.to_rfc3339(),
-                    note.title,
-                    note.message
-                );
-            }
-        }
+        "runs" => run_schedule_runs(&store, iter).await?,
+        "notifications" => run_schedule_notifications(&store, iter).await?,
         "tick" => {
             let (now, boot_id) = parse_tick_args(iter)?;
             let mut dispatcher =
@@ -101,6 +87,82 @@ pub async fn run_schedule(root: &Path, args: &[OsString]) -> Result<(), Error> {
     Ok(())
 }
 
+async fn run_schedule_list(
+    store: &ScheduleStore,
+    iter: std::slice::Iter<'_, OsString>,
+) -> Result<(), Error> {
+    let json = parse_json_only(iter)?;
+    let now = Utc::now();
+    let entries = store.list().await?;
+    if json {
+        let items: Vec<ScheduleListItem> = entries
+            .into_iter()
+            .map(|entry| {
+                let next = next_run_at(&entry, now);
+                ScheduleListItem {
+                    entry,
+                    next_run_at: next,
+                }
+            })
+            .collect();
+        print_json(&items)?;
+        return Ok(());
+    }
+    for entry in entries {
+        println!(
+            "#{}\t{}\tenabled={}\ttz={}\tlast_slot={}",
+            entry.id,
+            entry.name,
+            entry.enabled,
+            entry.timezone,
+            entry.last_slot_key.as_deref().unwrap_or("-")
+        );
+    }
+    Ok(())
+}
+
+async fn run_schedule_runs(
+    store: &ScheduleStore,
+    iter: std::slice::Iter<'_, OsString>,
+) -> Result<(), Error> {
+    let (filter, json) = parse_optional_id_and_json(iter)?;
+    let runs = store.runs(filter).await?;
+    if json {
+        print_json(&runs)?;
+        return Ok(());
+    }
+    for run in runs {
+        println!(
+            "#{}\tschedule={}\tslot={}\tstatus={:?}\tdetail={}",
+            run.id, run.schedule_id, run.slot_key, run.status, run.detail
+        );
+    }
+    Ok(())
+}
+
+async fn run_schedule_notifications(
+    store: &ScheduleStore,
+    iter: std::slice::Iter<'_, OsString>,
+) -> Result<(), Error> {
+    let json = parse_json_only(iter)?;
+    let notes = store.notifications().await?;
+    if json {
+        print_json(&notes)?;
+        return Ok(());
+    }
+    for note in notes {
+        println!(
+            "#{}\tschedule={}\tat={}\ttitle={}\tmessage={}",
+            note.id,
+            note.schedule_id,
+            note.created_at.to_rfc3339(),
+            note.title,
+            note.message
+        );
+    }
+    Ok(())
+}
+
 pub async fn run_watch(root: &Path, args: &[OsString]) -> Result<(), Error> {
     let mut iter = args.iter();
     let sub = iter
@@ -114,21 +176,7 @@ pub async fn run_watch(root: &Path, args: &[OsString]) -> Result<(), Error> {
             let entry = store.add_root(spec, Utc::now()).await?;
             println!("added watch root #{} ({})", entry.id, entry.path.display());
         }
-        "list" => {
-            for entry in store.list_roots().await? {
-                println!(
-                    "#{}\t{}\tenabled={}\tstability={}s\tprocessed={}",
-                    entry.id,
-                    entry.path.display(),
-                    entry.enabled,
-                    entry.stability_secs,
-                    entry
-                        .processed_dir
-                        .as_ref()
-                        .map_or_else(|| "-".to_owned(), |p| p.display().to_string())
-                );
-            }
-        }
+        "list" => run_watch_list(&store, iter).await?,
         "enable" => {
             let id = parse_id(iter.next())?;
             store.set_enabled(id, true).await?;
@@ -139,47 +187,166 @@ pub async fn run_watch(root: &Path, args: &[OsString]) -> Result<(), Error> {
             store.set_enabled(id, false).await?;
             println!("disabled watch root #{id}");
         }
+        "set-mode" => {
+            let id = parse_id(iter.next())?;
+            let mode =
+                ImportMode::parse_name(next_str(&mut iter)?).ok_or(commands::Error::Usage)?;
+            store.set_import_mode(id, mode).await?;
+            println!("set watch root #{id} mode={}", mode.as_str());
+        }
+        "set-destination" => {
+            let id = parse_id(iter.next())?;
+            let raw = iter.next().ok_or(commands::Error::Usage)?;
+            if raw.to_str() == Some("--clear") {
+                store.set_destination(id, None).await?;
+                println!("cleared watch root #{id} destination");
+            } else {
+                let dest = PathBuf::from(raw);
+                store.set_destination(id, Some(&dest)).await?;
+                println!("set watch root #{id} destination={}", dest.display());
+            }
+        }
         "remove" => {
             let id = parse_id(iter.next())?;
             store.remove_root(id).await?;
             println!("removed watch root #{id}");
         }
-        "scan" => {
-            let now = parse_optional_now(iter)?;
-            let mut importer = schedule_watch::CatalogImporter::new(root.to_path_buf());
-            let report = if let Some(ts) = now {
-                let clock = ManualClock::new(ts);
-                store.scan(&clock, &mut importer).await?
-            } else {
-                store.scan(&SystemClock, &mut importer).await?
-            };
-            println!(
-                "imported={} rejected={} deduplicated={} pending={}",
-                report.imported.len(),
-                report.rejected.len(),
-                report.deduplicated,
-                report.pending_stability
-            );
-        }
-        "status" => {
-            let filter = iter.next().map(|s| parse_id(Some(s))).transpose()?;
-            for rec in store.imports(filter).await? {
-                println!(
-                    "#{}\troot={}\tstatus={:?}\timported={}\tdups={}\tunsupported={}\tpath={}\tdiag={}",
-                    rec.id,
-                    rec.root_id,
-                    rec.status,
-                    rec.imported_count,
-                    rec.skipped_duplicates,
-                    rec.unsupported.len(),
-                    rec.source_path.display(),
-                    rec.diagnostics
-                );
-            }
-        }
+        "scan" => run_watch_scan(root, &store, iter).await?,
+        "status" => run_watch_status(&store, iter).await?,
         _ => return Err(commands::Error::Usage.into()),
     }
     Ok(())
+}
+
+async fn run_watch_list(
+    store: &WatchStore,
+    iter: std::slice::Iter<'_, OsString>,
+) -> Result<(), Error> {
+    let json = parse_json_only(iter)?;
+    let roots = store.list_roots().await?;
+    if json {
+        print_json(&roots)?;
+        return Ok(());
+    }
+    for entry in roots {
+        println!(
+            "#{}\t{}\tenabled={}\tmode={}\tdest={}\tstability={}s\tprocessed={}",
+            entry.id,
+            entry.path.display(),
+            entry.enabled,
+            entry.import_mode.as_str(),
+            entry
+                .destination_dir
+                .as_ref()
+                .map_or_else(|| "-".to_owned(), |p| p.display().to_string()),
+            entry.stability_secs,
+            entry
+                .processed_dir
+                .as_ref()
+                .map_or_else(|| "-".to_owned(), |p| p.display().to_string())
+        );
+    }
+    Ok(())
+}
+
+async fn run_watch_scan(
+    root: &Path,
+    store: &WatchStore,
+    iter: std::slice::Iter<'_, OsString>,
+) -> Result<(), Error> {
+    let opts = parse_scan_args(iter)?;
+    let mut importer = schedule_watch::CatalogImporter::new(root.to_path_buf());
+    let report = match (opts.now, opts.root_id) {
+        (Some(ts), Some(id)) => {
+            let clock = ManualClock::new(ts);
+            store.scan_root_by_id(id, &clock, &mut importer).await?
+        }
+        (None, Some(id)) => {
+            store
+                .scan_root_by_id(id, &SystemClock, &mut importer)
+                .await?
+        }
+        (Some(ts), None) => {
+            let clock = ManualClock::new(ts);
+            store.scan(&clock, &mut importer).await?
+        }
+        (None, None) => store.scan(&SystemClock, &mut importer).await?,
+    };
+    if opts.json {
+        print_json(&ScanSummary {
+            imported: report.imported.len(),
+            rejected: report.rejected.len(),
+            deduplicated: report.deduplicated,
+            pending_stability: report.pending_stability,
+        })?;
+        return Ok(());
+    }
+    println!(
+        "imported={} rejected={} deduplicated={} pending={}",
+        report.imported.len(),
+        report.rejected.len(),
+        report.deduplicated,
+        report.pending_stability
+    );
+    Ok(())
+}
+
+async fn run_watch_status(
+    store: &WatchStore,
+    iter: std::slice::Iter<'_, OsString>,
+) -> Result<(), Error> {
+    let (filter, json) = parse_optional_id_and_json(iter)?;
+    let records = store.imports(filter).await?;
+    if json {
+        print_json(&records)?;
+        return Ok(());
+    }
+    for rec in records {
+        println!(
+            "#{}\troot={}\tstatus={:?}\timported={}\tdups={}\tunsupported={}\tpath={}\tdiag={}",
+            rec.id,
+            rec.root_id,
+            rec.status,
+            rec.imported_count,
+            rec.skipped_duplicates,
+            rec.unsupported.len(),
+            rec.source_path.display(),
+            rec.diagnostics
+        );
+    }
+    Ok(())
+}
+
+fn print_json<T: Serialize>(value: &T) -> Result<(), Error> {
+    let out = serde_json::to_string_pretty(value)
+        .map_err(|err| Error::from(std::io::Error::other(err.to_string())))?;
+    println!("{out}");
+    Ok(())
+}
+
+fn parse_json_only(mut iter: std::slice::Iter<'_, OsString>) -> Result<bool, commands::Error> {
+    match iter.next() {
+        None => Ok(false),
+        Some(flag) if flag.to_str() == Some("--json") && iter.next().is_none() => Ok(true),
+        _ => Err(commands::Error::Usage),
+    }
+}
+
+fn parse_optional_id_and_json(
+    iter: std::slice::Iter<'_, OsString>,
+) -> Result<(Option<u64>, bool), commands::Error> {
+    let mut filter = None;
+    let mut json = false;
+    for arg in iter {
+        if arg.to_str() == Some("--json") {
+            json = true;
+        } else if filter.is_none() {
+            filter = Some(parse_id(Some(arg))?);
+        } else {
+            return Err(commands::Error::Usage);
+        }
+    }
+    Ok((filter, json))
 }
 
 fn parse_id(raw: Option<&OsString>) -> Result<u64, commands::Error> {
@@ -245,6 +412,7 @@ struct ScheduleFlags {
     connections: Option<u16>,
     title: Option<String>,
     message: Option<String>,
+    profile: Option<String>,
 }
 
 fn parse_schedule_add(
@@ -333,6 +501,7 @@ fn parse_schedule_add(
             }
             Some("--title") => f.title = Some(next_str(&mut iter)?.to_owned()),
             Some("--message") => f.message = Some(next_str(&mut iter)?.to_owned()),
+            Some("--profile") => f.profile = Some(next_str(&mut iter)?.to_owned()),
             _ => return Err(commands::Error::Usage),
         }
     }
@@ -387,6 +556,9 @@ fn build_schedule_spec(f: ScheduleFlags) -> Result<ScheduleSpec, commands::Error
             title: f.title.ok_or(commands::Error::Usage)?,
             message: f.message.unwrap_or_default(),
         },
+        Some("profile") => ScheduleAction::ApplySpeedProfile {
+            profile_name: f.profile.ok_or(commands::Error::Usage)?,
+        },
         _ => return Err(commands::Error::Usage),
     };
     let window = f.window_range.map(|((sh, sm), (eh, em))| ActiveWindow {
@@ -430,17 +602,27 @@ fn parse_tick_args(
     Ok((now, boot_id))
 }
 
-fn parse_optional_now(
-    mut iter: std::slice::Iter<'_, OsString>,
-) -> Result<Option<DateTime<Utc>>, commands::Error> {
-    let mut now = None;
+struct ScanArgs {
+    now: Option<DateTime<Utc>>,
+    root_id: Option<u64>,
+    json: bool,
+}
+
+fn parse_scan_args(mut iter: std::slice::Iter<'_, OsString>) -> Result<ScanArgs, commands::Error> {
+    let mut args = ScanArgs {
+        now: None,
+        root_id: None,
+        json: false,
+    };
     while let Some(flag) = iter.next() {
         match flag.to_str() {
-            Some("--now") => now = Some(parse_rfc3339(next_str(&mut iter)?)?),
+            Some("--now") => args.now = Some(parse_rfc3339(next_str(&mut iter)?)?),
+            Some("--root") => args.root_id = Some(parse_id(iter.next())?),
+            Some("--json") => args.json = true,
             _ => return Err(commands::Error::Usage),
         }
     }
-    Ok(now)
+    Ok(args)
 }
 
 fn parse_watch_add(
@@ -451,6 +633,8 @@ fn parse_watch_add(
         path: dir,
         enabled: true,
         processed_dir: None,
+        destination_dir: None,
+        import_mode: ImportMode::LinkGrabber,
         stability_secs: DEFAULT_STABILITY_SECS,
         max_file_bytes: DEFAULT_MAX_FILE_BYTES,
         max_entries: DEFAULT_MAX_ENTRIES,
@@ -460,6 +644,14 @@ fn parse_watch_add(
             Some("--processed") => {
                 spec.processed_dir =
                     Some(PathBuf::from(iter.next().ok_or(commands::Error::Usage)?));
+            }
+            Some("--destination") => {
+                spec.destination_dir =
+                    Some(PathBuf::from(iter.next().ok_or(commands::Error::Usage)?));
+            }
+            Some("--mode") => {
+                spec.import_mode =
+                    ImportMode::parse_name(next_str(&mut iter)?).ok_or(commands::Error::Usage)?;
             }
             Some("--stability") => {
                 spec.stability_secs = next_str(&mut iter)?

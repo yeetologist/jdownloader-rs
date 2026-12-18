@@ -28,6 +28,11 @@ impl App {
                 .padding([9, 14])
                 .style(move |theme, status| style::tab(theme, status, m.tab == Tab::Extraction))
                 .on_press(Message::Select(Tab::Extraction)),
+            button(text("Automation").size(15).font(BOLD))
+                .padding([9, 14])
+                .style(move |theme, status| style::tab(theme, status, m.tab == Tab::Automation))
+                .on_press(Message::Select(Tab::Automation)),
+            tab(m, Tab::Mirrors, "Mirrors", self.mirrors.groups.len()),
             button(text("Settings").size(15).font(BOLD))
                 .padding([9, 14])
                 .style(move |theme, status| style::tab(theme, status, m.tab == Tab::Settings))
@@ -47,7 +52,6 @@ impl App {
                     self.integration(),
                     self.settings(),
                     self.media_tools_panel(),
-                    self.automation_panel(),
                     self.legacy_panel()
                 ]
                 .spacing(16),
@@ -55,7 +59,9 @@ impl App {
             .into(),
             Tab::Activity => self.activity(),
             Tab::Logs => self.logs(),
-            Tab::Extraction => self.extraction(),
+            Tab::Extraction => panel(self.extraction()),
+            Tab::Automation => panel(self.automation_tab()),
+            Tab::Mirrors => panel(self.mirrors_tab()),
         };
         let mut layout = column![
             self.header(m),

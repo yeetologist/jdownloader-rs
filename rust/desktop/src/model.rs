@@ -13,6 +13,8 @@ pub enum Tab {
     Activity,
     Logs,
     Extraction,
+    Automation,
+    Mirrors,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

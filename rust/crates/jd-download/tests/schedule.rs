@@ -396,3 +396,67 @@ async fn validation_rejects_bad_timezone_and_zero_interval() {
         Error::InvalidTrigger
     );
 }
+
+#[tokio::test]
+async fn computes_next_run_and_loads_speed_profiles() {
+    use jd_download::schedule::{
+        SPEED_PROFILES_FILE, SpeedProfile, SpeedProfileFile, find_profile, next_run_at,
+    };
+
+    let dir = tempdir().unwrap();
+    let store = ScheduleStore::open(&dir.path().join("schedules.db"))
+        .await
+        .unwrap();
+    let now = Utc.with_ymd_and_hms(2026, 3, 8, 6, 30, 0).unwrap();
+
+    let daily = store
+        .add(
+            ScheduleSpec {
+                name: "ny-dst".to_owned(),
+                enabled: true,
+                trigger: Trigger::Daily {
+                    hour: 2,
+                    minute: 30,
+                },
+                timezone: "America/New_York".to_owned(),
+                dst: DstPolicy {
+                    gap: DstGapPolicy::NextValid,
+                    ambiguous: DstAmbiguousPolicy::Earliest,
+                },
+                window: None,
+                missed: MissedRunPolicy::Skip,
+                action: ScheduleAction::ApplySpeedProfile {
+                    profile_name: "Night".to_owned(),
+                },
+            },
+            now,
+        )
+        .await
+        .unwrap();
+    let next = next_run_at(&daily, now).unwrap();
+    assert_eq!(next, Utc.with_ymd_and_hms(2026, 3, 8, 7, 0, 0).unwrap());
+
+    store.set_enabled(daily.id, false).await.unwrap();
+    let disabled = store.get(daily.id).await.unwrap();
+    assert!(next_run_at(&disabled, now).is_none());
+
+    let profile_file = SpeedProfileFile {
+        version: 1,
+        profiles: vec![SpeedProfile {
+            name: "Night".to_owned(),
+            global_limit_bps: Some(1_000_000),
+            max_jobs: Some(99),
+            per_host: Some(50),
+            connections: Some(32),
+        }],
+    };
+    std::fs::write(
+        dir.path().join(SPEED_PROFILES_FILE),
+        serde_json::to_vec_pretty(&profile_file).unwrap(),
+    )
+    .unwrap();
+    let found = find_profile(dir.path(), "night").unwrap();
+    assert_eq!(found.max_jobs, Some(40));
+    assert_eq!(found.per_host, Some(40));
+    assert_eq!(found.connections, Some(16));
+}

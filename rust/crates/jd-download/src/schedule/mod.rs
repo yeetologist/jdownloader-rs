@@ -1,7 +1,12 @@
 mod eval;
+mod profile;
 mod store;
 
-pub use eval::{DueRun, evaluate_entry};
+pub use eval::{DueRun, evaluate_entry, next_run_at};
+pub use profile::{
+    ProfileError, SPEED_PROFILES_FILE, SPEED_PROFILES_VERSION, SpeedProfile, SpeedProfileFile,
+    find_profile, load_profiles,
+};
 pub use store::ScheduleStore;
 
 use chrono::{DateTime, Utc};
@@ -189,6 +194,9 @@ pub enum ScheduleAction {
     Notify {
         title: String,
         message: String,
+    },
+    ApplySpeedProfile {
+        profile_name: String,
     },
 }
 
@@ -396,6 +404,13 @@ fn validate_action(action: &ScheduleAction) -> Result<()> {
         }
         ScheduleAction::Notify { title, message } => {
             if title.trim().is_empty() || title.len() > 128 || message.len() > 1024 {
+                return Err(Error::InvalidAction);
+            }
+            Ok(())
+        }
+        ScheduleAction::ApplySpeedProfile { profile_name } => {
+            let trimmed = profile_name.trim();
+            if trimmed.is_empty() || trimmed.len() > 128 || trimmed.chars().any(char::is_control) {
                 return Err(Error::InvalidAction);
             }
             Ok(())

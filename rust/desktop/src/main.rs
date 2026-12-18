@@ -1,5 +1,6 @@
 mod activity;
 mod automation;
+mod automation_hub;
 mod cli;
 mod decisions;
 mod desktop;
@@ -13,6 +14,7 @@ mod legacy_import;
 mod live;
 mod logs;
 mod media;
+mod mirrors;
 mod model;
 mod monitor;
 mod pkg_ui;
@@ -70,6 +72,8 @@ struct App {
     decisions: decisions::Decisions,
     media: media::State,
     automation: automation::AutomationEditorState,
+    hub: automation_hub::AutomationHub,
+    mirrors: mirrors::MirrorsState,
     legacy: legacy_import::Wizard,
     settings: settings::Settings,
     shell: shell::Shell,
@@ -90,6 +94,8 @@ enum Message {
     Logs(logs::Msg),
     Decisions(decisions::Msg),
     Automation(automation::Msg),
+    AutomationHub(automation_hub::Msg),
+    Mirrors(mirrors::Msg),
     Legacy(legacy_import::Msg),
     Media(media::Msg),
     Settings(settings::Msg),
@@ -129,6 +135,8 @@ impl App {
             extraction: extraction::State::default(),
             media: media::State::default(),
             automation: automation::AutomationEditorState::default(),
+            hub: automation_hub::AutomationHub::default(),
+            mirrors: mirrors::MirrorsState::default(),
             legacy: legacy_import::Wizard::default(),
             table: table::Table::default(),
             cli,
@@ -142,11 +150,13 @@ impl App {
         let load = app.refresh();
         let tools = app.update_media(media::Msg::CheckTools);
         let rules = app.load_automation();
+        let hub = app.load_automation_hub();
+        let mirrors = app.load_mirrors();
         let cli = app.cli.clone();
         let attach = Task::perform(async move { cli.attach().await }, |r| {
             Message::Activity(activity::Msg::Polled(r))
         });
-        (app, Task::batch([load, attach, tools, rules]))
+        (app, Task::batch([load, attach, tools, rules, hub, mirrors]))
     }
 
     fn subscription(&self) -> Subscription<Message> {
@@ -261,6 +271,33 @@ impl App {
         Task::none()
     }
 
+    fn select_tab(&mut self, tab: Tab) -> Task<Message> {
+        self.closing = false;
+        self.activity.confirm = None;
+        self.folders.cancel_confirmation();
+        self.inbox.dismiss();
+        self.model.tab = tab;
+        match tab {
+            Tab::Logs => {
+                return Task::batch([
+                    self.update_logs(logs::Msg::Load),
+                    self.update_decisions(decisions::Msg::Load),
+                ]);
+            }
+            Tab::Extraction => return self.update_extraction(extraction::Msg::Load),
+            Tab::Automation => {
+                return Task::batch([self.load_automation_hub(), self.load_automation()]);
+            }
+            Tab::Mirrors => return self.load_mirrors(),
+            _ => (),
+        }
+        self.model.confirm_clear = false;
+        if tab == Tab::Activity && self.model.idle() {
+            return self.activity_update(activity::Msg::Check);
+        }
+        Task::none()
+    }
+
     fn dispatch(&mut self, message: Message) -> Task<Message> {
         let model = &mut self.model;
         match message {
@@ -272,32 +309,15 @@ impl App {
             Message::Decisions(msg) => return self.update_decisions(msg),
             Message::Extraction(msg) => return self.update_extraction(msg),
             Message::Automation(msg) => return self.update_automation(msg),
+            Message::AutomationHub(msg) => return self.update_automation_hub(msg),
+            Message::Mirrors(msg) => return self.update_mirrors(msg),
             Message::Legacy(msg) => return self.update_legacy(msg),
             Message::Media(msg) => return self.update_media(msg),
             Message::Settings(msg) => return self.update_settings(msg),
             Message::Shell(msg) => return self.shell_update(msg),
             Message::Table(msg) => return self.update_table(msg),
             Message::Close(id) => return self.close(id),
-            Message::Select(tab) => {
-                self.closing = false;
-                self.activity.confirm = None;
-                self.folders.cancel_confirmation();
-                self.inbox.dismiss();
-                model.tab = tab;
-                if tab == Tab::Logs {
-                    return Task::batch([
-                        self.update_logs(logs::Msg::Load),
-                        self.update_decisions(decisions::Msg::Load),
-                    ]);
-                }
-                if tab == Tab::Extraction {
-                    return self.update_extraction(extraction::Msg::Load);
-                }
-                model.confirm_clear = false;
-                if tab == Tab::Activity && model.idle() {
-                    return self.activity_update(activity::Msg::Check);
-                }
-            }
+            Message::Select(tab) => return self.select_tab(tab),
             message @ (Message::Input(_) | Message::Edit(_) | Message::Paste) => {
                 return self.input(message);
             }

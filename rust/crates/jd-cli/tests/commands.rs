@@ -384,3 +384,10 @@ fn parses_rules_subcommand() -> Result<(), Error> {
     }
     Ok(())
 }
+
+#[test]
+fn parses_extraction_subcommands() -> Result<(), Error> {
+    let parsed = parsed(&["extraction", "run", "--passwords-stdin"])?;
+    assert!(matches!(parsed.command, Command::Extraction(ref v) if v.len() == 2));
+    Ok(())
+}

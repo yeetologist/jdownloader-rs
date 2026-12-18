@@ -271,7 +271,7 @@ fn decode(row: &Row) -> Result<Package> {
     Ok(package)
 }
 
-fn local_name(path: &Path) -> Result<&str> {
+pub(crate) fn local_name(path: &Path) -> Result<&str> {
     let name = path.to_str().ok_or(Error::InvalidPath)?;
     if name.is_empty()
         || name == ":memory:"

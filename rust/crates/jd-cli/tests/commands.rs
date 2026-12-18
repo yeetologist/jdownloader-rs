@@ -434,3 +434,12 @@ fn parses_insights_subcommands() -> Result<(), Error> {
     assert!(matches!(tr.command, Command::Troubleshoot(ref v) if v.len() == 1));
     Ok(())
 }
+
+#[test]
+fn parses_retry_command() {
+    let args = ["retry", "7"].into_iter().map(std::ffi::OsString::from);
+    assert!(matches!(
+        commands::parse(args).unwrap().command,
+        commands::Command::Retry(7)
+    ));
+}

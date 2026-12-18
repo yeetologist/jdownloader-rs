@@ -58,6 +58,9 @@ pub enum PackageCli {
     Resume {
         names: Vec<String>,
     },
+    Retry {
+        names: Vec<String>,
+    },
     Cancel {
         names: Vec<String>,
         confirmed: bool,
@@ -108,6 +111,9 @@ pub fn parse_command(
             names: parse_names(tail)?,
         },
         "resume" => PackageCli::Resume {
+            names: parse_names(tail)?,
+        },
+        "retry" => PackageCli::Retry {
             names: parse_names(tail)?,
         },
         "cancel" => parse_cancel(tail)?,
@@ -357,6 +363,7 @@ pub async fn run_command(root: &Path, cmd: PackageCli) -> Result<(), Error> {
         }
         PackageCli::Pause { .. }
         | PackageCli::Resume { .. }
+        | PackageCli::Retry { .. }
         | PackageCli::Cancel { .. }
         | PackageCli::Delete { .. } => {
             run_lifecycle(root, &packages, &catalog, live_opt, cmd).await
@@ -463,6 +470,14 @@ async fn run_lifecycle(
             let report =
                 package_ops::resume_packages(root, packages, catalog, live_opt, &names).await?;
             println!("resumed affected={}", report.affected_jobs);
+        }
+        PackageCli::Retry { names } => {
+            let report =
+                package_ops::retry_packages(root, packages, catalog, live_opt, &names).await?;
+            println!(
+                "retried affected={} transitioned={}",
+                report.affected_jobs, report.transitioned
+            );
         }
         PackageCli::Cancel { names, confirmed } => {
             let report =

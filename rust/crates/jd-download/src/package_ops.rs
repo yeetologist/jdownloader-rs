@@ -3,7 +3,7 @@ mod destination;
 
 pub use control::{
     DeleteMode, DeleteOptions, DeleteReport, PackageControlReport, cancel_packages,
-    delete_packages, pause_packages, resume_packages,
+    delete_packages, pause_packages, resume_packages, retry_packages,
 };
 pub use destination::{
     DestinationApplyReport, DestinationDisposition, DestinationOptions, DestinationPlan,

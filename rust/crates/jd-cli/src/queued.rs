@@ -399,6 +399,13 @@ async fn dispatch(root: &Path, command: Command, global: Control, held: bool) ->
         command @ Command::Start { .. } => {
             begin(root, &catalog, jobs, monitor, command, global).await?;
         }
+        Command::Retry(id) => {
+            let job = jobs
+                .iter()
+                .find(|j| j.id.0 == id)
+                .ok_or_else(|| io::Error::other("unknown job"))?;
+            retry_job(root, &catalog, Some(&monitor), job).await?;
+        }
         command => {
             let (id, to) = match command {
                 Command::Pause(id) => (id, State::Paused),
@@ -410,9 +417,21 @@ async fn dispatch(root: &Path, command: Command, global: Control, held: bool) ->
                 .iter()
                 .find(|j| j.id.0 == id)
                 .ok_or_else(|| io::Error::other("unknown job"))?;
-            if to == State::Queued && crate::engine::release(root, job.id, job.state)? {
-                println!("{id} {to:?}");
-                return Ok(());
+            if to == State::Queued && job.state == State::Queued {
+                match crate::engine::retry_now(root, job.id)? {
+                    jd_download::waits::ClearJobResult::Cleared => {
+                        println!("{id} Queued");
+                        return Ok(());
+                    }
+                    jd_download::waits::ClearJobResult::PreservedServerDeadline(until) => {
+                        let rem = until
+                            .saturating_sub(jd_download::waits::now_ms())
+                            .div_ceil(1000);
+                        println!("{id} Waiting server-deadline {rem}s");
+                        return Ok(());
+                    }
+                    jd_download::waits::ClearJobResult::None => (),
+                }
             }
             catalog.transition(job.id, job.state, to).await?;
             cleanup(&root.join(id.to_string()), to)?;
@@ -461,7 +480,50 @@ async fn alongside(root: &Path, catalog: &Catalog, command: Command) -> Result {
     Ok(())
 }
 
+async fn retry_job(root: &Path, catalog: &Catalog, monitor: Option<&Monitor>, job: &Job) -> Result {
+    match job.state {
+        State::Failed => {
+            let _ = crate::engine::retry_now(root, job.id)?;
+            catalog
+                .transition(job.id, State::Failed, State::Queued)
+                .await?;
+            cleanup(&root.join(job.id.0.to_string()), State::Queued)?;
+            if let Some(m) = monitor {
+                snapshot(m, job.id, State::Queued, &job.output);
+            }
+            println!("{} Queued", job.id.0);
+            Ok(())
+        }
+        State::Queued => match crate::engine::retry_now(root, job.id)? {
+            jd_download::waits::ClearJobResult::Cleared
+            | jd_download::waits::ClearJobResult::None => {
+                println!("{} Queued", job.id.0);
+                Ok(())
+            }
+            jd_download::waits::ClearJobResult::PreservedServerDeadline(until) => {
+                let rem = until
+                    .saturating_sub(jd_download::waits::now_ms())
+                    .div_ceil(1000);
+                println!("{} Waiting server-deadline {rem}s", job.id.0);
+                Ok(())
+            }
+        },
+        State::Paused => Err(io::Error::other("job is paused; use resume").into()),
+        State::Running => Err(Error::QueueBusy),
+        _ => Err(io::Error::other("job is not retryable").into()),
+    }
+}
+
 async fn control_alongside(root: &Path, catalog: &Catalog, command: &Command) -> Result {
+    if let Command::Retry(id) = *command {
+        let job = catalog
+            .list()
+            .await?
+            .into_iter()
+            .find(|j| j.id.0 == id)
+            .ok_or_else(|| io::Error::other("unknown job"))?;
+        return retry_job(root, catalog, None, &job).await;
+    }
     let (id, to) = match *command {
         Command::Pause(id) => (id, State::Paused),
         Command::Cancel(id) => (id, State::Cancelled),
@@ -474,9 +536,21 @@ async fn control_alongside(root: &Path, catalog: &Catalog, command: &Command) ->
         .into_iter()
         .find(|j| j.id.0 == id)
         .ok_or_else(|| io::Error::other("unknown job"))?;
-    if to == State::Queued && crate::engine::release(root, job.id, job.state)? {
-        println!("{id} {to:?}");
-        return Ok(());
+    if to == State::Queued && job.state == State::Queued {
+        match crate::engine::retry_now(root, job.id)? {
+            jd_download::waits::ClearJobResult::Cleared => {
+                println!("{id} Queued");
+                return Ok(());
+            }
+            jd_download::waits::ClearJobResult::PreservedServerDeadline(until) => {
+                let rem = until
+                    .saturating_sub(jd_download::waits::now_ms())
+                    .div_ceil(1000);
+                println!("{id} Waiting server-deadline {rem}s");
+                return Ok(());
+            }
+            jd_download::waits::ClearJobResult::None => (),
+        }
     }
     let Some((id, signal)) = control(command) else {
         if job.state == State::Running {
@@ -1036,7 +1110,9 @@ fn conclude(
     let waited = match (deferred, &result) {
         (Some(deferral), Err(error)) => {
             let detail = crate::diagnostics::Failure::classify(error).detail;
-            crate::engine::defer(root, job.id, &job.url, deferral, &detail).map(|_| ())
+            let server = crate::engine::server_wait(error, hint);
+            crate::engine::defer_with_server(root, job.id, &job.url, deferral, server, &detail)
+                .map(|_| ())
         }
         _ => crate::engine::settle(root, job.id),
     };

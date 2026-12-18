@@ -363,3 +363,76 @@ fn folder_watch_processes_links_individually_and_sanitizes_rejections() -> io::R
     assert!(!history2.contains("hidden888"), "{history2}");
     Ok(())
 }
+
+#[test]
+fn package_resume_and_retry_now_preserve_host_waits_and_server_deadlines() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let state_dir = state(root)?;
+    let pkg_dir = root.join("pkg");
+    fs::create_dir_all(&pkg_dir)?;
+    let pkg_arg = pkg_dir.to_string_lossy().into_owned();
+    run(root, &["add-package", "Work", "--folder", &pkg_arg])?;
+    for name in ["paused.bin", "tempwait.bin", "serverwait.bin"] {
+        let url = format!("http://127.0.0.1:9/{name}");
+        run(root, &["add", &url, "--output", name, "--package", "Work"])?;
+    }
+    run(root, &["pause", "1"])?;
+
+    let now = jd_download::waits::now_ms();
+    jd_download::waits::Waits::update(&state_dir, |list| {
+        list.defer(
+            2,
+            "127.0.0.1",
+            jd_download::waits::temporary(),
+            "http-503",
+            now,
+        );
+        list.defer_with_server_deadline(
+            3,
+            "127.0.0.1",
+            jd_download::waits::with_retry_after(
+                jd_download::waits::temporary(),
+                Some(std::time::Duration::from_secs(600)),
+            ),
+            Some(std::time::Duration::from_secs(600)),
+            "http-503",
+            now,
+        );
+        list.defer(
+            2,
+            "blocked.test",
+            jd_download::waits::host_blocked(),
+            "http-429",
+            now,
+        );
+    })
+    .map_err(io::Error::other)?;
+
+    run(root, &["pkg", "resume", "Work"])?;
+    assert!(run(root, &["list"])?.contains("1 Queued "));
+    let after_resume = json(&run(root, &["waits", "--json"])?)?;
+    assert_eq!(after_resume["waits"].as_array().map(Vec::len), Some(3));
+
+    run(root, &["pkg", "retry", "Work"])?;
+    let after_retry = json(&run(root, &["waits", "--json"])?)?;
+    let rem = after_retry["waits"].as_array().unwrap();
+    assert!(!rem.iter().any(|w| w["target"] == 2), "{after_retry}");
+    assert!(rem.iter().any(|w| w["target"] == 3), "{after_retry}");
+    assert!(
+        rem.iter().any(|w| w["target"] == "blocked.test"),
+        "{after_retry}"
+    );
+
+    assert!(run(root, &["resume", "3"])?.contains("Waiting server-deadline"));
+    assert!(run(root, &["retry", "3"])?.contains("Waiting server-deadline"));
+    let still = json(&run(root, &["waits", "--json"])?)?;
+    assert!(
+        still["waits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|w| w["target"] == 3)
+    );
+    Ok(())
+}

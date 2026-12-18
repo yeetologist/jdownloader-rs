@@ -22,6 +22,7 @@ pub enum Action {
     Pause,
     Cancel,
     Resume,
+    Retry,
 }
 
 impl Action {
@@ -30,6 +31,7 @@ impl Action {
             Self::Pause => "pause",
             Self::Cancel => "cancel",
             Self::Resume => "resume",
+            Self::Retry => "retry",
         }
     }
 }
@@ -147,6 +149,7 @@ impl Job {
             Action::Pause => matches!(self.state.as_str(), "Queued" | "Running"),
             Action::Cancel => matches!(self.state.as_str(), "Queued" | "Running" | "Paused"),
             Action::Resume => matches!(self.state.as_str(), "Paused" | "Failed"),
+            Action::Retry => matches!(self.state.as_str(), "Failed" | "Queued"),
         }
     }
 }

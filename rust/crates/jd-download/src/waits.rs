@@ -61,12 +61,21 @@ pub enum Scope {
     Job(u64),
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ClearJobResult {
+    None,
+    Cleared,
+    PreservedServerDeadline(u64),
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Wait {
     pub scope: Scope,
     pub cause: Cause,
     pub since_ms: u64,
     pub until_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_until_ms: Option<u64>,
     pub detail: String,
     #[serde(default)]
     pub retries: u32,
@@ -77,6 +86,18 @@ impl Wait {
     pub fn remaining(&self, now_ms: u64) -> Duration {
         let total = self.until_ms.saturating_sub(self.since_ms);
         Duration::from_millis(self.until_ms.saturating_sub(now_ms).min(total))
+    }
+
+    #[must_use]
+    pub fn binding_server_deadline(&self, now_ms: u64) -> Option<u64> {
+        self.server_until_ms.filter(|&deadline| deadline > now_ms)
+    }
+
+    #[must_use]
+    pub fn eligible_for_retry_now(&self, now_ms: u64) -> bool {
+        matches!(self.scope, Scope::Job(_))
+            && !self.cause.host_wide()
+            && self.binding_server_deadline(now_ms).is_none()
     }
 
     fn valid(&self) -> bool {
@@ -92,6 +113,9 @@ impl Wait {
         };
         scope
             && self.until_ms >= self.since_ms
+            && self
+                .server_until_ms
+                .is_none_or(|d| d >= self.since_ms && d <= self.until_ms)
             && self.detail.len() <= MAX_DETAIL
             && self
                 .detail
@@ -233,6 +257,18 @@ impl Waits {
         detail: &str,
         now_ms: u64,
     ) -> Wait {
+        self.defer_with_server_deadline(job, host, deferral, None, detail, now_ms)
+    }
+
+    pub fn defer_with_server_deadline(
+        &mut self,
+        job: u64,
+        host: &str,
+        deferral: Deferral,
+        server_wait: Option<Duration>,
+        detail: &str,
+        now_ms: u64,
+    ) -> Wait {
         let mut deferral = deferral;
         let mut retries = 0;
         if deferral.cause == Cause::Retry {
@@ -246,6 +282,11 @@ impl Waits {
             }
         }
         let wait = u64::try_from(deferral.wait.as_millis()).unwrap_or(u64::MAX);
+        let until_ms = now_ms.saturating_add(wait);
+        let server_until_ms = server_wait.filter(|d| !d.is_zero()).map(|d| {
+            let ms = u64::try_from(d.as_millis()).unwrap_or(u64::MAX);
+            now_ms.saturating_add(ms).min(until_ms)
+        });
         let scope = if deferral.cause.host_wide() {
             Scope::Host(host.to_ascii_lowercase())
         } else {
@@ -255,7 +296,8 @@ impl Waits {
             scope: scope.clone(),
             cause: deferral.cause,
             since_ms: now_ms,
-            until_ms: now_ms.saturating_add(wait),
+            until_ms,
+            server_until_ms,
             detail: clean(detail),
             retries,
         };
@@ -270,6 +312,23 @@ impl Waits {
         let before = self.entries.len();
         self.entries.retain(|w| w.scope != Scope::Job(job));
         before != self.entries.len()
+    }
+
+    pub fn clear_eligible_job(&mut self, job: u64, now_ms: u64) -> ClearJobResult {
+        let Some(pos) = self.entries.iter().position(|w| w.scope == Scope::Job(job)) else {
+            return ClearJobResult::None;
+        };
+        if let Some(deadline) = self.entries[pos].binding_server_deadline(now_ms) {
+            if self.entries[pos].until_ms > deadline {
+                self.entries[pos].until_ms = deadline;
+            }
+            return ClearJobResult::PreservedServerDeadline(deadline);
+        }
+        if self.entries[pos].eligible_for_retry_now(now_ms) {
+            self.entries.remove(pos);
+            return ClearJobResult::Cleared;
+        }
+        ClearJobResult::None
     }
 
     pub fn clear_host(&mut self, host: &str) -> bool {

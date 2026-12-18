@@ -722,9 +722,14 @@ impl App {
                     return self.send_next(Action::Pause);
                 }
             }
-            controls::ContextAction::Resume | controls::ContextAction::RetryFailed => {
+            controls::ContextAction::Resume => {
                 if self.table.queue(VecDeque::from([id])) {
                     return self.send_next(Action::Resume);
+                }
+            }
+            controls::ContextAction::RetryFailed => {
+                if self.table.queue(VecDeque::from([id])) {
+                    return self.send_next(Action::Retry);
                 }
             }
             controls::ContextAction::Cancel => {

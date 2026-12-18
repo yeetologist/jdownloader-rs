@@ -40,6 +40,7 @@ pub enum PkgMsg {
     CloseDestination,
     PausePackages(Vec<String>),
     ResumePackages(Vec<String>),
+    RetryPackages(Vec<String>),
     RequestConfirm(PackageConfirm),
     ExecuteConfirm,
     CancelConfirm,
@@ -140,16 +141,9 @@ impl App {
                 self.submit_pkg_args(vec!["split-host".to_owned(), source])
             }
 
-            PkgMsg::PausePackages(names) => {
-                let mut args = vec!["pause".to_owned()];
-                args.extend(names);
-                self.submit_pkg_args(args)
-            }
-            PkgMsg::ResumePackages(names) => {
-                let mut args = vec!["resume".to_owned()];
-                args.extend(names);
-                self.submit_pkg_args(args)
-            }
+            PkgMsg::PausePackages(names) => self.submit_pkg_verb("pause", names),
+            PkgMsg::ResumePackages(names) => self.submit_pkg_verb("resume", names),
+            PkgMsg::RetryPackages(names) => self.submit_pkg_verb("retry", names),
             PkgMsg::RequestConfirm(confirm) => {
                 self.table.pkg.confirm = Some(confirm);
                 Task::none()
@@ -380,6 +374,13 @@ impl App {
                 a
             }
         };
+        self.submit_pkg_args(args)
+    }
+
+    fn submit_pkg_verb(&self, verb: &str, names: Vec<String>) -> Task<Message> {
+        let mut args = Vec::with_capacity(names.len() + 1);
+        args.push(verb.to_owned());
+        args.extend(names);
         self.submit_pkg_args(args)
     }
 

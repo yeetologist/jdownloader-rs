@@ -44,6 +44,7 @@ pub const USAGE: &str =
        jd-cli [--state DIR] forget ID
        jd-cli [--state DIR] pause ID
        jd-cli [--state DIR] resume ID
+       jd-cli [--state DIR] retry ID
        jd-cli [--state DIR] cancel ID
        jd-cli [--state DIR] mirror add|list|show|group|ungroup|prefer|priority|pause|resume|cancel|history ...
        jd-cli [--state DIR] schedule add|list|enable|disable|remove|runs|notifications|tick [...]
@@ -139,6 +140,7 @@ pub enum Command {
     },
     Pause(u64),
     Resume(u64),
+    Retry(u64),
     Cancel(u64),
     Mirror(Vec<OsString>),
     Schedule(Vec<OsString>),
@@ -271,6 +273,7 @@ pub fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Args, Error> {
         Some("start") => start(&mut args)?,
         Some("pause") => Command::Pause(job_id(args.next().as_deref())?),
         Some("resume") => Command::Resume(job_id(args.next().as_deref())?),
+        Some("retry") => Command::Retry(job_id(args.next().as_deref())?),
         Some("cancel") => Command::Cancel(job_id(args.next().as_deref())?),
         Some("mirror") => Command::Mirror(args.by_ref().collect()),
         _ => return Err(Error::Usage),

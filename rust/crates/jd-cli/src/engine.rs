@@ -134,16 +134,39 @@ pub fn blocked(root: &Path, job: JobId, url: &str) -> Result<Option<Wait>, Error
     Ok(index.blocking(job.0, &host, waits::now_ms()).cloned())
 }
 
-pub fn defer(
+#[must_use]
+pub fn server_wait(error: &Error, retry_after: Option<Duration>) -> Option<Duration> {
+    let provider_deadline = match error {
+        Error::GoFile(gofile::Error::Throttled(wait)) => Some(*wait),
+        _ => None,
+    };
+    match (provider_deadline, retry_after) {
+        (Some(a), Some(b)) => Some(a.max(b)),
+        (Some(a), None) => Some(a),
+        (None, Some(b)) => Some(b),
+        (None, None) => None,
+    }
+    .filter(|d| !d.is_zero())
+}
+
+pub fn defer_with_server(
     root: &Path,
     job: JobId,
     url: &str,
     deferral: Deferral,
+    server_wait: Option<Duration>,
     detail: &str,
 ) -> Result<Wait, Error> {
     let host = host(url).unwrap_or_default();
     Waits::update(root, |list| {
-        list.defer(job.0, &host, deferral, detail, waits::now_ms())
+        list.defer_with_server_deadline(
+            job.0,
+            &host,
+            deferral,
+            server_wait,
+            detail,
+            waits::now_ms(),
+        )
     })
     .map_err(|e| io::Error::other(e).into())
 }
@@ -155,12 +178,18 @@ pub fn settle(root: &Path, job: JobId) -> Result<(), Error> {
     Ok(())
 }
 
-pub fn release(root: &Path, job: JobId, state: jd_download::catalog::State) -> Result<bool, Error> {
+pub fn retry_now(root: &Path, job: JobId) -> Result<waits::ClearJobResult, Error> {
     if !root.join(waits::FILE).exists() {
-        return Ok(false);
+        return Ok(waits::ClearJobResult::None);
     }
-    let cleared = Waits::update(root, |list| list.clear_job(job.0)).map_err(io::Error::other)?;
-    Ok(cleared && state == jd_download::catalog::State::Queued)
+    Waits::update(root, |list| list.clear_eligible_job(job.0, waits::now_ms()))
+        .map_err(|e| io::Error::other(e).into())
+}
+
+pub fn release(root: &Path, job: JobId, state: jd_download::catalog::State) -> Result<bool, Error> {
+    let result = retry_now(root, job)?;
+    Ok(matches!(result, waits::ClearJobResult::Cleared)
+        && state == jd_download::catalog::State::Queued)
 }
 
 pub fn next_due(root: &Path) -> Result<Option<Duration>, Error> {

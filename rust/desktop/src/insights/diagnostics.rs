@@ -38,6 +38,7 @@ pub enum Msg {
     Refresh,
     Loaded(Result<(TroubleshootSummaryDto, DiskOverviewDto), Error>),
     Resume(u64),
+    Retry(u64),
     ClearHostWait(String),
     CopyDiagnostics,
     Exported(Result<String, Error>),
@@ -97,6 +98,13 @@ impl App {
                 let cli = self.cli.clone();
                 Task::perform(
                     async move { run_cli(cli, vec![String::from("resume"), id.to_string()]).await },
+                    |res| Message::Insights(RootMsg::Diagnostics(Msg::ActionDone(res))),
+                )
+            }
+            Msg::Retry(id) => {
+                let cli = self.cli.clone();
+                Task::perform(
+                    async move { run_cli(cli, vec![String::from("retry"), id.to_string()]).await },
                     |res| Message::Insights(RootMsg::Diagnostics(Msg::ActionDone(res))),
                 )
             }
@@ -258,11 +266,18 @@ fn troubleshoot_card(item: &TroubleshootItemDto) -> Element<'_, Message> {
     if item
         .actions
         .iter()
-        .any(|a| a == "retry" || a == "resume" || a == "clear-wait")
+        .any(|a| a == "retry" || a == "clear-wait")
     {
-        actions = actions.push(button(text("Retry / Resume").size(12)).on_press(
-            Message::Insights(RootMsg::Diagnostics(Msg::Resume(item.job_id))),
-        ));
+        actions = actions.push(
+            button(text("Retry now").size(12)).on_press(Message::Insights(RootMsg::Diagnostics(
+                Msg::Retry(item.job_id),
+            ))),
+        );
+    }
+    if item.actions.iter().any(|a| a == "resume") {
+        actions = actions.push(button(text("Resume").size(12)).on_press(Message::Insights(
+            RootMsg::Diagnostics(Msg::Resume(item.job_id)),
+        )));
     }
     if item.actions.iter().any(|a| a == "check-disk") {
         actions = actions.push(

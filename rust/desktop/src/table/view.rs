@@ -413,6 +413,11 @@ impl Table {
             )
             .style(button::secondary),
             pkg_act(
+                "Retry now",
+                packages::PkgMsg::RetryPackages(vec![pkg.clone()])
+            )
+            .style(button::secondary),
+            pkg_act(
                 "Cancel",
                 packages::PkgMsg::RequestConfirm(crate::pkg_ui::PackageConfirm::Cancel(vec![
                     pkg.clone()

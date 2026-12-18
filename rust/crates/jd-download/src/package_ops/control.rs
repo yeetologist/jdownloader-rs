@@ -101,27 +101,86 @@ pub async fn resume_packages(
     };
     let mut resumed = Vec::new();
     for job in &member_jobs {
-        match job.state {
-            State::Paused | State::Failed => {
-                let dir = state_root.join(job.id.0.to_string());
-                let _ = signals::clear(&dir);
-                if catalog
-                    .transition(job.id, job.state, State::Queued)
-                    .await
-                    .is_ok()
-                {
-                    report.transitioned += 1;
-                    report.affected_jobs += 1;
-                    resumed.push(job.id);
-                }
+        if job.state == State::Paused {
+            let dir = state_root.join(job.id.0.to_string());
+            let _ = signals::clear(&dir);
+            if catalog
+                .transition(job.id, State::Paused, State::Queued)
+                .await
+                .is_ok()
+            {
+                report.transitioned += 1;
+                report.affected_jobs += 1;
+                resumed.push(job.id);
             }
-            _ => report.skipped += 1,
+        } else {
+            report.skipped += 1;
         }
     }
     if !resumed.is_empty()
         && let Some(path) = live_queue_path.filter(|p| p.exists())
     {
         let _ = LiveQueueStore::submit(path, &QueueCommand::ResumeJobs { jobs: resumed }).await;
+    }
+    Ok(report)
+}
+
+pub async fn retry_packages(
+    state_root: &Path,
+    packages: &Packages,
+    catalog: &Catalog,
+    live_queue_path: Option<&Path>,
+    names: &[String],
+) -> Result<PackageControlReport> {
+    let member_jobs = resolve_member_jobs(packages, catalog, names).await?;
+    let mut report = PackageControlReport {
+        packages: names.len(),
+        ..PackageControlReport::default()
+    };
+    let mut retried = Vec::new();
+    let has_waits = state_root.join(crate::waits::FILE).exists();
+    let now_ms = crate::waits::now_ms();
+    for job in &member_jobs {
+        match job.state {
+            State::Failed => {
+                let dir = state_root.join(job.id.0.to_string());
+                let _ = signals::clear(&dir);
+                if has_waits {
+                    let _ = crate::waits::Waits::update(state_root, |list| {
+                        list.clear_eligible_job(job.id.0, now_ms)
+                    });
+                }
+                if catalog
+                    .transition(job.id, State::Failed, State::Queued)
+                    .await
+                    .is_ok()
+                {
+                    report.transitioned += 1;
+                    report.affected_jobs += 1;
+                    retried.push(job.id);
+                }
+            }
+            State::Queued => {
+                let cleared = has_waits
+                    && matches!(
+                        crate::waits::Waits::update(state_root, |list| {
+                            list.clear_eligible_job(job.id.0, now_ms)
+                        }),
+                        Ok(crate::waits::ClearJobResult::Cleared)
+                    );
+                if cleared {
+                    report.affected_jobs += 1;
+                } else {
+                    report.skipped += 1;
+                }
+            }
+            _ => report.skipped += 1,
+        }
+    }
+    if !retried.is_empty()
+        && let Some(path) = live_queue_path.filter(|p| p.exists())
+    {
+        let _ = LiveQueueStore::submit(path, &QueueCommand::RetryFailed { jobs: retried }).await;
     }
     Ok(report)
 }

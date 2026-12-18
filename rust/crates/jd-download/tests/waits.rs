@@ -204,3 +204,46 @@ fn server_deadlines_are_never_shortened() -> TestResult {
     assert_eq!(list.next_due(now), Some(three_days));
     Ok(())
 }
+
+#[test]
+fn clear_eligible_job_preserves_host_waits_and_binding_server_deadlines() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let now = waits::now_ms();
+    Waits::update(root, |list| {
+        list.defer(1, "h.test", waits::temporary(), "http-503", now);
+        list.defer_with_server_deadline(
+            2,
+            "h.test",
+            waits::with_retry_after(
+                waits::status(Provider::Direct, 503).unwrap(),
+                Some(Duration::from_secs(30)),
+            ),
+            Some(Duration::from_secs(30)),
+            "http-503",
+            now,
+        );
+        list.defer(3, "h.test", waits::host_blocked(), "http-429", now);
+    })?;
+
+    let mut list = Waits::load(root)?;
+    assert_eq!(
+        list.clear_eligible_job(1, now + 1000),
+        waits::ClearJobResult::Cleared
+    );
+    assert_eq!(
+        list.clear_eligible_job(2, now + 1000),
+        waits::ClearJobResult::PreservedServerDeadline(now + 30_000)
+    );
+    assert_eq!(
+        list.blocking(2, "other.test", now + 1000)
+            .map(|w| w.remaining(now + 1000)),
+        Some(Duration::from_secs(29))
+    );
+    assert_eq!(
+        list.clear_eligible_job(2, now + 31_000),
+        waits::ClearJobResult::Cleared
+    );
+    assert!(list.blocking(99, "h.test", now + 1000).is_some());
+    Ok(())
+}

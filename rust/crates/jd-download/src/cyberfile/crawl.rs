@@ -20,6 +20,7 @@ pub struct Entry {
     pub folder: Vec<String>,
     pub size: Option<u64>,
     pub file_id: Option<u64>,
+    pub unlocked_by: Option<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -220,17 +221,19 @@ fn process<A: Api + ?Sized>(
     }
     let origin = landing.url.clone();
     let mut html = load(session, &origin, node.as_deref(), 1)?;
+    let mut unlocked = None;
     if unlock(session, state, job, &origin, &html)? {
         html = load(session, &origin, node.as_deref(), 1)?;
         if page::password_form(&html, false).is_some() {
             return Err(Error::Password);
         }
+        unlocked = state.passwords.get(&job.url).and_then(Password::origin);
     }
     let path = folder_path(&job.parent, &page::crumbs(&html));
     let mut number = 1u32;
     let mut seen_here = HashSet::new();
     loop {
-        let fresh = absorb(state, job, &path, &html, &mut seen_here)?;
+        let fresh = absorb(state, job, (&path, unlocked), &html, &mut seen_here)?;
         let next = page::next_page(&html);
         if fresh < PER_PAGE || next != Some(number + 1) {
             return Ok(());
@@ -261,7 +264,7 @@ fn folder_path(parent: &[String], crumbs: &[String]) -> Vec<String> {
 fn absorb(
     state: &mut State<'_>,
     job: &Job,
-    path: &[String],
+    (path, unlocked): (&[String], Option<usize>),
     html: &str,
     here: &mut HashSet<String>,
 ) -> Result<usize, Error> {
@@ -294,6 +297,7 @@ fn absorb(
             folder: path.to_vec(),
             size: item.size,
             file_id: item.file_id.parse().ok(),
+            unlocked_by: unlocked,
         });
     }
     for hash in page::folder_hashes(html) {
@@ -341,12 +345,14 @@ fn legacy<A: Api + ?Sized>(
     if page::legacy_empty(&landing.body) {
         return Err(Error::Empty);
     }
+    let mut unlocked = None;
     if let Some(form) = page::password_form(&landing.body, true) {
         let password = state.passwords.get(&job.url).ok_or(Error::Password)?;
         landing = submit_password(session, &landing.url, &form, password)?;
         if page::password_form(&landing.body, true).is_some() {
             return Err(Error::Password);
         }
+        unlocked = password.origin();
     }
     let title = page::legacy_title(&landing.body).or_else(|| {
         slug.and_then(|s| s.split('/').next())
@@ -378,6 +384,7 @@ fn legacy<A: Api + ?Sized>(
                 folder: path.clone(),
                 size: row.size,
                 file_id: None,
+                unlocked_by: unlocked,
             });
         }
     }

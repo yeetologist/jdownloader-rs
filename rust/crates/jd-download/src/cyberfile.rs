@@ -80,12 +80,17 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 #[derive(Clone, PartialEq, Eq)]
-pub struct Password(String);
+pub struct Password(String, Option<usize>);
 
 impl Password {
     #[must_use]
     pub fn new(plain: &str) -> Option<Self> {
-        (!plain.is_empty() && plain.len() <= 1024).then(|| Self(plain.to_owned()))
+        (!plain.is_empty() && plain.len() <= 1024).then(|| Self(plain.to_owned(), None))
+    }
+
+    #[must_use]
+    pub const fn origin(&self) -> Option<usize> {
+        self.1
     }
 
     pub(crate) fn expose(&self) -> &str {
@@ -129,7 +134,7 @@ impl Passwords {
 
     pub fn read_lines(reader: impl std::io::BufRead) -> std::io::Result<Self> {
         let mut book = Self::default();
-        for line in reader.lines().take(4096) {
+        for (index, line) in reader.lines().take(4096).enumerate() {
             let line = line?;
             if line.trim().is_empty() {
                 continue;
@@ -137,7 +142,10 @@ impl Passwords {
             let value: serde_json::Value = serde_json::from_str(&line)
                 .map_err(|_| std::io::Error::other("invalid password line"))?;
             let url = value["url"].as_str().and_then(|u| Url::parse(u).ok());
-            let password = value["password"].as_str().and_then(Password::new);
+            let password = value["password"]
+                .as_str()
+                .and_then(Password::new)
+                .map(|p| Password(p.0, Some(index)));
             match (url, password) {
                 (Some(url), Some(password)) if scope(&url).is_some() => {
                     book.insert(&url, password);

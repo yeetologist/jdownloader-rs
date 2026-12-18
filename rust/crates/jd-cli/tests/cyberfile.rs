@@ -412,6 +412,13 @@ fn paste_and_expand(cli: &Cli, seen: &Seen) -> TestResult {
         "{expanded}"
     );
     assert!(expanded.contains("skipped 1 duplicates"), "{expanded}");
+    assert!(
+        expanded
+            .lines()
+            .any(|l| l == "cyberfile-protected https://cyberfile.me/Pw01 0"),
+        "{expanded}"
+    );
+    assert_eq!(expanded.matches("cyberfile-protected").count(), 1);
     assert!(!expanded.contains(SECRET));
     let links = cli.ok(&["links"], "")?;
     for leaf in ["/AbCd", "/abcd", "/S001", "/S101", "/Pw01"] {
@@ -508,6 +515,11 @@ fn duplicates_history_and_secrets(cli: &Cli, fil1: &str) -> TestResult {
     let history = cli.ok(&["history"], "")?;
     assert_eq!(history.matches("Completed").count(), 2, "{history}");
     assert!(!history.contains(SECRET));
+    let filtered = cli.ok(&["history", "--provider", "cyberfile"], "")?;
+    assert!(filtered.contains("Demo_Video_-_Part_One.mp4"), "{filtered}");
+    assert!(filtered.contains("secret.bin"), "{filtered}");
+    let other = cli.ok(&["history", "--provider", "filester"], "")?;
+    assert!(!other.contains("secret.bin"), "{other}");
     for entry in walk(&cli.state) {
         let bytes = fs::read(&entry).unwrap_or_default();
         assert!(

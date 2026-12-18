@@ -1422,6 +1422,11 @@ type Crawled = (Vec<jd_download::cyberfile::Entry>, Option<Error>);
 fn cyberfile_items(url: &Url) -> Result<Crawled> {
     use jd_download::cyberfile::{Error as Cyberfile, collect};
     let crawl = collect(url, crate::secrets::book(), &CancelToken::default())?;
+    for entry in &crawl.entries {
+        if let Some(origin) = entry.unlocked_by {
+            println!("cyberfile-protected {} {origin}", entry.stored);
+        }
+    }
     for failure in &crawl.failures {
         eprintln!(
             "cyberfile: folder {:?} failed: {}",

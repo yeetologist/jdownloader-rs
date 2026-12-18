@@ -43,9 +43,7 @@ impl App {
         .wrap();
         let body = match m.tab {
             Tab::Downloads => panel(self.downloads()),
-            Tab::Links => column![panel(self.inbox()), panel(self.media_grabber())]
-                .spacing(12)
-                .into(),
+            Tab::Links => panel(self.inbox()),
             Tab::Packages => self.packages(),
             Tab::Settings => iced::widget::scrollable(
                 column![

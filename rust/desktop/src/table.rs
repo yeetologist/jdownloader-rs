@@ -94,7 +94,7 @@ pub struct Table {
     focus: Option<u64>,
     anchor: Option<u64>,
     detail_hidden: bool,
-    modifiers: Modifiers,
+    pub(crate) modifiers: Modifiers,
     pub toolbar: controls::ToolbarState,
     pub properties: Option<controls::PropertiesDraft>,
     pub widths: crate::layout::Widths,
@@ -556,6 +556,9 @@ impl App {
                 table.finish(model, id, action, result);
                 return self.send_next(action);
             }
+            Msg::Key(nav, shift) if model.tab == crate::model::Tab::Links => {
+                return self.update_inbox(crate::inbox::Msg::Nav(nav, shift));
+            }
             Msg::Key(nav, shift) => {
                 if table.pkg.is_editing_text() {
                     if nav == Nav::Escape {
@@ -638,7 +641,7 @@ impl App {
             | Nav::ReorderDown
             | Nav::ReorderTop
             | Nav::ReorderBottom => return self.navigate_package(nav),
-            Nav::FocusFilter | Nav::ConfirmOrOpen => None,
+            Nav::FocusFilter | Nav::ConfirmOrOpen | Nav::Paste => None,
             Nav::Act(action) => {
                 let ids = table.targets(model, action).into();
                 return if table.queue(ids) {

@@ -1,71 +1,15 @@
-use super::{Link, Message, Model, Msg, State, Status, card, packages::LinkPkgMsg, sift};
+use super::{Link, Message, Model, State, grid, sift};
 use iced::{
-    Alignment::Center,
     Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector,
     advanced::{
         Clipboard, Layout, Shell, Widget, layout, mouse, renderer,
         widget::{Operation, Tree, tree},
     },
-    widget::{button, checkbox, row, text},
 };
 use std::{cell::RefCell, collections::BTreeMap, ops::Range, rc::Rc};
 
-const GAP: f32 = 6.0;
-const INSET: f32 = 12.0;
-
-#[derive(Default)]
-pub(super) struct Heights {
-    width: f32,
-    plain: [Option<Plain>; 2],
-    groups: BTreeMap<String, (usize, bool, f32)>,
-    cards: BTreeMap<u64, (Option<Status>, [Option<f32>; 2])>,
-}
-
-struct Plain {
-    max_name: usize,
-    height: f32,
-}
-
-impl Plain {
-    fn measure(renderer: &Renderer, width: f32, model: &Model, state: &State) -> Self {
-        let sample = Link {
-            id: 1,
-            name: "x".into(),
-        };
-        let mut card = card(model, state, &sample, None);
-        let mut tree = Tree::new(&card);
-        let node = card
-            .as_widget_mut()
-            .layout(&mut tree, renderer, &limits_for(width));
-        let label = node
-            .children()
-            .first()
-            .and_then(|row| row.children().first())
-            .and_then(|checkbox| checkbox.children().get(1));
-        let widest = (b' '..=b'~')
-            .map(|byte| {
-                let mut glyph: Element<'_, Message> = text(char::from(byte).to_string()).into();
-                let mut tree = Tree::new(&glyph);
-                glyph
-                    .as_widget_mut()
-                    .layout(&mut tree, renderer, &layout::Limits::NONE)
-                    .size()
-                    .width
-                    .ceil()
-            })
-            .fold(0.0, f32::max);
-        let mut available = label.map_or(0.0, |label| label.size().width);
-        let mut max_name: usize = 0;
-        while widest > 0.0 && available.is_finite() && available > widest && max_name < 1024 {
-            available -= widest;
-            max_name += 1;
-        }
-        Self {
-            max_name: max_name.saturating_sub("#18446744073709551615    ".len()),
-            height: node.size().height,
-        }
-    }
-}
+const GAP: f32 = 0.0;
+const INSET: f32 = 0.0;
 
 #[derive(Clone, PartialEq, Eq)]
 enum Key {
@@ -75,9 +19,9 @@ enum Key {
 
 type Trees = BTreeMap<usize, (Key, Rc<RefCell<Tree>>)>;
 
-enum Item<'a> {
+pub(crate) enum Item<'a> {
     Link(&'a Link),
-    Group(String, usize),
+    Group(String, grid::Agg),
 }
 
 struct Row<'a> {
@@ -91,6 +35,7 @@ struct Rows<'a> {
     state: &'a State,
     catalog: &'a sift::Catalog,
     items: Vec<Item<'a>>,
+    base: &'a str,
     offsets: Vec<f32>,
     mounted: RefCell<BTreeMap<usize, Row<'a>>>,
 }
@@ -99,26 +44,15 @@ pub(super) fn list<'a>(
     model: &'a Model,
     state: &'a State,
     catalog: &'a sift::Catalog,
-    links: Vec<&'a Link>,
+    items: Vec<Item<'a>>,
+    base: &'a str,
 ) -> Element<'a, Message> {
-    let items = if state.grouped {
-        let mut items = Vec::new();
-        for (name, group) in state.pkg.packages.group(&links) {
-            let collapsed = state.collapsed.contains(&name);
-            items.push(Item::Group(name, group.len()));
-            if !collapsed {
-                items.extend(group.into_iter().map(Item::Link));
-            }
-        }
-        items
-    } else {
-        links.into_iter().map(Item::Link).collect()
-    };
     Element::new(Rows {
         model,
         state,
         catalog,
         items,
+        base,
         offsets: Vec::new(),
         mounted: RefCell::default(),
     })
@@ -126,74 +60,29 @@ pub(super) fn list<'a>(
 
 impl<'a> Rows<'a> {
     fn element(&self, index: usize) -> Element<'a, Message> {
+        let mut link_index = 0;
+        for item in &self.items[..index] {
+            if matches!(item, Item::Link(_)) {
+                link_index += 1;
+            }
+        }
         match &self.items[index] {
-            Item::Link(link) => card(
+            Item::Link(link) => grid::link_row(
                 self.model,
                 self.state,
-                link,
-                self.catalog.duplicates.get(&link.id),
+                &grid::Row {
+                    link,
+                    index: link_index,
+                    duplicate: self
+                        .catalog
+                        .duplicates
+                        .get(&link.id)
+                        .map(|dup| grid::duplicate_label(self.model, *dup)),
+                    base: self.base,
+                },
             ),
-            Item::Group(name, count) => self.group_element(name, *count),
+            Item::Group(name, agg) => grid::group_row(self.model, self.state, name, agg, self.base),
         }
-    }
-
-    fn group_element(&self, name: &str, count: usize) -> Element<'a, Message> {
-        let marker = if self.state.collapsed.contains(name) {
-            "+"
-        } else {
-            "-"
-        };
-        let prio = self.state.pkg.packages.priority_of(name);
-        let prio_tag = if prio != 0 {
-            format!(" [{prio:+}]")
-        } else {
-            String::new()
-        };
-        let folder_tag = self.state.pkg.packages.folder_of(name);
-        let title = if folder_tag.is_empty() {
-            format!("{marker}  {name}{prio_tag}  ({count})")
-        } else {
-            format!("{marker}  {name}{prio_tag}  ({count}) · {folder_tag}")
-        };
-        let pkg = name.to_owned();
-        let selected = self.state.pkg.selected_packages.contains(name);
-        let drag_btn = if self.state.pkg.drag.is_some() {
-            button(text("Drop").size(11))
-                .padding([2, 6])
-                .style(button::primary)
-                .on_press(Message::Inbox(Msg::LinkPkg(LinkPkgMsg::DropOnPackage(
-                    pkg.clone(),
-                ))))
-        } else {
-            pkg_btn(
-                "Drag",
-                LinkPkgMsg::StartDrag(crate::pkg_ui::DragItem::Package(pkg.clone())),
-            )
-        };
-        row![
-            button(text(title).size(15))
-                .style(button::secondary)
-                .on_press(Message::Inbox(Msg::TogglePackageCollapse(pkg.clone()))),
-            checkbox(selected).size(14).on_toggle({
-                let p = pkg.clone();
-                move |on| Message::Inbox(Msg::LinkPkg(LinkPkgMsg::SelectPackage(p.clone(), on)))
-            }),
-            drag_btn,
-            pkg_btn("↑", LinkPkgMsg::MovePackage(pkg.clone(), -1)),
-            pkg_btn("↓", LinkPkgMsg::MovePackage(pkg.clone(), 1)),
-            pkg_btn(
-                "P+",
-                LinkPkgMsg::SetPriority(pkg.clone(), (prio + 1).clamp(-3, 3))
-            ),
-            pkg_btn("Ren", LinkPkgMsg::StartRename(pkg.clone())),
-            pkg_btn("Dest", LinkPkgMsg::OpenDestination(pkg.clone())),
-            pkg_btn("Merge", LinkPkgMsg::MergeSelected(pkg.clone())),
-            pkg_btn("Split", LinkPkgMsg::StartSplit(pkg.clone())),
-            pkg_btn("Host", LinkPkgMsg::SplitByHost(pkg)),
-        ]
-        .spacing(4)
-        .align_y(Center)
-        .into()
     }
 
     fn row(
@@ -301,20 +190,8 @@ impl Widget<Message, Theme, Renderer> for Rows<'_> {
         Size::new(Length::Fill, Length::Shrink)
     }
 
-    fn layout(
-        &mut self,
-        _: &mut Tree,
-        renderer: &Renderer,
-        limits: &layout::Limits,
-    ) -> layout::Node {
+    fn layout(&mut self, _: &mut Tree, _: &Renderer, limits: &layout::Limits) -> layout::Node {
         let width = limits.max().width;
-        let mut cache = self.state.heights.borrow_mut();
-        if cache.width.to_bits() != width.to_bits() {
-            *cache = Heights {
-                width,
-                ..Heights::default()
-            };
-        }
         self.mounted.get_mut().clear();
         self.offsets.clear();
         let mut y = 0.0;
@@ -323,48 +200,9 @@ impl Widget<Message, Theme, Renderer> for Rows<'_> {
                 y += GAP;
             }
             self.offsets.push(y);
-            let measure = || self.row(i, renderer, width, None).node.size().height;
             y += match item {
-                Item::Group(name, count) => {
-                    let collapsed = self.state.collapsed.contains(name);
-                    if let Some(&(last, closed, height)) = cache.groups.get(name)
-                        && last == *count
-                        && closed == collapsed
-                    {
-                        height
-                    } else {
-                        let height = measure();
-                        cache
-                            .groups
-                            .insert(name.clone(), (*count, collapsed, height));
-                        height
-                    }
-                }
-                Item::Link(link) => {
-                    let status = self.state.checks.results.get(&link.name);
-                    let mode = usize::from(self.state.selected.is_empty());
-                    if status.is_none()
-                        && !self.catalog.duplicates.contains_key(&link.id)
-                        && link.name.is_ascii()
-                        && !link.name.as_bytes().iter().any(u8::is_ascii_control)
-                        && iced::advanced::text::Shaping::default()
-                            != iced::advanced::text::Shaping::Advanced
-                    {
-                        let plain = cache.plain[mode].get_or_insert_with(|| {
-                            Plain::measure(renderer, width, self.model, self.state)
-                        });
-                        if !link.name.is_empty() && link.name.len() <= plain.max_name {
-                            y += plain.height;
-                            continue;
-                        }
-                    }
-                    let (last, heights) = cache.cards.entry(link.id).or_default();
-                    if last.as_ref() != status {
-                        *last = status.cloned();
-                        *heights = [None; 2];
-                    }
-                    *heights[mode].get_or_insert_with(measure)
-                }
+                Item::Group(..) => grid::HEAD,
+                Item::Link(_) => grid::ROW,
             };
         }
         layout::Node::new(Size::new(width, y))
@@ -445,16 +283,10 @@ impl Widget<Message, Theme, Renderer> for Rows<'_> {
     }
 }
 
-fn pkg_btn(label: &'static str, msg: LinkPkgMsg) -> button::Button<'static, Message> {
-    button(text(label).size(11))
-        .padding([2, 5])
-        .style(button::subtle)
-        .on_press(Message::Inbox(Msg::LinkPkg(msg)))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::inbox::check::Status;
     use iced::{Font, Pixels, widget::column};
 
     #[test]
@@ -474,9 +306,10 @@ mod tests {
             model,
             state,
             catalog,
-            items: std::iter::once(Item::Group("test".into(), links.len()))
+            items: std::iter::once(Item::Group("test".into(), grid::Agg::default()))
                 .chain(links.iter().map(Item::Link))
                 .collect(),
+            base: "/downloads",
             offsets: Vec::new(),
             mounted: RefCell::default(),
         };

@@ -86,6 +86,7 @@ struct App {
     closing: bool,
     stale: bool,
     cyberfile: Option<cyberfile::Prompt>,
+    inbox_base: String,
 }
 
 #[derive(Clone)]
@@ -152,6 +153,7 @@ impl App {
             closing: false,
             stale: false,
             cyberfile: None,
+            inbox_base: String::new(),
         };
         app.table.widths = app.shell.layout.columns;
         app.table.load_collapsed(&app.cli.state);
@@ -354,6 +356,8 @@ impl App {
                             keep_progress(&mut model.data.jobs, progress);
                         }
                         self.inbox.sync_links(&model.data.filtered);
+                        self.inbox.sync_info(&model.data);
+                        self.inbox_base = self.cli.base_folder();
                         self.inbox.pkg.packages.prune(&model.data.links);
                         self.table.reconcile(model);
                     }
@@ -363,7 +367,10 @@ impl App {
                     return self.refresh();
                 }
             }
-            Message::Run(command @ (Command::Grab | Command::Fetch | Command::FetchSelected)) => {
+            Message::Run(Command::Fetch) => {
+                return self.update_inbox(inbox::Msg::Add);
+            }
+            Message::Run(command @ (Command::Grab | Command::FetchSelected)) => {
                 let Some(input) = model.collect(command) else {
                     return Task::none();
                 };

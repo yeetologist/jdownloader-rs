@@ -1,0 +1,224 @@
+use crate::{
+    cli::Error,
+    model::{Data, Link},
+};
+use serde::Deserialize;
+
+pub(crate) const MEDIA_BASE: u64 = 1 << 48;
+pub(crate) const ORIGINAL: &str = "Original video";
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub(crate) struct Checksum {
+    pub kind: String,
+    pub hex: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub(crate) struct Media {
+    pub extractor: String,
+    #[serde(rename = "media_id")]
+    pub id: String,
+    pub title: String,
+    pub uploader: Option<String>,
+    pub duration_secs: Option<u64>,
+    pub max_height: Option<u32>,
+    pub playlist: Option<String>,
+    pub playlist_index: Option<u32>,
+    pub mixed_playlist: bool,
+    pub estimated_bytes: Option<u64>,
+    pub quality: String,
+    pub audio: String,
+    pub subtitles: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub(crate) struct Info {
+    pub name: Option<String>,
+    pub size: Option<u64>,
+    pub package: Option<String>,
+    pub folder: Option<String>,
+    pub provider: String,
+    pub mime: Option<String>,
+    pub availability: String,
+    pub reason: Option<String>,
+    pub checksum: Option<Checksum>,
+    pub source: Option<String>,
+    pub flagged: bool,
+    pub variant: Option<String>,
+    pub discovered_ms: u64,
+    pub checked_ms: Option<u64>,
+    pub media: Option<Media>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum State {
+    Online,
+    Offline,
+    Failed,
+    Unknown,
+}
+
+impl Info {
+    pub(crate) fn state(&self) -> State {
+        match self.availability.as_str() {
+            "online" => State::Online,
+            "offline" => State::Offline,
+            "error" => State::Failed,
+            _ => State::Unknown,
+        }
+    }
+
+    pub(crate) fn is_media(&self) -> bool {
+        self.media.is_some() || self.provider == "media"
+    }
+
+    pub(crate) fn is_folder(&self) -> bool {
+        self.name.is_none() && self.source.is_some() && !self.is_media()
+    }
+}
+
+#[derive(Deserialize)]
+struct Row {
+    id: u64,
+    url: String,
+    #[serde(default)]
+    folder: Option<String>,
+    #[serde(default)]
+    meta: Option<Info>,
+}
+
+#[derive(Deserialize)]
+struct MediaRow {
+    id: u64,
+    url: String,
+    meta: Info,
+}
+
+#[derive(Deserialize)]
+struct Listing {
+    version: u32,
+    links: Vec<Row>,
+    #[serde(default)]
+    media: Vec<MediaRow>,
+}
+
+fn link(id: u64, url: &str, query: bool) -> Result<Link, Error> {
+    let parsed = reqwest::Url::parse(url).map_err(|_| Error::Format)?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err(Error::Format);
+    }
+    let mut name = format!(
+        "{}{}",
+        parsed.host_str().ok_or(Error::Format)?,
+        parsed.path()
+    );
+    if query && let Some(q) = parsed.query() {
+        name.push('?');
+        name.push_str(q);
+    }
+    Ok(Link { id, name })
+}
+
+pub(crate) fn load(raw: &str, data: &mut Data) -> Result<(), Error> {
+    if !raw.trim_start().starts_with('{') {
+        for line in raw.lines() {
+            let link = Link::parse(line)?;
+            if data.links.last().is_some_and(|last| last.id >= link.id) {
+                return Err(Error::Format);
+            }
+            data.links.push(link);
+        }
+        return Ok(());
+    }
+    let listing: Listing = serde_json::from_str(raw).map_err(|_| Error::Format)?;
+    if listing.version != 1 {
+        return Err(Error::Format);
+    }
+    for row in listing.links {
+        if row.id == 0 || row.id >= MEDIA_BASE || data.links.last().is_some_and(|l| l.id >= row.id)
+        {
+            return Err(Error::Format);
+        }
+        data.links.push(link(row.id, &row.url, false)?);
+        let mut info = row.meta.unwrap_or_default();
+        if info.folder.is_none() {
+            info.folder = row.folder;
+        }
+        if info != Info::default() {
+            data.info.insert(row.id, info);
+        }
+    }
+    for row in listing.media {
+        let id = MEDIA_BASE
+            .checked_add(row.id)
+            .filter(|id| data.links.last().is_none_or(|l| l.id < *id))
+            .ok_or(Error::Format)?;
+        data.links.push(link(id, &row.url, true)?);
+        let mut info = row.meta;
+        info.provider = "media".into();
+        data.info.insert(id, info);
+    }
+    Ok(())
+}
+
+#[must_use]
+pub(crate) fn java_bytes(bytes: u64) -> String {
+    const UNITS: [(u64, &str); 4] = [
+        (1 << 40, "TiB"),
+        (1 << 30, "GiB"),
+        (1 << 20, "MiB"),
+        (1 << 10, "KiB"),
+    ];
+    for (scale, unit) in UNITS {
+        if bytes >= scale {
+            #[allow(clippy::cast_precision_loss)]
+            let value = bytes as f64 / scale as f64;
+            let text = format!("{value:.3}");
+            let text = text.trim_end_matches('0').trim_end_matches('.');
+            return format!("{text} {unit}");
+        }
+    }
+    format!("{bytes} B")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn listing_json_maps_links_and_media_into_one_ordered_table() {
+        let raw = r#"{"version":1,"links":[{"id":1,"url":"https://gofile.io/d/S/file/f1/a%20b.mp4","folder":"Pack","meta":{"name":"a b.mp4","size":7036874417,"package":"Pack","provider":"gofile","availability":"online","variant":"original"}},{"id":2,"url":"https://a.test/x.zip"}],"media":[{"id":3,"url":"https://media.example.test/watch?v=m1","meta":{"name":"Clip.mp4","availability":"error","reason":"yt-dlp is not available","media":{"title":"Clip","quality":"best"}}}]}"#;
+        let mut data = Data::default();
+        load(raw, &mut data).unwrap();
+        assert_eq!(data.links.len(), 3);
+        assert_eq!(data.links[2].id, MEDIA_BASE + 3);
+        assert_eq!(data.links[2].name, "media.example.test/watch?v=m1");
+        assert_eq!(data.info[&1].state(), State::Online);
+        assert_eq!(data.info[&1].folder.as_deref(), Some("Pack"));
+        assert!(!data.info.contains_key(&2));
+        assert!(data.info[&(MEDIA_BASE + 3)].is_media());
+        assert_eq!(data.info[&(MEDIA_BASE + 3)].state(), State::Failed);
+        let mut legacy = Data::default();
+        load(
+            "1 https://a.test/x.zip\n2 https://b.test/y.bin\n",
+            &mut legacy,
+        )
+        .unwrap();
+        assert_eq!(legacy.links.len(), 2);
+        assert!(load(r#"{"version":2,"links":[]}"#, &mut Data::default()).is_err());
+        let unordered = r#"{"version":1,"links":[{"id":2,"url":"https://a.test/a"},{"id":1,"url":"https://a.test/b"}]}"#;
+        assert!(load(unordered, &mut Data::default()).is_err());
+    }
+
+    #[test]
+    fn sizes_follow_java_number_format_with_binary_units() {
+        assert_eq!(java_bytes(140_580_000_000), "130.925 GiB");
+        assert_eq!(java_bytes(154_518_518_259), "143.907 GiB");
+        assert_eq!(java_bytes(6 << 30), "6 GiB");
+        assert_eq!(java_bytes(1536), "1.5 KiB");
+        assert_eq!(java_bytes(512), "512 B");
+    }
+}

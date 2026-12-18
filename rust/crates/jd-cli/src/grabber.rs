@@ -195,8 +195,6 @@ async fn resolve(ytdlp: &Path, url: &Url, token: &CancelToken) -> Vec<(Url, Meta
                     let mut meta = Meta::listed("media", item_name(&entry.title, None), None);
                     meta.provider_id = Some(format!("{}:{}", entry.extractor, entry.media_id));
                     meta.package = Some(list.title.clone());
-                    meta.availability = Availability::Online;
-                    meta.checked_ms = Some(meta.discovered_ms);
                     meta.variant = Some("best".into());
                     meta.media = Some(Media {
                         extractor: entry.extractor,

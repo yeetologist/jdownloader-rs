@@ -1,11 +1,15 @@
+mod adding;
 pub(crate) mod advanced;
 mod check;
 pub(crate) mod clipboard;
 pub(crate) mod filtered;
+pub(crate) mod grid;
+pub(crate) mod meta;
 mod naming;
 pub(crate) mod packages;
 mod rows;
 pub(crate) mod rules;
+mod screen;
 pub(crate) mod sift;
 
 use crate::{
@@ -20,10 +24,7 @@ use filtered::{FilteredMsg, FilteredState};
 use iced::{
     Alignment::Center,
     Element, Fill, Task,
-    widget::{
-        Button, button, checkbox, column, container, pick_list, row, scrollable, text, text_editor,
-        text_input,
-    },
+    widget::{Button, button, column, row, text, text_input},
 };
 use rules::{RulesMsg, RulesState};
 use sift::{ALL_HOSTS, Availability, Kind};
@@ -43,8 +44,17 @@ pub(crate) enum SubView {
 pub(crate) struct State {
     view: SubView,
     catalog: std::cell::OnceCell<sift::Catalog>,
-    heights: std::cell::RefCell<rows::Heights>,
-    grouped: bool,
+    pub(crate) prefs: grid::Prefs,
+    labels: BTreeMap<u64, (String, Kind, meta::State)>,
+    focus: Option<u64>,
+    anchor: Option<u64>,
+    menu: Option<Target>,
+    details: Option<u64>,
+    resizing: Option<(grid::Col, u16, Option<f32>)>,
+    drawer: Option<Drawer>,
+    pub(crate) editor: bool,
+    adding: Vec<(String, iced::task::Handle)>,
+    last: Option<adding::Summary>,
     collapsed: BTreeSet<String>,
     pub(crate) pkg: packages::LinkPkgState,
     pub(crate) clipboard: ClipboardState,
@@ -66,10 +76,47 @@ pub(crate) struct State {
     checks: Checks,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Drawer {
+    Columns,
+    More,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Target {
+    Link(u64),
+    Package(String),
+}
+
 #[derive(Clone)]
 pub(crate) enum Msg {
     SubView(SubView),
     ToggleGrouped(bool),
+    Flatten(bool),
+    Sidebar,
+    Columns,
+    ToggleColumn(grid::Col),
+    Sort(grid::Col),
+    ResizeStart(grid::Col),
+    ResizeMove(f32),
+    ResizeEnd,
+    Click(u64),
+    SelectMany(Vec<u64>, bool),
+    Menu(Option<Target>),
+    Details(u64),
+    More,
+    Editor(bool),
+    Add,
+    AddOffline,
+    AddSelectedItem,
+    Added(String, Result<adding::Summary, Error>),
+    CancelAdd,
+    Expand(u64),
+    MediaSet(u64, adding::Field, String),
+    MediaRun(&'static str, Vec<u64>),
+    CopyUrl(u64),
+    Nav(crate::table::Nav, bool),
+    Pasted(Option<String>),
     TogglePackageCollapse(String),
     LinkPkg(packages::LinkPkgMsg),
     Clipboard(ClipboardMsg),
@@ -114,8 +161,50 @@ impl State {
 
     pub fn sync_links(&mut self, items: &[(crate::model::Link, String)]) {
         self.catalog.take();
-        self.heights.take();
         self.filtered.sync(items);
+    }
+
+    pub(crate) fn sync_info(&mut self, data: &crate::model::Data) {
+        self.labels = data
+            .links
+            .iter()
+            .filter_map(|link| {
+                let info = data.info.get(&link.id)?;
+                Some((
+                    link.id,
+                    (
+                        grid::display_name(link, Some(info)).to_ascii_lowercase(),
+                        grid::kind_of(link, Some(info)),
+                        info.state(),
+                    ),
+                ))
+            })
+            .collect();
+        self.pkg.packages.defaults = data
+            .links
+            .iter()
+            .filter_map(|link| {
+                let info = data.info.get(&link.id)?;
+                let name = info
+                    .package
+                    .clone()
+                    .or_else(|| info.media.as_ref()?.playlist.clone())?;
+                let name = if self.prefs.flatten {
+                    name.split('/').next().unwrap_or(&name).to_owned()
+                } else {
+                    name
+                };
+                Some((link.id, name))
+            })
+            .collect();
+        let ids: BTreeSet<u64> = data.links.iter().map(|l| l.id).collect();
+        self.selected.retain(|id| ids.contains(id));
+        if self.focus.is_some_and(|id| !ids.contains(&id)) {
+            self.focus = None;
+        }
+        if self.details.is_some_and(|id| !ids.contains(&id)) {
+            self.details = None;
+        }
     }
 
     pub(crate) fn load(state: &std::path::Path) -> Self {
@@ -123,6 +212,7 @@ impl State {
         Self {
             collapsed,
             pkg,
+            prefs: grid::Prefs::load(state),
             clipboard: ClipboardState {
                 prefs: clipboard::Prefs::load(state),
                 ..ClipboardState::default()
@@ -140,9 +230,17 @@ impl State {
         let advanced = std::mem::take(&mut self.advanced);
         let collapsed = std::mem::take(&mut self.collapsed);
         let pkg = std::mem::take(&mut self.pkg);
+        let adding = std::mem::take(&mut self.adding);
         *self = Self {
             view: self.view,
-            grouped: self.grouped,
+            prefs: std::mem::take(&mut self.prefs),
+            labels: std::mem::take(&mut self.labels),
+            focus: self.focus,
+            anchor: self.anchor,
+            details: self.details,
+            editor: self.editor,
+            adding,
+            last: self.last.take(),
             collapsed,
             pkg,
             clipboard,
@@ -284,20 +382,28 @@ impl State {
     }
 
     fn matches(&self, link: &Link, dups: &BTreeMap<u64, sift::Duplicate>, query: &str) -> bool {
-        let status = self.checks.results.get(&link.name);
-        (query.is_empty() || link.name.to_ascii_lowercase().contains(query))
+        let label = self.labels.get(&link.id);
+        let listed = label.map_or(meta::State::Unknown, |l| l.2);
+        let status = match self.checks.results.get(&link.name) {
+            Some(Status::Available(_)) => Availability::Available,
+            Some(Status::Unavailable(_)) => Availability::Unavailable,
+            _ => match listed {
+                meta::State::Online => Availability::Available,
+                meta::State::Offline | meta::State::Failed => Availability::Unavailable,
+                meta::State::Unknown => Availability::Unchecked,
+            },
+        };
+        let kind = label.map_or_else(|| Kind::of(&link.name), |l| l.1);
+        (query.is_empty()
+            || link.name.to_ascii_lowercase().contains(query)
+            || label.is_some_and(|l| l.0.contains(query)))
             && self
                 .host
                 .as_deref()
                 .is_none_or(|h| sift::host(&link.name) == h)
-            && (self.kind == Kind::All || Kind::of(&link.name) == self.kind)
+            && (self.kind == Kind::All || kind == self.kind)
             && (!self.duplicates || dups.contains_key(&link.id))
-            && match self.availability {
-                Availability::All => true,
-                Availability::Available => matches!(status, Some(Status::Available(_))),
-                Availability::Unavailable => matches!(status, Some(Status::Unavailable(_))),
-                Availability::Unchecked => matches!(status, None | Some(Status::Pending)),
-            }
+            && (self.availability == Availability::All || status == self.availability)
     }
 
     fn select(&mut self, ids: BTreeSet<u64>) {
@@ -316,10 +422,11 @@ impl State {
     }
 
     fn queue_batches(&self, links: &[Link]) -> Result<Vec<Vec<String>>, String> {
-        if self.pattern.trim().is_empty() || self.selected.is_empty() {
+        let natives = self.natives();
+        if self.pattern.trim().is_empty() || natives.is_empty() {
             return Ok(self.arguments(Operation::Queue).into_iter().collect());
         }
-        let plan = naming::plan(links, &self.selected, &self.pattern)?;
+        let plan = naming::plan(links, &natives, &self.pattern)?;
         Ok(plan
             .into_iter()
             .map(|(id, name)| {
@@ -332,12 +439,28 @@ impl State {
             .collect())
     }
 
+    fn natives(&self) -> BTreeSet<u64> {
+        self.selected
+            .iter()
+            .copied()
+            .filter(|id| grid::media_raw(*id).is_none())
+            .collect()
+    }
+
+    fn media_selected(&self) -> Vec<u64> {
+        self.selected
+            .iter()
+            .filter_map(|id| grid::media_raw(*id))
+            .collect()
+    }
+
     fn arguments(&self, operation: Operation) -> Option<Vec<String>> {
-        if self.selected.is_empty() || operation == Operation::Check {
+        let natives = self.natives();
+        if natives.is_empty() || operation == Operation::Check {
             return None;
         }
         if operation == Operation::Queue
-            && let Some(id) = self.single()
+            && let Some(id) = natives.first().copied().filter(|_| natives.len() == 1)
         {
             let mut args = vec!["add-link".into(), id.to_string()];
             for (flag, value) in [("--output", &self.output), ("--package", &self.package)] {
@@ -348,13 +471,13 @@ impl State {
             return Some(args);
         }
         if operation == Operation::Queue {
-            let mut args = vec!["add-links".into(), positions(&self.selected)];
+            let mut args = vec!["add-links".into(), positions(&natives)];
             if !self.package.trim().is_empty() {
                 args.extend(["--package".into(), self.package.clone()]);
             }
             return Some(args);
         }
-        Some(vec!["remove-links".into(), positions(&self.selected)])
+        Some(vec!["remove-links".into(), positions(&natives)])
     }
 }
 
@@ -417,10 +540,6 @@ impl App {
     pub(crate) fn update_inbox(&mut self, msg: Msg) -> Task<Message> {
         match msg {
             Msg::SubView(view) => self.open_view(view),
-            Msg::ToggleGrouped(on) => {
-                self.inbox.grouped = on;
-                Task::none()
-            }
             Msg::TogglePackageCollapse(pkg) => {
                 if !self.inbox.collapsed.remove(&pkg) {
                     self.inbox.collapsed.insert(pkg);
@@ -432,6 +551,32 @@ impl App {
                 self.update_inbox_pkg(pmsg);
                 Task::none()
             }
+            msg @ (Msg::ToggleGrouped(_)
+            | Msg::Flatten(_)
+            | Msg::Sidebar
+            | Msg::Columns
+            | Msg::ToggleColumn(_)
+            | Msg::Sort(_)
+            | Msg::ResizeStart(_)
+            | Msg::ResizeMove(_)
+            | Msg::ResizeEnd
+            | Msg::Click(_)
+            | Msg::SelectMany(..)
+            | Msg::Menu(_)
+            | Msg::Details(_)
+            | Msg::More
+            | Msg::Editor(_)
+            | Msg::Add
+            | Msg::AddOffline
+            | Msg::AddSelectedItem
+            | Msg::Added(..)
+            | Msg::CancelAdd
+            | Msg::Expand(_)
+            | Msg::MediaSet(..)
+            | Msg::MediaRun(..)
+            | Msg::CopyUrl(_)
+            | Msg::Nav(..)
+            | Msg::Pasted(_)) => self.update_screen(msg),
             other => self.update_inbox_rest(other),
         }
     }
@@ -618,6 +763,16 @@ impl App {
         } else {
             state.arguments(op).into_iter().collect()
         };
+        let mut batches = batches;
+        let media: BTreeSet<u64> = state.media_selected().into_iter().collect();
+        if !media.is_empty() {
+            let verb = if op == Operation::Queue {
+                "queue"
+            } else {
+                "remove"
+            };
+            batches.push(vec!["media-items".into(), verb.into(), positions(&media)]);
+        }
         if batches.is_empty() {
             return Task::none();
         }
@@ -656,121 +811,13 @@ impl App {
     }
 }
 
-fn sub_tab(label: impl Into<String>, active: bool, view: SubView) -> Button<'static, Message> {
-    button(text(label.into()).size(14))
-        .style(if active {
-            button::primary
-        } else {
-            button::secondary
-        })
-        .on_press(Message::Inbox(Msg::SubView(view)))
-}
-
 fn action(label: &'static str, enabled: bool, msg: Msg) -> Button<'static, Message> {
     button(label)
         .style(button::secondary)
         .on_press_maybe(enabled.then_some(Message::Inbox(msg)))
 }
 
-fn run(m: &Model, label: &'static str, command: Command) -> Button<'static, Message> {
-    button(label).on_press_maybe(m.enabled(command).then_some(Message::Run(command)))
-}
-
-fn entry(m: &Model, previewing: bool) -> Element<'_, Message> {
-    let collect = m.enabled(Command::Grab);
-    let input = text_editor(&m.editor)
-        .placeholder("Type or paste URLs, text or HTML. Ctrl+Enter collects.")
-        .on_action(Message::Edit)
-        .key_binding(move |press| {
-            let enter = matches!(
-                press.key.as_ref(),
-                iced::keyboard::Key::Named(iced::keyboard::key::Named::Enter)
-            );
-            if enter && press.modifiers.command() {
-                return collect
-                    .then_some(text_editor::Binding::Custom(Message::Run(Command::Grab)));
-            }
-            text_editor::Binding::from_key_press(press)
-        })
-        .height(96)
-        .padding(8);
-    let size = if m.input.is_empty() {
-        String::new()
-    } else {
-        format!(
-            "{} lines · {} of {} KiB",
-            m.editor.line_count(),
-            m.input.len().div_ceil(1024),
-            crate::model::INPUT_LIMIT / 1024
-        )
-    };
-    let pending = match m.collecting.len() {
-        0 => String::new(),
-        1 => "1 batch collecting".into(),
-        n => format!("{n} batches collecting"),
-    };
-    let status = row![text(size).size(12), text(pending).size(12)].spacing(16);
-    let buttons = row![
-        button("Paste")
-            .style(button::secondary)
-            .on_press(Message::Paste),
-        button("Clear")
-            .style(button::secondary)
-            .on_press_maybe((!m.input.is_empty()).then(|| Message::Input(String::new()))),
-        action(
-            if previewing {
-                "Hide preview"
-            } else {
-                "Preview"
-            },
-            collect,
-            Msg::Preview
-        ),
-        run(m, "Collect", Command::Grab),
-        run(m, "Grab selected", Command::FetchSelected).style(button::secondary),
-        run(m, "Grab all", Command::Fetch).style(button::secondary)
-    ]
-    .spacing(8)
-    .align_y(Center);
-    column![row![status.width(Fill), buttons].align_y(Center), input]
-        .spacing(6)
-        .into()
-}
-
 impl App {
-    fn inbox_sub_tabs(&self) -> Element<'_, Message> {
-        let state = &self.inbox;
-        row![
-            sub_tab("Links", state.view == SubView::Links, SubView::Links),
-            sub_tab(
-                format!("Filtered ({})", state.filtered.entries.len()),
-                state.view == SubView::Filtered,
-                SubView::Filtered
-            ),
-            sub_tab(
-                format!("Rules ({})", state.rules.rules.len()),
-                state.view == SubView::Rules,
-                SubView::Rules
-            ),
-            sub_tab(
-                "Ordered rules",
-                state.view == SubView::Advanced,
-                SubView::Advanced
-            ),
-            sub_tab(
-                state.clipboard.status_label(clipboard::now_epoch_ms()),
-                state.view == SubView::Clipboard,
-                SubView::Clipboard
-            ),
-            checkbox(state.grouped)
-                .label("Group by package")
-                .on_toggle(|v| Message::Inbox(Msg::ToggleGrouped(v)))
-        ]
-        .spacing(8)
-        .align_y(Center)
-        .into()
-    }
-
     fn open_view(&mut self, view: SubView) -> Task<Message> {
         self.inbox.view = view;
         if view == SubView::Advanced {
@@ -802,145 +849,28 @@ impl App {
         })
     }
 
-    pub(crate) fn inbox(&self) -> Element<'_, Message> {
-        let m = &self.model;
-        let state = &self.inbox;
-        let sub_tabs = self.inbox_sub_tabs();
-        if let Some(panel) = self.inbox_panel() {
-            return column![sub_tabs, panel].spacing(8).into();
-        }
-        let mut body = column![
-            sub_tabs,
-            entry(m, state.preview.is_some()),
-            text("Preview, filters and naming are local. Collect stays local. Grab all detects direct, Bunkr, GoFile, Pixeldrain, Filester and CyberFile links, deduplicates them and expands albums, lists and folders online; Grab selected resolves a specific #item album entry. Check and queueing file pages can contact sites.").size(14)
-        ].spacing(8);
-        if let Some(info) = &state.preview {
-            body = body.push(text(info).size(14));
-        }
-        let catalog = state.catalog(&m.data.links);
-        let query = state.search.trim().to_ascii_lowercase();
-        let matching_links: Vec<_> = m
-            .data
-            .links
-            .iter()
-            .filter(|link| state.matches(link, &catalog.duplicates, &query))
-            .collect();
-        let shown = matching_links.len();
-        body = body
-            .push(self.inbox_toolbar(shown))
-            .push(self.inbox_filters(catalog));
-        if let Some(pkg_bar) = packages::banner(&state.pkg) {
-            body = body.push(pkg_bar);
-        }
-        if let Some(summary) = state.checks.summary() {
-            let mut line = row![text(summary).size(14).width(Fill)].align_y(Center);
-            if state.checks.running() {
-                line = line.push(
-                    button("Cancel checks")
-                        .style(button::danger)
-                        .on_press(Message::Inbox(Msg::Cancel)),
-                );
-            }
-            body = body.push(line);
-        }
-        if shown == 0 {
-            let hint = if m.data.links.is_empty() {
-                "Collect links to review them here."
-            } else {
-                "No matches. Try another host, type or filter."
-            };
-            return body.push(container(text(hint)).center(Fill)).into();
-        }
-        let links = rows::list(m, state, catalog, matching_links);
-        body = body.push(scrollable(links).height(Fill));
-        if !state.selected.is_empty() {
-            body = body.push(self.selection_actions());
-        }
-        body.into()
-    }
-
-    fn inbox_filters<'a>(&'a self, catalog: &'a sift::Catalog) -> Element<'a, Message> {
-        let dups = &catalog.duplicates;
-        let m = &self.model;
-        let state = &self.inbox;
-        let idle = m.idle();
-        let host = state.host.clone().unwrap_or_else(|| ALL_HOSTS.to_owned());
-        row![
-            pick_list(catalog.hosts.as_slice(), Some(host), |h| Message::Inbox(
-                Msg::Host(h)
-            ))
-            .padding(6),
-            pick_list(Kind::ALL, Some(state.kind), |k| Message::Inbox(Msg::Kind(
-                k
-            )))
-            .padding(6),
-            pick_list(Availability::ALL, Some(state.availability), |a| {
-                Message::Inbox(Msg::Availability(a))
-            })
-            .padding(6),
-            checkbox(state.duplicates)
-                .label(format!("Duplicates only ({})", dups.len()))
-                .on_toggle_maybe(idle.then_some(|v| Message::Inbox(Msg::Duplicates(v)))),
-            action(
-                "Select duplicates",
-                idle && !dups.is_empty(),
-                Msg::SelectDuplicates
-            )
-        ]
-        .spacing(8)
-        .align_y(Center)
-        .into()
-    }
-
-    fn inbox_toolbar(&self, shown: usize) -> Element<'_, Message> {
-        let m = &self.model;
-        let state = &self.inbox;
-        let mut bar = row![
-            text(format!("Inbox   {shown} / {}", m.data.links.len())).size(18),
-            text_input("Search host or path", &state.search)
-                .on_input_maybe(m.idle().then_some(|s| Message::Inbox(Msg::Search(s))))
-                .padding(7),
-            action(
-                "Select shown",
-                m.idle() && shown > state.selected.len(),
-                Msg::SelectShown
-            )
-        ]
-        .spacing(8)
-        .align_y(Center);
-        if !state.search.is_empty() {
-            bar = bar.push(action("Reset search", m.idle(), Msg::Search(String::new())));
-        } else if state.selected.is_empty() {
-            bar = bar.push(run(m, "Queue all", Command::PromoteAll)).push(
-                run(
-                    m,
-                    if m.confirm_clear {
-                        "Confirm clear"
-                    } else {
-                        "Clear inbox"
-                    },
-                    Command::Clear,
-                )
-                .style(button::danger),
-            );
-        }
-        bar.into()
-    }
-
     fn selection_actions(&self) -> Element<'_, Message> {
         let idle = self.model.idle();
         let state = &self.inbox;
-        let summary = state.single().map_or_else(
-            || format!("{} selected", state.selected.len()),
-            |id| format!("Selected   #{id}"),
-        );
+        let summary = state
+            .single()
+            .and_then(|id| self.model.data.links.iter().find(|l| l.id == id))
+            .map_or_else(
+                || format!("{} selected", state.selected.len()),
+                |link| {
+                    format!(
+                        "Selected   {}",
+                        grid::display_name(link, self.model.data.info.get(&link.id))
+                    )
+                },
+            );
         let checking = state.checks.running();
         let mut bar = row![
             text(summary).width(Fill),
             action("Deselect", idle, Msg::Deselect),
             action(
                 "Move links",
-                idle && self.inbox.grouped,
+                idle && self.inbox.prefs.grouped,
                 Msg::LinkPkg(packages::LinkPkgMsg::StartDrag(
                     crate::pkg_ui::DragItem::Links(self.inbox.selected.iter().copied().collect()),
                 )),
@@ -954,7 +884,10 @@ impl App {
         .spacing(8)
         .align_y(Center);
         let mut fields = row![].spacing(8);
-        if state.single().is_some() {
+        if state
+            .single()
+            .is_some_and(|id| grid::media_raw(id).is_none())
+        {
             fields = fields.push(
                 text_input("Output path (filename only with package)", &state.output)
                     .on_input_maybe(idle.then_some(|s| Message::Inbox(Msg::Output(s))))
@@ -1009,51 +942,6 @@ impl App {
             );
         panel.push(bar).into()
     }
-}
-
-fn card<'a>(
-    m: &'a Model,
-    state: &'a State,
-    link: &'a Link,
-    duplicate: Option<&sift::Duplicate>,
-) -> Element<'a, Message> {
-    let id = link.id;
-    let selected = state.selected.contains(&id);
-    let select = checkbox(selected)
-        .label(format!("#{id}    {}", link.name))
-        .width(Fill)
-        .on_toggle_maybe(
-            m.idle()
-                .then_some(move |checked| Message::Inbox(Msg::Toggle(id, checked))),
-        );
-    let mut card = row![select].spacing(10).align_y(Center);
-    if let Some(duplicate) = duplicate {
-        card = card.push(text(duplicate.to_string()).size(13));
-    }
-    match state.checks.results.get(&link.name) {
-        Some(Status::Pending) => card = card.push(text("Checking…").size(13)),
-        Some(Status::Available(info) | Status::Unavailable(info)) => {
-            card = card.push(text(info.as_str()).size(13));
-        }
-        None => (),
-    }
-    if state.selected.is_empty() {
-        let queue: Element<'a, Message> = run(m, "Queue", Command::Promote(id))
-            .style(button::secondary)
-            .into();
-        card = card.push(queue);
-    } else {
-        card = card.push(iced::widget::Space::new().height(31));
-    }
-    container(card)
-        .width(Fill)
-        .padding(10)
-        .style(if selected {
-            container::bordered_box
-        } else {
-            container::rounded_box
-        })
-        .into()
 }
 
 #[cfg(test)]

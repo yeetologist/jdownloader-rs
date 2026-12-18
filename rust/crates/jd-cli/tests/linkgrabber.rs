@@ -308,6 +308,7 @@ mod flows {
         assert_eq!(media[0]["meta"]["availability"], "online");
         assert_eq!(media[0]["meta"]["media"]["max_height"], 720);
         assert_eq!(media[1]["meta"]["package"], "Synthetic List");
+        assert_eq!(media[1]["meta"]["availability"], "unknown");
         assert_eq!(media[3]["meta"]["availability"], "error");
         let set = run(
             &[

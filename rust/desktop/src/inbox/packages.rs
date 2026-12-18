@@ -133,7 +133,6 @@ impl App {
             LinkPkgMsg::CommitRename => self.commit_inbox_rename(),
             LinkPkgMsg::MovePackage(name, delta) => {
                 self.inbox.pkg.packages.move_package(links, &name, delta);
-                self.inbox.heights.take();
                 self.inbox.pkg.save(&self.cli.state, &self.inbox.collapsed);
             }
             LinkPkgMsg::StartDrag(item) => self.inbox.pkg.drag = Some(item),
@@ -141,7 +140,6 @@ impl App {
             LinkPkgMsg::DropOnPackage(target) => self.handle_inbox_drop(&target),
             LinkPkgMsg::SetPriority(name, level) => {
                 self.inbox.pkg.packages.set_priority(&[name], level);
-                self.inbox.heights.take();
                 self.inbox.pkg.save(&self.cli.state, &self.inbox.collapsed);
             }
             _ => (),
@@ -163,7 +161,6 @@ impl App {
                 if self.inbox.collapsed.remove(&rename.original) {
                     self.inbox.collapsed.insert(target.clone());
                 }
-                self.inbox.heights.take();
                 self.inbox.pkg.notice = Some(format!("Renamed package to {target}."));
                 self.inbox.pkg.save(&self.cli.state, &self.inbox.collapsed);
             }
@@ -181,12 +178,10 @@ impl App {
                     .pkg
                     .packages
                     .move_before(&self.model.data.links, &source, target);
-                self.inbox.heights.take();
                 self.inbox.pkg.save(&self.cli.state, &self.inbox.collapsed);
             }
             DragItem::Links(ids) => match self.inbox.pkg.packages.assign(&ids, target) {
                 Ok(()) => {
-                    self.inbox.heights.take();
                     self.inbox.pkg.notice =
                         Some(format!("Moved {} link(s) to {target}.", ids.len()));
                     self.inbox.pkg.save(&self.cli.state, &self.inbox.collapsed);
@@ -221,7 +216,6 @@ impl App {
                 };
                 match res {
                     Ok(n) => {
-                        self.inbox.heights.take();
                         self.inbox.pkg.notice = Some(format!("Merged {n} link(s) into {target}."));
                         self.inbox.pkg.save(&self.cli.state, &self.inbox.collapsed);
                     }
@@ -239,7 +233,6 @@ impl App {
                     let new_name = self.inbox.pkg.split_name.trim().to_owned();
                     match self.inbox.pkg.packages.split(&source, &ids, &new_name) {
                         Ok(()) => {
-                            self.inbox.heights.take();
                             self.inbox.pkg.notice =
                                 Some(format!("Split {} link(s) into {new_name}.", ids.len()));
                             self.inbox.pkg.save(&self.cli.state, &self.inbox.collapsed);
@@ -251,7 +244,6 @@ impl App {
             LinkPkgMsg::SplitByHost(source) => {
                 let created = self.inbox.pkg.packages.split_by_host(links, &source);
                 if created > 0 {
-                    self.inbox.heights.take();
                     self.inbox.pkg.notice =
                         Some(format!("Split '{source}' into {created} host packages."));
                     self.inbox.pkg.save(&self.cli.state, &self.inbox.collapsed);
@@ -307,7 +299,6 @@ impl App {
                         let count = self.inbox.pkg.dest_targets.len();
                         self.inbox.pkg.dest_targets.clear();
                         self.inbox.pkg.dest_preview = None;
-                        self.inbox.heights.take();
                         self.inbox.pkg.notice =
                             Some(format!("Updated destination for {count} package(s)."));
                         self.inbox.pkg.save(&self.cli.state, &self.inbox.collapsed);

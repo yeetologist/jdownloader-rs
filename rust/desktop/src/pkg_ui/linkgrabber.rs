@@ -16,6 +16,8 @@ pub struct PersistedLinkPackages {
     pub assignments: BTreeMap<u64, String>,
     pub order: Vec<String>,
     pub meta: BTreeMap<String, LinkPackageMeta>,
+    #[serde(skip)]
+    pub defaults: BTreeMap<u64, String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -39,6 +41,7 @@ impl PersistedLinkPackages {
     pub fn package_of<'a>(&'a self, link: &'a Link) -> &'a str {
         self.assignments
             .get(&link.id)
+            .or_else(|| self.defaults.get(&link.id))
             .map_or_else(|| sift::host(&link.name), String::as_str)
     }
 

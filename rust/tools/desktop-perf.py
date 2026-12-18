@@ -248,12 +248,21 @@ def locate_downloads_group_pick(s):
 def locate_inbox_group_toggle(s):
     px = s.pixels(10, 187, 1, 1)
     bg = (px[2], px[1], px[0])
-    boxes = scan_row_boxes(s, 0, 900, 174, 200, bg)
-    sub_tabs = [(x0, x1) for x0, x1 in boxes if x1 - x0 >= 40]
-    if not sub_tabs:
-        raise RuntimeError("LinkGrabber sub-tab bar not found")
-    after = sub_tabs[-1][1]
-    return after + 36, (after + 4, 179, 28, 18)
+    boxes = scan_row_boxes(s, 900, 1240, 176, 194, bg)
+    for x0, x1 in boxes:
+        if 10 <= x1 - x0 <= 20:
+            return (x0 + x1) // 2, (x0, 177, x1 - x0, 16)
+    raise RuntimeError("LinkGrabber group checkbox not found")
+
+
+def locate_queue_selected(s):
+    px = s.pixels(10, 1030, 1, 1)
+    bg = (px[2], px[1], px[0])
+    boxes = [b for b in scan_row_boxes(s, 700, 1430, 966, 986, bg) if b[1] - b[0] >= 60]
+    if len(boxes) < 2:
+        raise RuntimeError("Queue selected button not found")
+    x0, x1 = boxes[-2]
+    return (x0 + x1) // 2, (x0 + 4, 968, x1 - x0 - 8, 16)
 
 
 def pixel_diff(a, b):
@@ -317,13 +326,15 @@ def exercise(s, n, samples, cli, move, change, log):
         return
     move(235, 136)
     change("open", tabs)
-    move(150, 504)
+    move(258, 303)
     for i in range(samples + 1):
-        change("link", (41, 494, 18, 20), warm=i == 0)
-        change("uncheck", (41, 494, 18, 20), warm=i == 0)
+        change("link", (250, 294, 18, 18), warm=i == 0)
+        change("uncheck", (250, 294, 18, 18), warm=i == 0)
     if cli:
-        move(1360, 502)
-        change("queue", (1332, 490, 62, 27))
+        change("select", (250, 294, 18, 18))
+        queue_x, queue_marker = locate_queue_selected(s)
+        move(queue_x, 976)
+        change("queue", queue_marker)
         wait(lambda: len(cli("list")) == n + 1)
         time.sleep(0.5)
         if "file-00001.zip" not in cli("list")[-1]:
@@ -333,44 +344,49 @@ def exercise(s, n, samples, cli, move, change, log):
     group_x, group_marker = locate_inbox_group_toggle(s)
     move(group_x, 187)
     before_group_cb = s.pixels(*group_marker)
-    before_group_list = s.pixels(32, 480, 500, 100)
+    before_group_list = s.pixels(240, 262, 500, 100)
     change("group", group_marker)
-    if s.pixels(32, 480, 500, 100) == before_group_list:
-        raise RuntimeError("group toggle did not switch LinkGrabber to package grouping")
+    if s.pixels(240, 262, 500, 100) == before_group_list:
+        raise RuntimeError("group toggle did not switch LinkGrabber package grouping")
     grouped_cb = s.pixels(*group_marker)
-    move(105, 494)
-    before_collapse = s.pixels(40, 520, 60, 42)
-    collapsed = None
-    for i in range(samples + 1):
-        change("collapse", (40, 520, 60, 42), warm=i == 0)
-        if i == 0:
-            collapsed = s.pixels(40, 520, 60, 42)
-        change("expand", (40, 520, 60, 42), warm=i == 0)
-    after_expand = s.pixels(40, 520, 60, 42)
-    if pixel_diff(before_collapse, collapsed) == 0 or pixel_diff(after_expand, before_collapse) >= pixel_diff(collapsed, before_collapse):
-        raise RuntimeError("package expand did not restore state")
-    move(group_x, 187)
     change("ungroup", group_marker)
     after_ungroup = s.pixels(*group_marker)
     if pixel_diff(after_ungroup, before_group_cb) >= pixel_diff(grouped_cb, before_group_cb):
-        raise RuntimeError("ungroup did not restore checkbox state")
-    move(400, 412)
+        raise RuntimeError("second group toggle did not restore checkbox state")
+    move(600, 276)
+    before_collapse = s.pixels(300, 318, 200, 18)
+    collapsed = None
+    for i in range(samples + 1):
+        change("collapse", (300, 318, 200, 18), warm=i == 0)
+        if i == 0:
+            collapsed = s.pixels(300, 318, 200, 18)
+        change("expand", (300, 318, 200, 18), warm=i == 0)
+    after_expand = s.pixels(300, 318, 200, 18)
+    if pixel_diff(before_collapse, collapsed) == 0 or pixel_diff(after_expand, before_collapse) >= pixel_diff(collapsed, before_collapse):
+        raise RuntimeError(
+            "package expand did not restore state: "
+            f"{pixel_diff(before_collapse, collapsed)} {pixel_diff(after_expand, before_collapse)}"
+        )
+    move(250, 214)
     s.send()
     time.sleep(0.15)
-    before_type = s.pixels(1110, 402, 138, 18)
+    before_type = s.pixels(124, 205, 120, 18)
     typed = None
     for i in range(samples + 1):
-        change("type", (1110, 402, 138, 18), 41, warm=i == 0)
+        change("type", (124, 205, 120, 18), 41, warm=i == 0)
         if i == 0:
-            typed = s.pixels(1110, 402, 138, 18)
-        change("erase", (1110, 402, 138, 18), 22, warm=i == 0)
-    after_erase = s.pixels(1110, 402, 138, 18)
+            typed = s.pixels(124, 205, 120, 18)
+        change("erase", (124, 205, 120, 18), 22, warm=i == 0)
+    after_erase = s.pixels(124, 205, 120, 18)
     if pixel_diff(before_type, typed) == 0 or pixel_diff(after_erase, before_type) >= pixel_diff(typed, before_type):
         raise RuntimeError("search erase did not restore state")
-    move(430, 538)
-    change("wheel", (60, 483, 153, 80), 5)
-    change("reverse", (60, 483, 153, 80), 4)
-    prev = s.pixels(60, 483, 153, 80)
+    if n * 26 + 28 * (n // 25 + 1) < 700:
+        log("scroll", skipped="list fits without scrolling")
+        return
+    move(700, 600)
+    change("wheel", (240, 480, 300, 80), 5)
+    change("reverse", (240, 480, 300, 80), 4)
+    prev = s.pixels(240, 480, 300, 80)
     t = clock()
     frame = t
     sent = 0
@@ -379,7 +395,7 @@ def exercise(s, n, samples, cli, move, change, log):
         if sent < 120 and clock() - t >= sent / 60:
             s.send(5 if (sent // 6) % 2 == 0 else 4)
             sent += 1
-        current = s.pixels(60, 483, 153, 80)
+        current = s.pixels(240, 480, 300, 80)
         if current != prev:
             now = clock()
             log("frame", ms=round((now - frame) * 1000, 2), at=round(now - t, 3))

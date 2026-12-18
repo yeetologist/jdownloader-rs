@@ -255,7 +255,7 @@ impl App {
                     n.to_string_lossy().chars().take(80).collect::<String>()
                 });
                 Ok(format!(
-                    "Added {name} to LinkGrabber input. Collect to extract links."
+                    "Added {name} to LinkGrabber input. Choose Add links to resolve it."
                 ))
             }
             Err(error) => Err(error),
@@ -268,7 +268,7 @@ impl App {
             Shortcut::Refresh => Task::done(Message::Refresh),
             Shortcut::Start => Task::done(Message::Run(Command::Start)),
             Shortcut::Collect if self.model.tab == Tab::Links => {
-                Task::done(Message::Run(Command::Grab))
+                Task::done(Message::Run(Command::Fetch))
             }
             Shortcut::Collect => Task::none(),
             Shortcut::Paste => {

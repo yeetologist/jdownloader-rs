@@ -60,7 +60,7 @@ pub enum Error {
     GoFileRateLimited,
     #[error("This GoFile folder exceeds the import limits. Try a smaller subfolder.")]
     GoFileLimit,
-    #[error("Paste a GoFile /d/ share into LinkGrabber and choose Grab all.")]
+    #[error("Paste a GoFile /d/ share into LinkGrabber and choose Add links.")]
     GoFilePage,
     #[error("GoFile flagged this file as malicious. JDownloader refuses it by default.")]
     GoFileFlagged,
@@ -79,7 +79,7 @@ pub enum Error {
     #[error("This Pixeldrain folder exceeds the import limits. Try a smaller subfolder.")]
     PixeldrainLimit,
     #[error(
-        "Paste a Pixeldrain /l/, /d/ or album link into LinkGrabber and choose Grab all or Grab selected."
+        "Paste a Pixeldrain /l/, /d/ or album link into LinkGrabber and choose Add links (or Add selected album item from More)."
     )]
     PixeldrainPage,
     #[error("The requested Pixeldrain album item index is out of range.")]
@@ -116,7 +116,7 @@ pub enum Error {
     CyberfileUnavailable,
     #[error("This CyberFile folder exceeds the import limits. Try a smaller subfolder.")]
     CyberfileLimit,
-    #[error("Paste a CyberFile folder or shared link into LinkGrabber and choose Grab all.")]
+    #[error("Paste a CyberFile folder or shared link into LinkGrabber and choose Add links.")]
     CyberfilePage,
     #[error(
         "This CyberFile item is private or needs an account or premium; it was not downloaded."
@@ -132,7 +132,7 @@ pub enum Error {
     FilesterUnavailable,
     #[error("This Filester folder exceeds the import limits. Try a smaller subfolder.")]
     FilesterLimit,
-    #[error("Paste a Filester /f/ folder into LinkGrabber and choose Grab all.")]
+    #[error("Paste a Filester /f/ folder into LinkGrabber and choose Add links.")]
     FilesterPage,
     #[error(
         "No supported direct file link found on the Bunkr page. Try a direct file URL instead."
@@ -328,6 +328,25 @@ impl Cli {
         input: Option<&str>,
         failure: Error,
     ) -> Result<String, Error> {
+        self.call_with(args, input, failure, false).await
+    }
+
+    pub(crate) async fn call_killable(
+        &self,
+        args: &[&str],
+        input: Option<&str>,
+        failure: Error,
+    ) -> Result<String, Error> {
+        self.call_with(args, input, failure, true).await
+    }
+
+    async fn call_with(
+        &self,
+        args: &[&str],
+        input: Option<&str>,
+        failure: Error,
+        killable: bool,
+    ) -> Result<String, Error> {
         let preamble = self.secrets.preamble(args);
         let mut full: Vec<&str> = Vec::with_capacity(args.len() + 1);
         if preamble.is_some() {
@@ -338,6 +357,7 @@ impl Cli {
         let input = joined.as_deref().or(input);
         let mut child = self
             .process(&full, input.is_some())
+            .kill_on_drop(killable)
             .spawn()
             .map_err(|_| Error::Launch)?;
         if let Some(input) = input {
@@ -471,13 +491,11 @@ impl Cli {
             let job = Job::parse(line, false)?;
             data.jobs.insert(job.id, job);
         }
-        for line in self.call(&["links"], None, Error::Read).await?.lines() {
-            let link = Link::parse(line)?;
-            if data.links.last().is_some_and(|last| last.id >= link.id) {
-                return Err(Error::Format);
-            }
-            data.links.push(link);
-        }
+        let listing = match self.call(&["links", "--json"], None, Error::Read).await {
+            Ok(raw) => raw,
+            Err(_) => self.call(&["links"], None, Error::Read).await?,
+        };
+        crate::inbox::meta::load(&listing, &mut data)?;
         for line in self.call(&["filtered"], None, Error::Read).await?.lines() {
             let (id, rest) = line.split_once(' ').ok_or(Error::Format)?;
             let (url, rule) = rest.split_once(' ').unwrap_or((rest, ""));
@@ -512,36 +530,6 @@ impl Cli {
     pub async fn tools_doctor(&self) -> Result<String, Error> {
         self.call(&["tools", "doctor", "--json"], None, Error::Read)
             .await
-    }
-
-    pub async fn media_inspect(&self, url: &str) -> Result<String, Error> {
-        self.call(&["media", "inspect", url, "--json"], None, Error::Grab)
-            .await
-    }
-
-    pub async fn media_playlist(
-        &self,
-        url: &str,
-        range: Option<&str>,
-        confirm_large: bool,
-    ) -> Result<String, Error> {
-        let mut owned = vec!["media".to_owned(), "playlist".to_owned(), url.to_owned()];
-        if let Some(r) = range {
-            owned.push("--range".to_owned());
-            owned.push(r.to_owned());
-        }
-        if confirm_large {
-            owned.push("--confirm-large".to_owned());
-        }
-        owned.push("--json".to_owned());
-        let refs: Vec<&str> = owned.iter().map(String::as_str).collect();
-        self.call(&refs, None, Error::Grab).await
-    }
-
-    pub async fn media_add(&self, spec: &crate::media::MediaAddSpec) -> Result<String, Error> {
-        let owned = crate::media::format_media_add_args(spec);
-        let refs: Vec<&str> = owned.iter().map(String::as_str).collect();
-        self.call(&refs, None, Error::Promote).await
     }
 
     pub async fn media_list(&self) -> Result<String, Error> {
@@ -620,6 +608,15 @@ impl Cli {
             cli.cwd = directory;
         }
         cli.call(args, None, Error::Promote).await
+    }
+
+    pub(crate) fn base_folder(&self) -> String {
+        let directory = self.defaults.directory();
+        if directory.is_empty() {
+            self.cwd.display().to_string()
+        } else {
+            directory.to_owned()
+        }
     }
 
     pub async fn run(&self, command: Command, input: String) -> Result<(), Error> {

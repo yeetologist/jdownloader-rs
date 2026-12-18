@@ -161,6 +161,7 @@ pub struct Data {
     pub packages: Vec<(i32, String)>,
     pub package_tree: Vec<crate::pkg_ui::PackageNodeDto>,
     pub filtered: Vec<(Link, String)>,
+    pub info: BTreeMap<u64, crate::inbox::meta::Info>,
 }
 
 #[derive(Clone, Copy, Default, Eq, PartialEq)]

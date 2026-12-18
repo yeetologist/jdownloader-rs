@@ -22,7 +22,7 @@ Matched behaviour reused from the recorded fixtures (`fixtures/daily-collection.
 | Facts store | `collection/facts.rs`, `collection.db` | File name, size, availability per inbox URL; restore bypasses; per-job extraction override. Versioned schema (`user_version` 1). |
 | Identity | `collection/identity.rs` | Tiers: trusted SHA-256 → stable provider file ID (Pixeldrain `/u/`, `/api/file/`, filesystem file; Filester `/d/`) → URL without fragment (scheme and query kept; Pixeldrain `#item` kept). Conflicting trusted checksums downgrade to a hint. File name (+size) is a hint only. |
 | CLI wiring | `crates/jd-cli/src/collection.rs`, `collection_cli.rs`, `queued.rs` | `check` runs the file pass and prints extra `ID …` lines after the unchanged first line. `collect` dedups against inbox, queue and history; promotion skips filtered links; extraction override honoured after transfer. `collection` verb: rules, export, import, rollback, enable, disable, move, remove, preview, explain, state, confirm. |
-| Desktop | `desktop/src/inbox/check.rs` | Check status shows "Filtered after check by RULE". No renderer changes. |
+| Desktop | `desktop/src/inbox/check.rs`, `desktop/src/inbox/advanced.rs` | Check status shows "Filtered after check by RULE". LinkGrabber → Ordered rules tab: list with enable/disable and up/down, schema-2 JSON validate (dry-run diff) and apply, undo last change, export to editor, explain a link. All through `jd-cli collection`; no table or renderer hot-path changes. |
 
 ### Deliberate differences from Java
 
@@ -41,7 +41,7 @@ Process tests (`crates/jd-cli/tests/collection_pipeline.rs`, synthetic loopback,
 - `ruleset_import_validates_previews_orders_and_rolls_back`: invalid regex rejected without writing; dry-run; OR rule in URL and file pass; move/disable/rollback; export → re-import is a no-op; desktop bundle conversion.
 - `scale_paste_import_display_and_live_edits_during_transfer`: 50 rules, 100 pasted, 1,000 imported, 10,000 inbox entries, rule edit and collection while a 400,000-byte loopback transfer runs; transfer completes intact.
 
-Unit tests: identity (4), document (3), facts reopen (1), engine OR (1), desktop note (1), command parse (1). Existing desktop-to-CLI tests with `JD_DESKTOP_TEST_CLI` cover the synthetic clipboard path through the same `grab` command.
+Unit tests: identity (4), document (3), facts reopen (1), engine OR (1), desktop note (1), desktop rule listing (1), command parse (1). Desktop-to-CLI (`JD_DESKTOP_TEST_CLI`): `advanced_panel_validates_applies_toggles_and_rolls_back_via_cli`. Existing desktop-to-CLI tests with `JD_DESKTOP_TEST_CLI` cover the synthetic clipboard path through the same `grab` command.
 
 ### Measurements (debug build, shared Linux host, not controlled)
 
@@ -74,7 +74,7 @@ Read-only, versioned; do not depend on uncommitted peer work.
 - Compatibility: no existing schema changes. `links.db`, `catalog.db` and the desktop `collection-rules.json` (schema 1) are untouched; new state lives in `collection.db` and `collection-ruleset.json`. Older binaries ignore both and the optional filtered-entry fields, so downgrading loses only the new behaviour. Rule edits keep `collection-ruleset.prev.json` for `collection rollback`.
 
 - Open decisions: enable Java's four static default Packagizer rules? Auto-confirm trigger beyond the explicit `collection confirm` (e.g. daemon tick)? Should `links` hide file-filtered rows (requires stable IDs first)?
-- No desktop editor for schema-2 rules yet (CLI and JSON only); the desktop simple editor and its file are unchanged.
+- The Ordered rules tab edits schema-2 JSON as text plus enable/order buttons; there is no form builder for individual conditions. The simple desktop editor and its file are unchanged. The tab was exercised through its CLI calls (`advanced_panel_validates_applies_toggles_and_rolls_back_via_cli`), not visually rendered.
 - Checksums: only catalog digests and stored facts feed the checksum tier; provider SHA-256 from Pixeldrain/Filester metadata is not yet recorded at check time.
 - GoFile/Bunkr identity falls back to the URL tier (their URL leaf can be a file name, not an ID).
 - No live provider, clipboard session or Java recording of the CLI wiring.

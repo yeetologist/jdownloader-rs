@@ -1,3 +1,4 @@
+pub(crate) mod advanced;
 mod check;
 pub(crate) mod clipboard;
 pub(crate) mod filtered;
@@ -10,6 +11,7 @@ use crate::{
     cli::Error,
     model::{Command, Link, Model, Work},
 };
+use advanced::{AdvancedMsg, AdvancedState};
 use check::{Checks, Status};
 use clipboard::{ClipboardMsg, ClipboardState};
 use filtered::{FilteredMsg, FilteredState};
@@ -31,6 +33,7 @@ pub(crate) enum SubView {
     Links,
     Filtered,
     Rules,
+    Advanced,
     Clipboard,
 }
 
@@ -42,6 +45,7 @@ pub(crate) struct State {
     pub(crate) clipboard: ClipboardState,
     filtered: FilteredState,
     rules: RulesState,
+    advanced: AdvancedState,
     search: String,
     host: Option<String>,
     kind: Kind,
@@ -65,6 +69,7 @@ pub(crate) enum Msg {
     Clipboard(ClipboardMsg),
     Filtered(FilteredMsg),
     Rules(RulesMsg),
+    Advanced(AdvancedMsg),
     Preview,
     Search(String),
     Host(String),
@@ -117,6 +122,7 @@ impl State {
         let clipboard = std::mem::take(&mut self.clipboard);
         let filtered = std::mem::take(&mut self.filtered);
         let rules = std::mem::take(&mut self.rules);
+        let advanced = std::mem::take(&mut self.advanced);
         let collapsed = std::mem::take(&mut self.collapsed);
         *self = Self {
             view: self.view,
@@ -125,6 +131,7 @@ impl State {
             clipboard,
             filtered,
             rules,
+            advanced,
             search: std::mem::take(&mut self.search),
             host: self.host.take(),
             kind: self.kind,
@@ -391,10 +398,7 @@ impl App {
         let m = &mut self.model;
         let state = &mut self.inbox;
         match msg {
-            Msg::SubView(view) => {
-                state.view = view;
-                return Task::none();
-            }
+            Msg::SubView(view) => return self.open_view(view),
             Msg::ToggleGrouped(on) => {
                 state.grouped = on;
                 return Task::none();
@@ -435,6 +439,7 @@ impl App {
                     Message::Refresh
                 });
             }
+            Msg::Advanced(amsg) => return self.advanced(amsg),
             Msg::Rules(rmsg) => {
                 state
                     .rules
@@ -717,6 +722,11 @@ impl App {
                 SubView::Rules
             ),
             sub_tab(
+                "Ordered rules",
+                state.view == SubView::Advanced,
+                SubView::Advanced
+            ),
+            sub_tab(
                 state.clipboard.status_label(clipboard::now_epoch_ms()),
                 state.view == SubView::Clipboard,
                 SubView::Clipboard
@@ -730,37 +740,43 @@ impl App {
         .into()
     }
 
+    fn open_view(&mut self, view: SubView) -> Task<Message> {
+        self.inbox.view = view;
+        if view == SubView::Advanced {
+            return self.advanced(AdvancedMsg::Load);
+        }
+        Task::none()
+    }
+
+    fn advanced(&mut self, msg: AdvancedMsg) -> Task<Message> {
+        self.inbox
+            .advanced
+            .update(msg, &self.cli, |a| Message::Inbox(Msg::Advanced(a)))
+    }
+
+    fn inbox_panel(&self) -> Option<Element<'_, Message>> {
+        let state = &self.inbox;
+        Some(match state.view {
+            SubView::Filtered => state
+                .filtered
+                .view(|fmsg| Message::Inbox(Msg::Filtered(fmsg))),
+            SubView::Rules => state.rules.view(|rmsg| Message::Inbox(Msg::Rules(rmsg))),
+            SubView::Advanced => state
+                .advanced
+                .view(|amsg| Message::Inbox(Msg::Advanced(amsg))),
+            SubView::Clipboard => state
+                .clipboard
+                .view(|cmsg| Message::Inbox(Msg::Clipboard(cmsg))),
+            SubView::Links => return None,
+        })
+    }
+
     pub(crate) fn inbox(&self) -> Element<'_, Message> {
         let m = &self.model;
         let state = &self.inbox;
         let sub_tabs = self.inbox_sub_tabs();
-        if state.view == SubView::Filtered {
-            return column![
-                sub_tabs,
-                state
-                    .filtered
-                    .view(|fmsg| Message::Inbox(Msg::Filtered(fmsg)))
-            ]
-            .spacing(8)
-            .into();
-        }
-        if state.view == SubView::Rules {
-            return column![
-                sub_tabs,
-                state.rules.view(|rmsg| Message::Inbox(Msg::Rules(rmsg)))
-            ]
-            .spacing(8)
-            .into();
-        }
-        if state.view == SubView::Clipboard {
-            return column![
-                sub_tabs,
-                state
-                    .clipboard
-                    .view(|cmsg| Message::Inbox(Msg::Clipboard(cmsg)))
-            ]
-            .spacing(8)
-            .into();
+        if let Some(panel) = self.inbox_panel() {
+            return column![sub_tabs, panel].spacing(8).into();
         }
         let mut body = column![
             sub_tabs,

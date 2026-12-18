@@ -477,3 +477,47 @@ fn unsafe_entries_fail_start_and_opt_in_cleanup_uses_verified_volumes() -> io::R
     assert_eq!(names(&env.file(""))?, ["evil.tar", "fetched"]);
     Ok(())
 }
+
+fn until(mut check: impl FnMut() -> io::Result<bool>) -> io::Result<()> {
+    let started = Instant::now();
+    while !check()? {
+        if started.elapsed() > TIMEOUT {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        thread::sleep(Duration::from_millis(40));
+    }
+    Ok(())
+}
+
+#[test]
+fn daemon_with_saved_extract_setting_extracts_in_background() -> io::Result<()> {
+    let env = Env::new()?;
+    fs::create_dir_all(env.state())?;
+    fs::write(
+        env.state().join("desktop-settings.json"),
+        r#"{"version":1,"jobs":1,"per_host":2,"connections":1,"extract":true,"light":false}"#,
+    )?;
+    write_tar(
+        &env.file("source.tar"),
+        &[("d/a.txt".to_owned(), b"daemon".to_vec())],
+    )?;
+    let body = fs::read(env.file("source.tar"))?;
+    fs::remove_file(env.file("source.tar"))?;
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    add(
+        &env,
+        &format!("http://{}/t", listener.local_addr()?),
+        &env.file("bg.tar"),
+    )?;
+    let server = serve(listener, vec![body]);
+    let mut daemon = env.command(&["daemon"]).stdout(Stdio::null()).spawn()?;
+    drop(daemon.stdin.take());
+    until(|| Ok(env.status(1).is_ok_and(|(status, _)| status == "done")))?;
+    server.join().map_err(|_| io::ErrorKind::Other)??;
+    assert_eq!(fs::read(env.file("bg/d/a.txt"))?, b"daemon");
+    assert!(env.ok(&["daemon-stop"])?.contains("stopping"));
+    let status = finish(daemon)?;
+    assert!(status.status.success());
+    assert_eq!(names(&env.file(""))?, ["bg", "bg.tar"]);
+    Ok(())
+}

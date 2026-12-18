@@ -43,6 +43,10 @@ For continuous processing, run `jd-cli --state ./queue daemon` in a dedicated pr
 
 After a crash, the next catalog operation checks interrupted jobs against recorded file length and SHA-256. Unknown or mismatched output fails closed. Missing output is requeued unless stopped. Allow room for both partial data and publication staging. Abrupt termination can leave temporary files.
 
+### Waits and background restarts
+
+The daemon (and `start --defer`) turns retryable failures into timed waits instead of `Failed`: HTTP 503/504/408 wait 15 minutes for that file, 429 waits 5 minutes for the whole host, network errors 15 seconds, and Bunkr, Filester and Pixeldrain use their Java plugin waits. A longer `Retry-After` is honoured up to 24 hours. Waiting jobs stay `Queued`, do not use a slot and keep their countdown across restarts. `waits` (or `waits --json`) lists them; `waits clear JOB_ID|--host HOST|--all` or `resume JOB_ID` retries now. `daemon --auto` starts only if the previous background session ended while running; the desktop uses it at launch. Details: [engine evidence](../../evidence/daily-engine.md).
+
 ## Collect links and group downloads
 
 ```sh

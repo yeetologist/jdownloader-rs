@@ -1,3 +1,7 @@
+# Checkpoint — 2026-12-18 (engine, `daily/engine-59X4kHZJ`)
+
+Engine: fixed the intermittent `live_queue_daemon` `Error: Database` (live queue store dropped its lock while Turso stayed open). The daemon now defers retryable failures into persistent host or file waits (`STATE/waits.json`, Java `DownloadWatchDog` tables) that free the slot and survive restarts; `waits`/`waits clear` inspect and release them. `engine-session.json` repairs a stale pause throttle after restart and drives `daemon --auto`, which the desktop runs at boot. One-shot `start` is unchanged unless `--defer`. Contracts, Java traces and gaps: [engine evidence](evidence/daily-engine.md). Open decisions: existing-file policy (Java default Ask), forced-start allowance surface, 24 h wait cap.
+
 # Checkpoint — 2026-12-17
 
 Live UI (`2f808b05`): visible multiline LinkGrabber input, collection and queue edits during transfers, running batches admit newly queued jobs. See [live UI evidence](evidence/live-ui.md).

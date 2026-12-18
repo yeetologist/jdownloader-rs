@@ -31,7 +31,10 @@ pub const USAGE: &str =
        jd-cli [--state DIR] list
        jd-cli [--state DIR] start [--jobs N] [--per-host N] [--connections N] [--extract]
              [--connect-timeout SECS] [--stall-timeout SECS] [--retries N] [--retry-window SECS]
-       jd-cli [--state DIR] history
+       jd-cli [--state DIR] history [--json|policy|prune|redownload ...]
+       jd-cli [--state DIR] profile list|show|save|host|activate|deactivate|remove|resolve ...
+       jd-cli [--state DIR] disk [--json]
+       jd-cli [--state DIR] troubleshoot [--json] [--job ID] [--export]
        jd-cli [--state DIR] logs [JOB_ID]
        jd-cli [--state DIR] forget ID
        jd-cli [--state DIR] pause ID
@@ -111,6 +114,10 @@ pub enum Command {
     },
     List,
     History,
+    HistoryQuery(Vec<OsString>),
+    Profile(Vec<OsString>),
+    Disk(Vec<OsString>),
+    Troubleshoot(Vec<OsString>),
     Logs(Option<u64>),
     Forget(u64),
     Start {
@@ -228,7 +235,21 @@ pub fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Args, Error> {
         }
         Some("grab") => grab_cmd(&mut args)?,
         Some("list") => Command::List,
-        Some("history") => Command::History,
+        Some("history") => {
+            let rest: Vec<OsString> = args.by_ref().collect();
+            if rest.is_empty() {
+                Command::History
+            } else if matches!(rest[0].to_str(), Some("policy" | "prune" | "redownload"))
+                || rest[0].to_str().is_some_and(|s| s.starts_with("--"))
+            {
+                Command::HistoryQuery(rest)
+            } else {
+                return Err(Error::Usage);
+            }
+        }
+        Some("profile") => Command::Profile(args.by_ref().collect()),
+        Some("disk") => Command::Disk(args.by_ref().collect()),
+        Some("troubleshoot") => Command::Troubleshoot(args.by_ref().collect()),
         Some("logs") => Command::Logs(optional_id(&mut args)?),
         Some("forget") => Command::Forget(job_id(args.next().as_deref())?),
         Some("start") => start(&mut args)?,

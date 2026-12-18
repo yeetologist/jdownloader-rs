@@ -32,10 +32,13 @@ pub enum Category {
     Link,
     Interrupted,
     Cancelled,
+    Captcha,
+    Password,
+    Account,
     Unknown,
 }
 
-const CATEGORIES: [(Category, &str, &str); 15] = [
+const CATEGORIES: [(Category, &str, &str); 18] = [
     (Category::None, "none", "No action needed"),
     (
         Category::Network,
@@ -101,6 +104,21 @@ const CATEGORIES: [(Category, &str, &str); 15] = [
         Category::Cancelled,
         "cancelled",
         "Stopped on request; resume to continue",
+    ),
+    (
+        Category::Captcha,
+        "captcha",
+        "Provider requested CAPTCHA; solve or renew the link",
+    ),
+    (
+        Category::Password,
+        "password",
+        "Protected link requires a password",
+    ),
+    (
+        Category::Account,
+        "account",
+        "Provider requires an account or quota has been reached",
     ),
     (
         Category::Unknown,
@@ -464,6 +482,18 @@ pub fn outcome(root: &Path, id: JobId, state: State, error: Option<&Error>) {
     if let Err(error) = append(root, id, state, failure) {
         eprintln!("job {}: diagnostics not recorded: {}", id.0, error.kind());
     }
+}
+
+pub fn read_text(root: &Path, job: Option<u64>) -> io::Result<String> {
+    let mut out = String::new();
+    for record in read(root)?
+        .iter()
+        .filter(|r| job.is_none_or(|id| r.job == id))
+    {
+        out.push_str(&record.render());
+        out.push('\n');
+    }
+    Ok(out)
 }
 
 pub fn print(root: &Path, job: Option<u64>) -> io::Result<()> {

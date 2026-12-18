@@ -42,6 +42,9 @@ pub async fn forget(root: &Path, catalog: &Catalog, id: JobId) -> Result<(), Err
     }
     monitor.remove(id)?;
     catalog.forget(id).await?;
+    if let Ok(store) = jd_download::insights::history::HistoryStore::open(root).await {
+        let _ = store.forget_job(id.0).await;
+    }
     println!("{} Forgotten", id.0);
     Ok(())
 }

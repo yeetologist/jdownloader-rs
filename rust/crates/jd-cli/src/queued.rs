@@ -100,6 +100,10 @@ pub async fn run(args: Args) -> Result {
         Command::Limit { job, rate } => throttle::set(&root, job.map(JobId), *rate)?,
         Command::Schedule(sub) => return crate::schedule_watch_cli::run_schedule(&root, sub).await,
         Command::Watch(sub) => return crate::schedule_watch_cli::run_watch(&root, sub).await,
+        Command::Profile(sub) => return crate::insights::profile_cmd(&root, sub),
+        Command::Disk(sub) => return crate::insights::disk_cmd(&root, sub).await,
+        Command::Troubleshoot(sub) => return crate::insights::troubleshoot_cmd(&root, sub).await,
+        Command::HistoryQuery(sub) => return crate::insights::history_cmd(&root, sub).await,
         _ => return locked(&root, args.command).await,
     }
     Ok(())
@@ -495,6 +499,8 @@ async fn begin(
     if !has_mirrors && !jobs.iter().any(|job| job.state == State::Queued) {
         return Ok(());
     }
+    let (limit, per_host, connections) =
+        crate::insights::apply_active_profile_limits(root, limit, per_host, connections);
     let plan = Plan::load(root, catalog, limit, global).await?;
     let runtime = transfer::Runtime {
         limits: Limits::open(root)?,
@@ -899,6 +905,7 @@ fn finish(
     let dir = root.join(job.id.0.to_string());
     blocking(catalog.transition(job.id, State::Running, state))??;
     crate::diagnostics::outcome(root, job.id, state, error);
+    crate::insights::record_finished(root, job, state);
     cleanup(&dir, state)?;
     signals::clear(&dir)?;
     Ok(())

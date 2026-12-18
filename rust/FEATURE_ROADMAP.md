@@ -4,6 +4,12 @@ Track usable workflows here. [Formal migration](PROGRESS.md) measures Java packa
 
 Status: **Planned** = approved, not started; **In progress** = active implementation; **Partial** = some workflows work; **Implemented** = native tests pass; **Java verified** = specified behavior matched Java; **End-to-end verified** = named application workflow passed; **Deferred** = intentionally later; **Blocked** = name the dependency. Record tested paths, commit and evidence when advancing a row. A branch milestone does not imply integration.
 
+## Desktop responsiveness — permanent acceptance criteria
+
+**Partial** (`feature/desktop-performance`, [baseline, harness and misses](evidence/desktop-performance.md)). For every desktop release and change to tables, rendering or refresh, compare matched private-session input-to-visible distributions with the previous build. Include debug and optimized, cold and warm, idle and updating queues at 0/10/67/100/1,000/10,000 items. Keep real CLI coverage and review regressions, not just medians. Report sample counts, p50/p95/p99, startup, CPU, peak RSS, idle redraws, frame intervals and GPU memory where available. Recheck correctness after scrolling, resizing, filtering, grouping, selecting and refreshing during transfers.
+
+Optimized p95 targets: tabs, expand/collapse and context menus ≤33 ms; selection, typing and checkboxes ≤16 ms; visible operation feedback ≤50 ms. Sustain smooth ≥60 FPS scrolling, idle <1% of a core with near-zero unnecessary redraws. Investigate reproducible same-host regressions and record misses; do not gate CI on machine milliseconds. Gate on deterministic visible-window bounds, native geometry and workflow results. Preserve the software fallback, safety, controls and density.
+
 ## Current work
 
 | Workflow | Status | Owner branch and acceptance criteria |

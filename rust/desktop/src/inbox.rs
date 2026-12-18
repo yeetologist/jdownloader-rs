@@ -2,9 +2,10 @@ mod check;
 pub(crate) mod clipboard;
 pub(crate) mod filtered;
 mod naming;
+pub(crate) mod packages;
 mod rows;
 pub(crate) mod rules;
-mod sift;
+pub(crate) mod sift;
 
 use crate::{
     App, Message,
@@ -42,6 +43,7 @@ pub(crate) struct State {
     heights: std::cell::RefCell<rows::Heights>,
     grouped: bool,
     collapsed: BTreeSet<String>,
+    pub(crate) pkg: packages::LinkPkgState,
     pub(crate) clipboard: ClipboardState,
     filtered: FilteredState,
     rules: RulesState,
@@ -65,6 +67,7 @@ pub(crate) enum Msg {
     SubView(SubView),
     ToggleGrouped(bool),
     TogglePackageCollapse(String),
+    LinkPkg(packages::LinkPkgMsg),
     Clipboard(ClipboardMsg),
     Filtered(FilteredMsg),
     Rules(RulesMsg),
@@ -111,7 +114,10 @@ impl State {
     }
 
     pub(crate) fn load(state: &std::path::Path) -> Self {
+        let (collapsed, pkg) = packages::LinkPkgState::load(state);
         Self {
+            collapsed,
+            pkg,
             clipboard: ClipboardState {
                 prefs: clipboard::Prefs::load(state),
                 ..ClipboardState::default()
@@ -127,10 +133,12 @@ impl State {
         let filtered = std::mem::take(&mut self.filtered);
         let rules = std::mem::take(&mut self.rules);
         let collapsed = std::mem::take(&mut self.collapsed);
+        let pkg = std::mem::take(&mut self.pkg);
         *self = Self {
             view: self.view,
             grouped: self.grouped,
             collapsed,
+            pkg,
             clipboard,
             filtered,
             rules,
@@ -400,23 +408,34 @@ fn shortened(value: &str, limit: usize) -> String {
 
 impl App {
     pub(crate) fn update_inbox(&mut self, msg: Msg) -> Task<Message> {
+        match msg {
+            Msg::SubView(view) => {
+                self.inbox.view = view;
+                Task::none()
+            }
+            Msg::ToggleGrouped(on) => {
+                self.inbox.grouped = on;
+                Task::none()
+            }
+            Msg::TogglePackageCollapse(pkg) => {
+                if !self.inbox.collapsed.remove(&pkg) {
+                    self.inbox.collapsed.insert(pkg);
+                }
+                self.inbox.pkg.save(&self.cli.state, &self.inbox.collapsed);
+                Task::none()
+            }
+            Msg::LinkPkg(pmsg) => {
+                self.update_inbox_pkg(pmsg);
+                Task::none()
+            }
+            other => self.update_inbox_rest(other),
+        }
+    }
+
+    fn update_inbox_rest(&mut self, msg: Msg) -> Task<Message> {
         let m = &mut self.model;
         let state = &mut self.inbox;
         match msg {
-            Msg::SubView(view) => {
-                state.view = view;
-                return Task::none();
-            }
-            Msg::ToggleGrouped(on) => {
-                state.grouped = on;
-                return Task::none();
-            }
-            Msg::TogglePackageCollapse(pkg) => {
-                if !state.collapsed.remove(&pkg) {
-                    state.collapsed.insert(pkg);
-                }
-                return Task::none();
-            }
             Msg::Clipboard(cmsg) => {
                 if let Some(ids) =
                     state
@@ -794,6 +813,9 @@ impl App {
         body = body
             .push(self.inbox_toolbar(shown))
             .push(self.inbox_filters(catalog));
+        if let Some(pkg_bar) = packages::banner(&state.pkg) {
+            body = body.push(pkg_bar);
+        }
         if let Some(summary) = state.checks.summary() {
             let mut line = row![text(summary).size(14).width(Fill)].align_y(Center);
             if state.checks.running() {
@@ -900,6 +922,13 @@ impl App {
         let mut bar = row![
             text(summary).width(Fill),
             action("Deselect", idle, Msg::Deselect),
+            action(
+                "Move links",
+                idle && self.inbox.grouped,
+                Msg::LinkPkg(packages::LinkPkgMsg::StartDrag(
+                    crate::pkg_ui::DragItem::Links(self.inbox.selected.iter().copied().collect()),
+                )),
+            ),
             action(
                 "Check availability",
                 idle && !checking,

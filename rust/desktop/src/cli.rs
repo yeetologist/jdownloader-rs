@@ -382,6 +382,14 @@ impl Cli {
                 crate::model::label(label),
             ));
         }
+        if let Ok(raw) = self
+            .call(&["pkg", "tree", "--json"], None, Error::Read)
+            .await
+            && !raw.trim().is_empty()
+            && let Ok(tree) = serde_json::from_str::<crate::pkg_ui::PackageTreeDto>(&raw)
+        {
+            data.package_tree = tree.packages;
+        }
         Ok(data)
     }
 
@@ -443,6 +451,13 @@ impl Cli {
 
     pub async fn rules(&self, args: &[String]) -> Result<String, Error> {
         let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        self.call(&refs, None, Error::Control).await
+    }
+
+    pub async fn pkg_command(&self, args: &[String]) -> Result<String, Error> {
+        let mut refs = Vec::with_capacity(args.len() + 1);
+        refs.push("pkg");
+        refs.extend(args.iter().map(String::as_str));
         self.call(&refs, None, Error::Control).await
     }
 
@@ -1061,5 +1076,97 @@ mod tests {
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
         assert!(cli.worker("daemon-status").await.unwrap() == Worker::Stopped);
+    }
+
+    #[test]
+    #[ignore = "requires JD_DESKTOP_TEST_CLI pointing at a built jd-cli"]
+    fn desktop_package_workflow_via_cli() {
+        let Some(bin) = std::env::var_os("JD_DESKTOP_TEST_CLI") else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let state = dir.path().join("state");
+        let out1 = dir.path().join("out1");
+        let out2 = dir.path().join("out2");
+        std::fs::create_dir_all(&state).unwrap();
+        std::fs::create_dir_all(&out1).unwrap();
+        std::fs::create_dir_all(&out2).unwrap();
+
+        let cli = Cli {
+            path: std::path::PathBuf::from(bin),
+            state,
+            cwd: dir.path().to_path_buf(),
+            defaults: crate::settings::Defaults::default(),
+        };
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            cli.call(
+                &["add-package", "Alpha", "--folder", out1.to_str().unwrap()],
+                None,
+                Error::Control,
+            )
+            .await
+            .unwrap();
+            cli.call(
+                &["add-package", "Beta", "--folder", out1.to_str().unwrap()],
+                None,
+                Error::Control,
+            )
+            .await
+            .unwrap();
+            cli.call(
+                &[
+                    "add",
+                    "https://one.example/a.bin",
+                    "--output",
+                    out1.join("a.bin").to_str().unwrap(),
+                ],
+                None,
+                Error::Control,
+            )
+            .await
+            .unwrap();
+            cli.call(
+                &[
+                    "add",
+                    "https://two.example/b.bin",
+                    "--output",
+                    out1.join("b.bin").to_str().unwrap(),
+                ],
+                None,
+                Error::Control,
+            )
+            .await
+            .unwrap();
+            cli.pkg_command(&["assign".into(), "Alpha".into(), "1".into()])
+                .await
+                .unwrap();
+            cli.pkg_command(&["assign".into(), "Beta".into(), "2".into()])
+                .await
+                .unwrap();
+            cli.pkg_command(&["rename".into(), "Alpha".into(), "Primary".into()])
+                .await
+                .unwrap();
+            cli.pkg_command(&["priority".into(), "Primary".into(), "3".into()])
+                .await
+                .unwrap();
+            cli.pkg_command(&[
+                "destination".into(),
+                out2.to_str().unwrap().into(),
+                "Primary".into(),
+            ])
+            .await
+            .unwrap();
+            cli.pkg_command(&["merge".into(), "Primary".into(), "Beta".into()])
+                .await
+                .unwrap();
+
+            let data = cli.refresh().await.unwrap();
+            assert_eq!(data.package_tree.len(), 1);
+            assert_eq!(data.package_tree[0].name, "Primary");
+            assert_eq!(data.package_tree[0].priority, 3);
+            assert_eq!(data.package_tree[0].jobs, vec![1, 2]);
+            assert!(data.jobs[&1].name.contains("out2"));
+        });
     }
 }

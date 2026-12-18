@@ -8,6 +8,8 @@ use iced::{
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Nav {
     Move(isize),
+    Collapse,
+    Expand,
     Toggle,
     All,
     FocusFilter,
@@ -45,6 +47,8 @@ pub fn map_with_focus(key: &Key, modifiers: Modifiers, editing_text: bool) -> Op
         Key::Named(Named::End) if modifiers.alt() => Nav::ReorderBottom,
         Key::Named(Named::ArrowDown) => Nav::Move(1),
         Key::Named(Named::ArrowUp) => Nav::Move(-1),
+        Key::Named(Named::ArrowLeft) => Nav::Collapse,
+        Key::Named(Named::ArrowRight) => Nav::Expand,
         Key::Named(Named::PageDown) => Nav::Move(10),
         Key::Named(Named::PageUp) => Nav::Move(-10),
         Key::Named(Named::Home) => Nav::Move(isize::MIN),

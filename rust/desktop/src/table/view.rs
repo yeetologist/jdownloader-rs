@@ -1,5 +1,5 @@
 use super::{
-    ACTIONS, Column, Group, Head, Item, LIST, Msg, Page, Table, controls, permille, split,
+    ACTIONS, Column, Group, Head, Item, LIST, Msg, Page, Table, controls, packages, permille, split,
 };
 use crate::{
     App, Message,
@@ -26,6 +26,7 @@ impl std::fmt::Display for Group {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::None => "No grouping",
+            Self::Package => "Group by package",
             Self::Folder => "Group by folder",
             Self::Kind => "Group by file type",
         })
@@ -73,7 +74,7 @@ impl App {
                         .into_iter()
                         .enumerate()
                         .map(|(i, item)| match item {
-                            Item::Head(head) => self.table.group_row(head),
+                            Item::Head(head) => self.table.group_row(&head),
                             Item::Job(job) => self.job_row(job, i),
                         }),
                 )
@@ -91,6 +92,9 @@ impl App {
         ];
         if self.table.options {
             main = main.push(self.table.options());
+        }
+        if let Some(banner) = packages::package_banner(&self.table.pkg) {
+            main = main.push(banner);
         }
         let main = main
             .push(header)
@@ -144,7 +148,7 @@ impl App {
                 (!table.filter.is_empty()).then(|| msg(Msg::Filter(String::new())))
             ),
             pick_list(
-                [Group::None, Group::Folder, Group::Kind],
+                [Group::None, Group::Package, Group::Folder, Group::Kind],
                 Some(table.group),
                 |g| msg(Msg::Group(g))
             )
@@ -171,7 +175,14 @@ impl App {
                 .on_press(msg(Msg::Invert)),
             small("Clear")
                 .style(button::subtle)
-                .on_press_maybe((count > 0).then_some(msg(Msg::Clear)))
+                .on_press_maybe((count > 0).then_some(msg(Msg::Clear))),
+            small("Move jobs").style(button::subtle).on_press_maybe(
+                (count > 0 && table.group == Group::Package).then(|| {
+                    msg(Msg::Pkg(packages::PkgMsg::StartDrag(
+                        crate::pkg_ui::DragItem::Jobs(table.selected.iter().copied().collect()),
+                    )))
+                })
+            )
         ]
         .spacing(6)
         .align_y(Center);
@@ -275,42 +286,89 @@ impl Table {
             .into()
     }
 
-    fn group_row(&self, head: Head) -> Element<'_, Message> {
+    fn group_row(&self, head: &Head) -> Element<'_, Message> {
         let key = head.key.clone();
         let count = head.ids.len();
-        let all = head.ids.iter().all(|id| self.selected.contains(id));
+        let all = !head.ids.is_empty() && head.ids.iter().all(|id| self.selected.contains(id));
         let label = if head.key.is_empty() {
             match self.group {
                 Group::Kind => "No extension".to_owned(),
+                Group::Package => "Unassigned".to_owned(),
                 _ => "No folder".to_owned(),
             }
         } else {
-            head.key
+            head.key.clone()
         };
         let toggle = msg(Msg::Collapse(key.clone()));
+        let renaming = self
+            .pkg
+            .rename
+            .as_ref()
+            .filter(|r| head.is_package && r.original == key);
+        let name_cell: Element<'_, Message> = if let Some(draft) = renaming {
+            row![
+                text_input("Package name", &draft.draft)
+                    .size(13)
+                    .width(180)
+                    .on_input(|v| msg(Msg::Pkg(packages::PkgMsg::RenameDraft(v))))
+                    .on_submit(msg(Msg::Pkg(packages::PkgMsg::CommitRename))),
+                button(text("Save").size(11))
+                    .padding([2, 6])
+                    .on_press(msg(Msg::Pkg(packages::PkgMsg::CommitRename))),
+                button(text("Cancel").size(11))
+                    .padding([2, 6])
+                    .style(button::subtle)
+                    .on_press(msg(Msg::Pkg(packages::PkgMsg::CancelRename))),
+            ]
+            .spacing(4)
+            .align_y(Center)
+            .into()
+        } else {
+            let prio = head
+                .priority
+                .filter(|&p| p != 0)
+                .map(|p| format!(" [{p:+}]"))
+                .unwrap_or_default();
+            container(
+                text(format!("{label}{prio}"))
+                    .size(14)
+                    .wrapping(text::Wrapping::None),
+            )
+            .width(Fill)
+            .clip(true)
+            .into()
+        };
+        let speed = crate::pkg_ui::format_speed(head.metrics.speed_bps);
+        let eta = crate::pkg_ui::format_eta(head.metrics.eta_secs);
+        let summary = if head.metrics.active_jobs > 0 {
+            format!("{count} files · {speed} · ETA {eta}")
+        } else {
+            format!("{count} files")
+        };
+        let key_chk = key.clone();
         let mut cells = row![
             checkbox(all)
                 .size(16)
-                .on_toggle(move |on| msg(Msg::CheckGroup(key.clone(), on))),
+                .on_toggle(move |on| msg(Msg::CheckGroup(key_chk.clone(), on))),
             button(text(if head.collapsed { "▸" } else { "▾" }).size(14))
                 .padding([2, 6])
                 .style(button::subtle)
                 .on_press(toggle.clone()),
-            container(text(label).size(14).wrapping(text::Wrapping::None))
-                .width(Fill)
-                .clip(true),
-            text(format!("{count} files"))
-                .size(12)
-                .width(self.widths.get(Column::State)),
+            name_cell,
+            text(summary).size(12).width(self.widths.get(Column::State)),
         ]
         .spacing(9)
         .align_y(Center);
         if self.shows(Column::Progress) {
             cells = cells.push(meter(
                 head.progress,
-                false,
+                head.metrics.total_jobs > 0
+                    && head.metrics.completed_jobs == head.metrics.total_jobs,
                 self.widths.get(Column::Progress),
             ));
+        }
+        if head.is_package {
+            cells = cells.push(self.package_row_actions(&key, head.priority.unwrap_or(0)));
         }
         let surface = container(cells)
             .padding([5, 8])
@@ -320,6 +378,72 @@ impl Table {
             });
         mouse_area(surface).on_double_click(toggle).into()
     }
+
+    fn package_row_actions(&self, name: &str, priority: i32) -> Element<'_, Message> {
+        let pkg = name.to_owned();
+        let drag_btn = if self.pkg.drag.is_some() {
+            button(text("Drop").size(11))
+                .padding([2, 6])
+                .style(button::primary)
+                .on_press(msg(Msg::Pkg(packages::PkgMsg::DropOnPackage(pkg.clone()))))
+        } else {
+            pkg_act(
+                "Drag",
+                packages::PkgMsg::StartDrag(crate::pkg_ui::DragItem::Package(pkg.clone())),
+            )
+        };
+        row![
+            drag_btn,
+            pkg_act("↑", packages::PkgMsg::MovePackage(pkg.clone(), "up")),
+            pkg_act("↓", packages::PkgMsg::MovePackage(pkg.clone(), "down")),
+            pkg_act(
+                "P+",
+                packages::PkgMsg::SetPriority(vec![pkg.clone()], (priority + 1).clamp(-3, 3))
+            ),
+            pkg_act("Ren", packages::PkgMsg::StartRename(pkg.clone())),
+            pkg_act("Dest", packages::PkgMsg::OpenDestination(vec![pkg.clone()])),
+            pkg_act("Merge", packages::PkgMsg::MergeSelected(pkg.clone())),
+            pkg_act("Split", packages::PkgMsg::SplitSelected(pkg.clone())),
+            pkg_act("Host", packages::PkgMsg::SplitByHost(pkg.clone())),
+            pkg_act("Pause", packages::PkgMsg::PausePackages(vec![pkg.clone()]))
+                .style(button::secondary),
+            pkg_act(
+                "Resume",
+                packages::PkgMsg::ResumePackages(vec![pkg.clone()])
+            )
+            .style(button::secondary),
+            pkg_act(
+                "Cancel",
+                packages::PkgMsg::RequestConfirm(crate::pkg_ui::PackageConfirm::Cancel(vec![
+                    pkg.clone()
+                ]))
+            )
+            .style(button::danger),
+            pkg_act(
+                "Unpkg",
+                packages::PkgMsg::RequestConfirm(crate::pkg_ui::PackageConfirm::DeletePackageOnly(
+                    vec![pkg.clone()]
+                ))
+            ),
+            pkg_act(
+                "Del",
+                packages::PkgMsg::RequestConfirm(
+                    crate::pkg_ui::PackageConfirm::DeletePackageAndJobs(vec![pkg])
+                )
+            )
+            .style(button::danger),
+        ]
+        .spacing(4)
+        .align_y(Center)
+        .into()
+    }
+}
+
+fn pkg_act(label: &'static str, m: packages::PkgMsg) -> button::Button<'static, Message> {
+    button(text(label).size(11))
+        .padding([2, 5])
+        .style(button::subtle)
+        .on_press(msg(Msg::Pkg(m)))
 }
 
 fn footer(page: &Page<'_>) -> Element<'static, Message> {

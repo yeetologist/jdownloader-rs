@@ -1,5 +1,6 @@
 pub mod controls;
 mod keys;
+pub mod packages;
 mod view;
 
 use crate::{
@@ -43,6 +44,7 @@ pub enum Column {
 pub enum Group {
     #[default]
     None,
+    Package,
     Folder,
     Kind,
 }
@@ -73,6 +75,7 @@ pub enum Msg {
     Toolbar(controls::ToolbarEvent),
     Context(u64, controls::ContextAction),
     QueueSubmitted(Result<String, crate::cli::Error>),
+    Pkg(packages::PkgMsg),
 }
 
 #[derive(Default)]
@@ -95,12 +98,16 @@ pub struct Table {
     pub toolbar: controls::ToolbarState,
     pub properties: Option<controls::PropertiesDraft>,
     pub widths: crate::layout::Widths,
+    pub pkg: packages::DownloadsPackageState,
 }
 
 struct Head {
     key: String,
     ids: Vec<u64>,
     progress: Option<u16>,
+    metrics: crate::pkg_ui::PackageMetrics,
+    priority: Option<i32>,
+    is_package: bool,
     collapsed: bool,
 }
 
@@ -140,7 +147,7 @@ fn split(name: &str) -> (&str, &str) {
 
 fn group_key(job: &Job, group: Group) -> Cow<'_, str> {
     match group {
-        Group::None => Cow::Borrowed(""),
+        Group::None | Group::Package => Cow::Borrowed(""),
         Group::Folder => Cow::Borrowed(split(&job.name).0),
         Group::Kind => Cow::Owned(
             split(&job.name)
@@ -184,11 +191,18 @@ impl Table {
         jobs
     }
 
+    pub fn load_collapsed(&mut self, state_dir: &std::path::Path) {
+        self.collapsed = crate::pkg_ui::PersistedUiState::load(state_dir).downloads_collapsed;
+    }
+
     fn items<'a>(&self, model: &'a Model) -> (Vec<Item<'a>>, usize) {
         let jobs = self.sorted(model);
         let total = jobs.len();
         if self.group == Group::None {
             return (jobs.into_iter().map(Item::Job).collect(), total);
+        }
+        if self.group == Group::Package {
+            return (self.package_items(model, &jobs), total);
         }
         let mut items = Vec::with_capacity(total);
         for chunk in jobs.chunk_by(|a, b| group_key(a, self.group) == group_key(b, self.group)) {
@@ -196,9 +210,13 @@ impl Table {
                 .first()
                 .map_or_else(String::new, |j| group_key(j, self.group).into_owned());
             let collapsed = self.collapsed.contains(&key);
+            let metrics = crate::pkg_ui::aggregate_jobs(chunk);
             items.push(Item::Head(Head {
                 ids: chunk.iter().map(|j| j.id).collect(),
-                progress: average(chunk),
+                progress: metrics.progress_permille.or_else(|| average(chunk)),
+                metrics,
+                priority: None,
+                is_package: false,
                 collapsed,
                 key,
             }));
@@ -207,6 +225,59 @@ impl Table {
             }
         }
         (items, total)
+    }
+
+    fn package_items<'a>(&self, model: &'a Model, jobs: &[&'a Job]) -> Vec<Item<'a>> {
+        let index = crate::pkg_ui::PackageIndex::from_tree(&model.data.package_tree);
+        let mut by_pkg: std::collections::BTreeMap<String, Vec<&'a Job>> =
+            std::collections::BTreeMap::new();
+        let mut unassigned: Vec<&'a Job> = Vec::new();
+        for &job in jobs {
+            if let Some(pkg) = index.by_job.get(&job.id) {
+                by_pkg.entry(pkg.clone()).or_default().push(job);
+            } else {
+                unassigned.push(job);
+            }
+        }
+        let mut items = Vec::with_capacity(jobs.len() + model.data.package_tree.len());
+        for node in &model.data.package_tree {
+            let members = by_pkg.remove(&node.name).unwrap_or_default();
+            if members.is_empty() && !self.filter.trim().is_empty() {
+                continue;
+            }
+            let collapsed = self.collapsed.contains(&node.name);
+            let metrics = crate::pkg_ui::aggregate_jobs(&members);
+            items.push(Item::Head(Head {
+                key: node.name.clone(),
+                ids: members.iter().map(|j| j.id).collect(),
+                progress: metrics.progress_permille,
+                metrics,
+                priority: Some(node.priority),
+                is_package: true,
+                collapsed,
+            }));
+            if !collapsed {
+                items.extend(members.into_iter().map(Item::Job));
+            }
+        }
+        if !unassigned.is_empty() {
+            let key = String::new();
+            let collapsed = self.collapsed.contains(&key);
+            let metrics = crate::pkg_ui::aggregate_jobs(&unassigned);
+            items.push(Item::Head(Head {
+                key,
+                ids: unassigned.iter().map(|j| j.id).collect(),
+                progress: metrics.progress_permille,
+                metrics,
+                priority: None,
+                is_package: false,
+                collapsed,
+            }));
+            if !collapsed {
+                items.extend(unassigned.into_iter().map(Item::Job));
+            }
+        }
+        items
     }
 
     fn visible<'a>(&self, model: &'a Model) -> Vec<(usize, &'a Job)> {
@@ -274,8 +345,10 @@ impl Table {
     }
 
     fn regroup(&mut self, group: Group) {
+        if self.group != group && group != Group::Package {
+            self.collapsed.clear();
+        }
         self.group = group;
-        self.collapsed.clear();
         self.page = 0;
     }
 
@@ -286,6 +359,22 @@ impl Table {
     }
 
     fn check_group(&mut self, model: &Model, key: &str, checked: bool) {
+        if self.group == Group::Package {
+            let index = crate::pkg_ui::PackageIndex::from_tree(&model.data.package_tree);
+            for job in self.sorted(model) {
+                if index.by_job.get(&job.id).map_or("", String::as_str) == key {
+                    self.check(job.id, checked);
+                }
+            }
+            if !key.is_empty() {
+                if checked {
+                    self.pkg.selected_packages.insert(key.to_owned());
+                } else {
+                    self.pkg.selected_packages.remove(key);
+                }
+            }
+            return;
+        }
         for job in self.sorted(model) {
             if group_key(job, self.group) == key {
                 self.check(job.id, checked);
@@ -431,6 +520,14 @@ fn snap(y: f32) -> Task<Message> {
 
 impl App {
     pub fn update_table(&mut self, msg: Msg) -> Task<Message> {
+        if let Msg::Pkg(pkg_msg) = msg {
+            return self.update_table_pkg(pkg_msg);
+        }
+        if let Msg::Collapse(key) = msg {
+            self.table.adjust(&self.model, Msg::Collapse(key));
+            packages::save_downloads_collapsed(&self.cli.state, &self.table.collapsed);
+            return Task::none();
+        }
         let table = &mut self.table;
         let model = &mut self.model;
         match msg {
@@ -459,7 +556,16 @@ impl App {
                 table.finish(model, id, action, result);
                 return self.send_next(action);
             }
-            Msg::Key(nav, shift) => return self.navigate(nav, shift),
+            Msg::Key(nav, shift) => {
+                if table.pkg.is_editing_text() {
+                    if nav == Nav::Escape {
+                        table.pkg.clear_transients();
+                        table.pkg.destination = None;
+                    }
+                    return Task::none();
+                }
+                return self.navigate(nav, shift);
+            }
             Msg::Toolbar(event) => {
                 table.toolbar.apply(&event);
                 return self.submit_toolbar_event(&event);
@@ -525,13 +631,14 @@ impl App {
                 };
             }
             Nav::Refresh => return self.refresh(),
-            Nav::FocusFilter
+            Nav::Collapse
+            | Nav::Expand
             | Nav::Rename
             | Nav::ReorderUp
             | Nav::ReorderDown
             | Nav::ReorderTop
-            | Nav::ReorderBottom
-            | Nav::ConfirmOrOpen => None,
+            | Nav::ReorderBottom => return self.navigate_package(nav),
+            Nav::FocusFilter | Nav::ConfirmOrOpen => None,
             Nav::Act(action) => {
                 let ids = table.targets(model, action).into();
                 return if table.queue(ids) {
@@ -542,6 +649,70 @@ impl App {
             }
         };
         offset.map_or_else(Task::none, snap)
+    }
+
+    fn navigate_package(&mut self, nav: Nav) -> Task<Message> {
+        let Some(id) = self.table.focus else {
+            return Task::none();
+        };
+        match nav {
+            Nav::Collapse if self.table.group != Group::None => {
+                if let Some(key) = self.focused_group_key(id)
+                    && self.table.collapsed.insert(key)
+                {
+                    packages::save_downloads_collapsed(&self.cli.state, &self.table.collapsed);
+                }
+            }
+            Nav::Expand if self.table.group != Group::None => {
+                if let Some(key) = self.focused_group_key(id)
+                    && self.table.collapsed.remove(&key)
+                {
+                    packages::save_downloads_collapsed(&self.cli.state, &self.table.collapsed);
+                }
+            }
+            Nav::Rename if self.table.group == Group::Package => {
+                if let Some(pkg) =
+                    crate::pkg_ui::PackageIndex::from_tree(&self.model.data.package_tree)
+                        .by_job
+                        .get(&id)
+                        .cloned()
+                {
+                    return self.update_table_pkg(packages::PkgMsg::StartRename(pkg));
+                }
+            }
+            Nav::ReorderUp | Nav::ReorderDown | Nav::ReorderTop | Nav::ReorderBottom
+                if self.table.group == Group::Package =>
+            {
+                if let Some(pkg) =
+                    crate::pkg_ui::PackageIndex::from_tree(&self.model.data.package_tree)
+                        .by_job
+                        .get(&id)
+                        .cloned()
+                {
+                    let dir = match nav {
+                        Nav::ReorderUp => "up",
+                        Nav::ReorderDown => "down",
+                        Nav::ReorderTop => "top",
+                        _ => "bottom",
+                    };
+                    return self.update_table_pkg(packages::PkgMsg::MovePackage(pkg, dir));
+                }
+            }
+            _ => (),
+        }
+        Task::none()
+    }
+
+    fn focused_group_key(&self, id: u64) -> Option<String> {
+        if self.table.group == Group::Package {
+            let index = crate::pkg_ui::PackageIndex::from_tree(&self.model.data.package_tree);
+            return Some(index.by_job.get(&id).cloned().unwrap_or_default());
+        }
+        self.model
+            .data
+            .jobs
+            .get(&id)
+            .map(|job| group_key(job, self.table.group).into_owned())
     }
 
     fn apply_context_action(&mut self, id: u64, action: controls::ContextAction) -> Task<Message> {
@@ -1021,5 +1192,72 @@ mod tests {
         table.step(&model, isize::MAX, false);
         assert_eq!(table.page, page.count - 1);
         assert!(started.elapsed() < std::time::Duration::from_secs(2));
+    }
+
+    #[test]
+    fn package_grouping_persists_collapse_computes_metrics_and_scales_to_10k() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut model = Model::default();
+        let mut tree = Vec::with_capacity(100);
+        for p in 0..100u64 {
+            let mut members = Vec::with_capacity(100);
+            for j in 0..100u64 {
+                let id = p * 100 + j + 1;
+                members.push(id);
+                let running = p == 0 && j < 2;
+                model.data.jobs.insert(
+                    id,
+                    Job {
+                        id,
+                        name: format!("/tmp/pkg-{p:03}/file-{j:03}.bin"),
+                        state: if running { "Running" } else { "Queued" }.into(),
+                        detail: String::new(),
+                        progress: running.then_some(500),
+                        done_bytes: if running { 500 } else { 0 },
+                        total_bytes: Some(1_000),
+                        speed_bps: if running { 100 } else { 0 },
+                    },
+                );
+            }
+            tree.push(crate::pkg_ui::PackageNodeDto {
+                name: format!("Pkg-{p:03}"),
+                folder: std::path::PathBuf::from(format!("/tmp/pkg-{p:03}")),
+                priority: if p == 0 { 2 } else { 0 },
+                position: usize::try_from(p).unwrap(),
+                jobs: members,
+            });
+        }
+        model.data.package_tree = tree;
+
+        let mut table = Table::default();
+        table.regroup(Group::Package);
+        let page = table.rows(&model);
+        assert_eq!(page.total, 10_000);
+        assert!(page.items.len() <= PAGE);
+        match &page.items[0] {
+            Item::Head(head) => {
+                assert_eq!(head.key, "Pkg-000");
+                assert_eq!(head.priority, Some(2));
+                assert_eq!(head.metrics.active_jobs, 2);
+                assert_eq!(head.metrics.speed_bps, 200);
+                assert_eq!(head.metrics.eta_secs, Some(495));
+            }
+            Item::Job(_) => panic!("expected package head first"),
+        }
+
+        table.adjust(&model, Msg::Collapse("Pkg-000".into()));
+        packages::save_downloads_collapsed(dir.path(), &table.collapsed);
+
+        let mut reloaded = Table::default();
+        reloaded.load_collapsed(dir.path());
+        reloaded.regroup(Group::Package);
+        assert!(reloaded.collapsed.contains("Pkg-000"));
+        let page2 = reloaded.rows(&model);
+        assert!(matches!(&page2.items[0], Item::Head(h) if h.key == "Pkg-000" && h.collapsed));
+        assert!(matches!(&page2.items[1], Item::Head(h) if h.key == "Pkg-001"));
+
+        reloaded.check_group(&model, "Pkg-001", true);
+        assert_eq!(reloaded.selected.len(), 100);
+        assert!(reloaded.pkg.selected_packages.contains("Pkg-001"));
     }
 }

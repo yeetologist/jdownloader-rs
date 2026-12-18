@@ -335,6 +335,7 @@ impl App {
                 provider_chip(&st.provider, "bunkr", "Bunkr"),
                 provider_chip(&st.provider, "pixeldrain", "Pixeldrain"),
                 provider_chip(&st.provider, "filester", "Filester"),
+                provider_chip(&st.provider, "cyberfile", "CyberFile"),
                 integrity_chip(&st.integrity, "", "Any integrity"),
                 integrity_chip(&st.integrity, "verified-sha256", "SHA-256"),
                 integrity_chip(&st.integrity, "unverified", "Unverified"),

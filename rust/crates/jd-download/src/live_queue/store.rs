@@ -65,10 +65,13 @@ fn checked(path: &Path) -> Result<&str> {
 enum Access {
     Shared(Arc<str>),
     Held {
+        name: Arc<str>,
         db: Database,
         _lock: Arc<(File, OwnedMutexGuard<()>)>,
     },
 }
+
+const WAL_LIMIT: u64 = 1 << 20;
 
 #[derive(Clone)]
 pub struct LiveQueueStore {
@@ -151,12 +154,24 @@ impl LiveQueueStore {
         match apply(&tx).await {
             Ok(value) => {
                 tx.commit().await?;
+                self.compact(&conn).await;
                 Ok(value)
             }
             Err(error) => {
                 tx.finish().await?;
                 Err(error)
             }
+        }
+    }
+
+    async fn compact(&self, conn: &Connection) {
+        let (Access::Shared(name) | Access::Held { name, .. }) = &self.access;
+        let wal = PathBuf::from(format!("{name}-wal"));
+        if !std::fs::metadata(&wal).is_ok_and(|m| m.len() > WAL_LIMIT) {
+            return;
+        }
+        if let Ok(mut rows) = conn.query("PRAGMA wal_checkpoint(TRUNCATE)", ()).await {
+            while let Ok(Some(_)) = rows.next().await {}
         }
     }
 
@@ -501,6 +516,7 @@ impl LiveQueueStore {
         let db = Builder::new_local(name).build().await?;
         let store = Self {
             access: Access::Held {
+                name: Arc::from(name),
                 db,
                 _lock: Arc::new((file, held)),
             },

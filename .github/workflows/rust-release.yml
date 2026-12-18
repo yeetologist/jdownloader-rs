@@ -19,6 +19,9 @@ jobs:
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
+            /.github/workflows/rust.yml
+            /.github/workflows/rust-release.yml
+            /flake.nix
             /flake.lock
             /rust/
             /svn_trunk/ressourcen/license.txt

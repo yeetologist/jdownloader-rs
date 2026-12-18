@@ -171,6 +171,10 @@ impl Live {
         })
     }
 
+    pub(crate) fn is_forced(&self, job: JobId) -> bool {
+        self.view().forced.contains(&job)
+    }
+
     pub(crate) fn priority(&self, job: JobId, bindings: &HashMap<JobId, Package>) -> i32 {
         let view = self.view();
         if view.forced.contains(&job) {

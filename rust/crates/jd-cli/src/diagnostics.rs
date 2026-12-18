@@ -286,6 +286,11 @@ impl Failure {
             Error::Destination(destination::Error::Occupied { .. }) => {
                 Self::new(Category::Destination, "occupied")
             }
+            Error::Exists(_) => Self::new(Category::Destination, "exists"),
+            Error::Skipped(_) => Self::new(Category::Destination, "skipped"),
+            Error::Destination(destination::Error::Replaced(_)) => {
+                Self::new(Category::Destination, "replaced")
+            }
             Error::Destination(_) => Self::new(Category::Storage, "-"),
             Error::Integrity(e) => Self::integrity(e),
             Error::Expected(e) => {

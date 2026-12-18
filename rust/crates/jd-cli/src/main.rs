@@ -5,6 +5,7 @@ mod commands;
 mod daemon;
 mod diagnostics;
 mod engine;
+mod existing;
 mod history;
 mod legacy_import;
 mod live_queue;
@@ -91,6 +92,14 @@ enum Error {
     QueueBusy,
     #[error("one or more downloads failed")]
     Failed,
+    #[error("{} already exists and was kept; decide with `jd-cli conflicts`", .0.display())]
+    Exists(PathBuf),
+    #[error("{} already exists and was kept; skipped by the existing-file policy", .0.display())]
+    Skipped(PathBuf),
+    #[error("conflict: {0}")]
+    Conflict(&'static str),
+    #[error(transparent)]
+    Conflicts(#[from] jd_download::conflicts::Error),
     #[error("expected an HTTP or HTTPS URL without credentials")]
     Url,
     #[error("expected a file path with a UTF-8 filename")]
@@ -197,6 +206,19 @@ fn reserve(path: &Path) -> Result<Reservation, Error> {
     Ok(root.reserve(name, Collision::Fail)?)
 }
 
+fn reserve_replacing(
+    path: &Path,
+    confirmed: jd_download::conflicts::Identity,
+) -> Result<Reservation, Error> {
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or(Error::Path)?;
+    let parent = path.parent().ok_or(Error::Path)?;
+    let root = Root::approve_trusted(env::current_dir()?.join(parent))?;
+    Ok(root.reserve_replacing(name, confirmed)?)
+}
+
 fn length(response: &Response<impl Read>) -> Result<u64, Error> {
     if response.status() != StatusCode::OK {
         return Err(Error::Status(response.status()));
@@ -300,6 +322,16 @@ fn run() -> Result<(), Error> {
             .enable_all()
             .build()?
             .block_on(media::run_command(&root, cmd));
+    }
+    if let Some((state, request)) = existing::parse_command(&raw_args)? {
+        let root = match state {
+            Some(dir) => dir,
+            None => env::current_dir()?.join(".jd-state"),
+        };
+        return tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(existing::run_command(&root, request));
     }
     if let Some((state, request)) = engine::parse_command(&raw_args)? {
         let root = match state {

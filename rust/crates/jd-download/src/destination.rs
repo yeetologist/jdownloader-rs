@@ -1,4 +1,5 @@
 use crate::{
+    conflicts::{Existing, Identity},
     publish::{self, Collision, NameError, PublishErrorKind, validate_name},
     staging::{self, Stage},
 };
@@ -19,6 +20,7 @@ pub enum Error {
     Inspect { path: PathBuf, source: io::Error },
     InvalidName(NameError),
     Occupied { path: PathBuf, attempts: u32 },
+    Replaced(PathBuf),
 }
 
 impl fmt::Display for Error {
@@ -35,6 +37,11 @@ impl fmt::Display for Error {
             Self::Occupied { path, attempts } => write!(
                 f,
                 "destination unavailable after {attempts} attempt(s): {}",
+                path.display()
+            ),
+            Self::Replaced(path) => write!(
+                f,
+                "the file confirmed for replacement changed; kept {}",
                 path.display()
             ),
         }
@@ -111,6 +118,7 @@ impl Root {
                 let slot = Reservation {
                     path: path.clone(),
                     name: leaf,
+                    replace: None,
                 };
                 match path.symlink_metadata() {
                     Ok(_) => (),
@@ -129,6 +137,24 @@ impl Root {
     }
 }
 
+impl Root {
+    pub fn reserve_replacing(&self, name: &str, confirmed: Identity) -> Result<Reservation, Error> {
+        validate_name(name).map_err(Error::InvalidName)?;
+        check_directory(self.path())?;
+        let path = self.0.join(name);
+        if !claims().insert(path.clone()) {
+            return Err(Error::Occupied { path, attempts: 1 });
+        }
+        let slot = Reservation {
+            path,
+            name: name.to_owned(),
+            replace: Some(confirmed),
+        };
+        slot.confirm()?;
+        Ok(slot)
+    }
+}
+
 fn candidate(name: &str, suffix: u16) -> String {
     if suffix == 0 {
         return name.to_owned();
@@ -144,6 +170,7 @@ fn candidate(name: &str, suffix: u16) -> String {
 pub struct Reservation {
     path: PathBuf,
     name: String,
+    replace: Option<Identity>,
 }
 
 impl Reservation {
@@ -155,6 +182,47 @@ impl Reservation {
     #[must_use]
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    #[must_use]
+    pub fn replaces(&self) -> Option<Identity> {
+        self.replace
+    }
+
+    fn confirm(&self) -> Result<(), Error> {
+        let current = Existing::of(&self.path).map_err(|source| Error::Inspect {
+            path: self.path.clone(),
+            source,
+        })?;
+        match (current, self.replace) {
+            (Existing::Absent, _) => Ok(()),
+            (Existing::File(found), Some(confirmed)) if found == confirmed => Ok(()),
+            _ => Err(Error::Replaced(self.path.clone())),
+        }
+    }
+
+    pub fn publish(&self, sealed: tempfile::NamedTempFile) -> Result<PathBuf, Error> {
+        let current = match self.replace {
+            None => Existing::Absent,
+            Some(_) => Existing::of(&self.path).map_err(|source| Error::Inspect {
+                path: self.path.clone(),
+                source,
+            })?,
+        };
+        match (current, self.replace) {
+            (Existing::Absent, _) => publish::publish(sealed, &self.name, Collision::Fail)
+                .map_err(|failure| Error::Publish(failure.kind)),
+            (Existing::File(found), Some(confirmed)) if found == confirmed => {
+                sealed
+                    .persist(&self.path)
+                    .map_err(|failure| Error::Inspect {
+                        path: self.path.clone(),
+                        source: failure.error,
+                    })?;
+                Ok(self.path.clone())
+            }
+            _ => Err(Error::Replaced(self.path.clone())),
+        }
     }
 
     pub fn stage(self, expected: u64) -> Result<Staged, Error> {
@@ -210,7 +278,6 @@ impl Staged {
 
     pub fn publish(self) -> Result<PathBuf, Error> {
         let sealed = self.stage.seal(self.expected).map_err(Error::Stage)?;
-        publish::publish(sealed, self.reservation.name(), Collision::Fail)
-            .map_err(|failure| Error::Publish(failure.kind))
+        self.reservation.publish(sealed)
     }
 }

@@ -9,7 +9,6 @@ use std::{
 
 pub const FILE: &str = "waits.json";
 pub const VERSION: u8 = 1;
-pub const MAX_WAIT: Duration = Duration::from_hours(24);
 pub const RETRY_BUDGET: u32 = 5;
 pub const BUDGET_WAIT: Duration = Duration::from_mins(30);
 const MAX_BYTES: u64 = 8 * 1024 * 1024;
@@ -93,7 +92,6 @@ impl Wait {
         };
         scope
             && self.until_ms >= self.since_ms
-            && u128::from(self.until_ms - self.since_ms) <= MAX_WAIT.as_millis()
             && self.detail.len() <= MAX_DETAIL
             && self
                 .detail
@@ -242,12 +240,12 @@ impl Waits {
             if retries > RETRY_BUDGET {
                 deferral = Deferral {
                     cause: Cause::FileUnavailable,
-                    wait: BUDGET_WAIT,
+                    wait: BUDGET_WAIT.max(deferral.wait),
                 };
                 retries = 0;
             }
         }
-        let wait = u64::try_from(deferral.wait.min(MAX_WAIT).as_millis()).unwrap_or(0);
+        let wait = u64::try_from(deferral.wait.as_millis()).unwrap_or(u64::MAX);
         let scope = if deferral.cause.host_wide() {
             Scope::Host(host.to_ascii_lowercase())
         } else {
@@ -351,10 +349,7 @@ pub fn status(provider: Provider, code: u16) -> Option<Deferral> {
 pub fn with_retry_after(deferral: Deferral, retry_after: Option<Duration>) -> Deferral {
     Deferral {
         cause: deferral.cause,
-        wait: deferral
-            .wait
-            .max(retry_after.unwrap_or_default())
-            .min(MAX_WAIT),
+        wait: deferral.wait.max(retry_after.unwrap_or_default()),
     }
 }
 

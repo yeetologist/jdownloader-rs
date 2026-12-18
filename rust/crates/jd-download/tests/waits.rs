@@ -1,4 +1,4 @@
-use jd_download::waits::{self, BUDGET_WAIT, Cause, Deferral, MAX_WAIT, Provider, Scope, Waits};
+use jd_download::waits::{self, BUDGET_WAIT, Cause, Deferral, Provider, Scope, Waits};
 use std::{fs, time::Duration};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -50,8 +50,8 @@ fn java_status_tables_choose_scope_and_wait() {
         Duration::from_mins(15)
     );
     assert_eq!(
-        waits::with_retry_after(base, Some(Duration::from_secs(u64::MAX / 4))).wait,
-        MAX_WAIT
+        waits::with_retry_after(base, Some(Duration::from_hours(72))).wait,
+        Duration::from_hours(72)
     );
 }
 
@@ -145,11 +145,8 @@ fn corrupt_or_future_state_is_reported_not_ignored() -> TestResult {
     assert_eq!(fs::read(root.join(waits::FILE))?, b"{");
     fs::write(root.join(waits::FILE), r#"{"version":2,"entries":[]}"#)?;
     assert!(matches!(Waits::load(root), Err(waits::Error::Version(2))));
-    let long = format!(
-        r#"{{"version":1,"entries":[{{"scope":{{"job":1}},"cause":"connection","since_ms":0,"until_ms":{},"detail":"x"}}]}}"#,
-        MAX_WAIT.as_millis() + 1
-    );
-    fs::write(root.join(waits::FILE), long)?;
+    let backwards = r#"{"version":1,"entries":[{"scope":{"job":1},"cause":"connection","since_ms":5,"until_ms":4,"detail":"x"}]}"#;
+    fs::write(root.join(waits::FILE), backwards)?;
     assert!(matches!(Waits::load(root), Err(waits::Error::Corrupt)));
     fs::remove_file(root.join(waits::FILE))?;
     assert_eq!(Waits::load(root)?, Waits::default());
@@ -178,5 +175,32 @@ fn ten_thousand_waits_persist_and_answer_lookups() -> TestResult {
         lookups.elapsed()
     );
     assert_eq!(blocked, 10_000);
+    Ok(())
+}
+
+#[test]
+fn server_deadlines_are_never_shortened() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let now = waits::now_ms();
+    let three_days = Duration::from_hours(72);
+    let throttled = waits::with_retry_after(waits::retry(), Some(three_days));
+    Waits::update(root, |list| {
+        for _ in 0..5 {
+            list.defer(4, "h.test", waits::retry(), "retry", now);
+        }
+        list.defer(4, "h.test", throttled, "retry", now);
+        list.defer(5, "h.test", throttled, "retry", now);
+    })?;
+    let list = Waits::load(root)?;
+    let budget = list
+        .blocking(4, "h.test", now)
+        .map(|w| (w.cause, w.remaining(now)));
+    assert_eq!(budget, Some((Cause::FileUnavailable, three_days)));
+    let single = list
+        .blocking(5, "h.test", now)
+        .map(|w| (w.cause, w.remaining(now)));
+    assert_eq!(single, Some((Cause::Retry, three_days)));
+    assert_eq!(list.next_due(now), Some(three_days));
     Ok(())
 }

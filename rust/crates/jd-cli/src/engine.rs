@@ -71,6 +71,9 @@ fn bunkr_page(error: &Error) -> bool {
 fn provider_wait(error: &Error) -> Option<Deferral> {
     match error {
         Error::GoFile(gofile::Error::RateLimited) => Some(waits::retry()),
+        Error::GoFile(gofile::Error::Throttled(wait)) => {
+            Some(waits::with_retry_after(waits::retry(), Some(*wait)))
+        }
         Error::Pixeldrain(pixeldrain::Error::RateLimited) => Some(waits::temporary()),
         Error::Pixeldrain(pixeldrain::Error::Blocked) => Some(waits::host_blocked()),
         Error::Filester(filester::Error::RateLimited) => waits::status(Provider::Filester, 429),

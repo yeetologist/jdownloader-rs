@@ -402,7 +402,7 @@ impl Error {
             Self::GoFile(GoFile::Password) => 34,
             Self::GoFile(GoFile::Empty) => 35,
             Self::GoFile(GoFile::Missing) => 36,
-            Self::GoFile(GoFile::RateLimited) => 37,
+            Self::GoFile(GoFile::RateLimited | GoFile::Throttled(_)) => 37,
             Self::GoFile(GoFile::Limit) => 38,
             Self::GoFile(GoFile::Page) => 39,
             Self::GoFile(GoFile::Flagged) => 40,

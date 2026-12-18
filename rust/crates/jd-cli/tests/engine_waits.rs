@@ -295,6 +295,34 @@ fn host_cooldown_blocks_same_host_and_honours_longer_retry_after() -> TestResult
 }
 
 #[test]
+fn server_deadlines_beyond_a_day_are_kept_across_runs() -> TestResult {
+    let (dir, server) = setup()?;
+    let root = dir.path();
+    server.set(
+        "/later.bin",
+        "503 Service Unavailable\r\nRetry-After: 172800",
+    );
+    let later = add(root, &server, "later.bin")?;
+    let start = run(root, &["start", "--defer"])?;
+    assert!(start.contains(&format!("{later} Queued")), "{start}");
+    let entry = waits(root)?["waits"][0].clone();
+    assert_eq!(entry["cause"], "file-unavailable");
+    assert!(
+        entry["remaining_secs"]
+            .as_u64()
+            .is_some_and(|s| (172_700..=172_800).contains(&s)),
+        "{entry}"
+    );
+    let held = run(root, &["start", "--defer"])?;
+    assert!(
+        held.contains(&format!("{later} Waiting file-unavailable")),
+        "{held}"
+    );
+    assert_eq!(server.hits("/later.bin"), 1);
+    Ok(())
+}
+
+#[test]
 fn one_shot_start_keeps_terminal_failures_and_never_creates_waits() -> TestResult {
     let (dir, server) = setup()?;
     let root = dir.path();

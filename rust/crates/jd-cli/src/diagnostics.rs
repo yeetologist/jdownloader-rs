@@ -248,7 +248,9 @@ impl Failure {
             Error::Get(kind) => Self::new(Category::Network, format!("io-{kind:?}")),
             Error::PageRequest(e) | Error::Io(e) => Self::io(e),
             Error::GoFile(
-                jd_download::gofile::Error::Request | jd_download::gofile::Error::RateLimited,
+                jd_download::gofile::Error::Request
+                | jd_download::gofile::Error::RateLimited
+                | jd_download::gofile::Error::Throttled(_),
             )
             | Error::Pixeldrain(
                 jd_download::pixeldrain::Error::Request

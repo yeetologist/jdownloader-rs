@@ -293,6 +293,9 @@ impl PersistedLinkPackages {
     }
 
     pub fn prune(&mut self, links: &[Link]) {
+        if self.assignments.is_empty() {
+            return;
+        }
         let valid: BTreeSet<u64> = links.iter().map(|l| l.id).collect();
         self.assignments.retain(|id, _| valid.contains(id));
     }

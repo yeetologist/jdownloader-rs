@@ -206,6 +206,71 @@ def real_queue(env, home, n):
     return cli
 
 
+
+def scan_row_boxes(s, x0, x1, y0, y1, bg):
+    w = x1 - x0
+    h = y1 - y0
+    buf = s.pixels(x0, y0, w, h)
+    cols = []
+    for x in range(w):
+        hit = 0
+        for y in range(h):
+            i = (y * w + x) * 4
+            if abs(buf[i + 2] - bg[0]) + abs(buf[i + 1] - bg[1]) + abs(buf[i] - bg[2]) > 22:
+                hit += 1
+        cols.append(hit >= 3)
+    segs = []
+    in_seg = False
+    sx = 0
+    for x, v in enumerate(cols):
+        if v and not in_seg:
+            in_seg = True
+            sx = x
+        elif not v and in_seg:
+            if x - sx >= 8:
+                segs.append((x0 + sx, x0 + x))
+            in_seg = False
+    if in_seg and w - sx >= 8:
+        segs.append((x0 + sx, x0 + w))
+    return segs
+
+
+def locate_downloads_group_pick(s):
+    px = s.pixels(10, 250, 1, 1)
+    bg = (px[2], px[1], px[0])
+    boxes = scan_row_boxes(s, 200, 480, 236, 266, bg)
+    for x0, x1 in boxes:
+        if x1 - x0 >= 100:
+            return (x0 + x1) // 2, x0, x1 - x0
+    return 320, 245, 150
+
+
+def locate_inbox_group_toggle(s):
+    px = s.pixels(10, 187, 1, 1)
+    bg = (px[2], px[1], px[0])
+    boxes = scan_row_boxes(s, 0, 900, 174, 200, bg)
+    sub_tabs = [(x0, x1) for x0, x1 in boxes if x1 - x0 >= 40]
+    if not sub_tabs:
+        raise RuntimeError("LinkGrabber sub-tab bar not found")
+    after = sub_tabs[-1][1]
+    return after + 36, (after + 4, 179, 28, 18)
+
+
+def pixel_diff(a, b):
+    return sum(1 for x, y in zip(a, b) if abs(x - y) > 8)
+
+
+def find_menu_span(before, after, w, h, y0):
+    ys = [
+        y0 + y
+        for y in range(h)
+        if before[y * w * 4 : (y + 1) * w * 4] != after[y * w * 4 : (y + 1) * w * 4]
+    ]
+    if not ys:
+        raise RuntimeError("group dropdown menu did not open")
+    return min(ys), max(ys)
+
+
 def exercise(s, n, samples, cli, move, change, log):
     if n:
         for i in range(samples + 1):
@@ -220,14 +285,28 @@ def exercise(s, n, samples, cli, move, change, log):
         for i in range(samples + 1):
             change("check_job", (27, 322, 18, 17), warm=i == 0)
             change("uncheck_job", (27, 322, 18, 17), warm=i == 0)
-        move(400, 250)
-        change("open_groups", (380, 276, 80, 36))
-        move(400, 305)
+        pick_x, pick_left, pick_w = locate_downloads_group_pick(s)
+        menu_before = s.pixels(pick_left, 268, pick_w, 130)
+        move(pick_x, 250)
+        change("open_groups", (pick_left + 10, 276, min(80, pick_w - 20), 36))
+        menu_after = s.pixels(pick_left, 268, pick_w, 130)
+        y_top, y_bot = find_menu_span(menu_before, menu_after, pick_w, 130, 268)
+        option_count = 4 if (y_bot - y_top) >= 88 else 3
+        folder_idx = 2 if option_count == 4 else 1
+        y_folder = y_top + (y_bot - y_top) * (2 * folder_idx + 1) // (2 * option_count)
+        move(pick_x, y_folder)
         change("folder", (28, 320, 120, 20))
         move(63, 327)
+        before_fold = s.pixels(25, 360, 140, 24)
+        folded = None
         for i in range(samples + 1):
             change("fold", (25, 360, 140, 24), warm=i == 0)
+            if i == 0:
+                folded = s.pixels(25, 360, 140, 24)
             change("unfold", (25, 360, 140, 24), warm=i == 0)
+        after_unfold = s.pixels(25, 360, 140, 24)
+        if pixel_diff(before_fold, folded) == 0 or pixel_diff(after_unfold, before_fold) >= pixel_diff(folded, before_fold):
+            raise RuntimeError("folder unfold did not restore state")
     tabs = (22, 178, 88, 23)
     for i in range(samples + 1):
         move(235, 136)
@@ -251,20 +330,43 @@ def exercise(s, n, samples, cli, move, change, log):
             raise RuntimeError("wrong queue target")
         log("verified", jobs=n + 1)
         return
-    move(465, 187)
-    change("group", (383, 180, 16, 15))
+    group_x, group_marker = locate_inbox_group_toggle(s)
+    move(group_x, 187)
+    before_group_cb = s.pixels(*group_marker)
+    before_group_list = s.pixels(32, 480, 500, 100)
+    change("group", group_marker)
+    if s.pixels(32, 480, 500, 100) == before_group_list:
+        raise RuntimeError("group toggle did not switch LinkGrabber to package grouping")
+    grouped_cb = s.pixels(*group_marker)
     move(105, 494)
+    before_collapse = s.pixels(40, 520, 60, 42)
+    collapsed = None
     for i in range(samples + 1):
         change("collapse", (40, 520, 60, 42), warm=i == 0)
+        if i == 0:
+            collapsed = s.pixels(40, 520, 60, 42)
         change("expand", (40, 520, 60, 42), warm=i == 0)
-    move(465, 187)
-    change("ungroup", (383, 180, 16, 15))
+    after_expand = s.pixels(40, 520, 60, 42)
+    if pixel_diff(before_collapse, collapsed) == 0 or pixel_diff(after_expand, before_collapse) >= pixel_diff(collapsed, before_collapse):
+        raise RuntimeError("package expand did not restore state")
+    move(group_x, 187)
+    change("ungroup", group_marker)
+    after_ungroup = s.pixels(*group_marker)
+    if pixel_diff(after_ungroup, before_group_cb) >= pixel_diff(grouped_cb, before_group_cb):
+        raise RuntimeError("ungroup did not restore checkbox state")
     move(400, 412)
     s.send()
     time.sleep(0.15)
+    before_type = s.pixels(1110, 402, 138, 18)
+    typed = None
     for i in range(samples + 1):
         change("type", (1110, 402, 138, 18), 41, warm=i == 0)
+        if i == 0:
+            typed = s.pixels(1110, 402, 138, 18)
         change("erase", (1110, 402, 138, 18), 22, warm=i == 0)
+    after_erase = s.pixels(1110, 402, 138, 18)
+    if pixel_diff(before_type, typed) == 0 or pixel_diff(after_erase, before_type) >= pixel_diff(typed, before_type):
+        raise RuntimeError("search erase did not restore state")
     move(430, 538)
     change("wheel", (60, 483, 153, 80), 5)
     change("reverse", (60, 483, 153, 80), 4)
@@ -272,6 +374,7 @@ def exercise(s, n, samples, cli, move, change, log):
     t = clock()
     frame = t
     sent = 0
+    frames = 0
     while clock() - t < 2.3:
         if sent < 120 and clock() - t >= sent / 60:
             s.send(5 if (sent // 6) % 2 == 0 else 4)
@@ -282,7 +385,10 @@ def exercise(s, n, samples, cli, move, change, log):
             log("frame", ms=round((now - frame) * 1000, 2), at=round(now - t, 3))
             frame = now
             prev = current
+            frames += 1
         time.sleep(0.001)
+    if frames == 0:
+        raise RuntimeError("scroll loop observed zero frame changes")
 
 
 def run(s, p, n, active, samples, start, out, home, cli):

@@ -133,6 +133,28 @@ jd-cli remove-package Papers
 
 Renames preserve job bindings. Priority changes apply to bound jobs; folder changes only apply to future jobs. `unbind` takes a job ID, not an inbox position. Only empty packages can be removed.
 
+## Collection rules, file pass and duplicates
+
+```sh
+jd-cli collection import rules.json --dry-run
+jd-cli collection import rules.json
+jd-cli collection rules
+jd-cli collection move tiny 1
+jd-cli collection disable tiny
+jd-cli collection rollback
+jd-cli collection preview https://example.test/a.zip --name a.zip --size 2048
+jd-cli check 3
+jd-cli collection explain 3
+jd-cli collection confirm --dry-run
+jd-cli collection state
+```
+
+`collection-ruleset.json` (schema 2) holds ordered Packagizer rules, deny filters and accept exceptions. It is evaluated after the desktop editor's `collection-rules.json` and imported Java rules. Conditions are ANDed unless `match_any` is set. Regular expressions use the linear-time `regex` crate with size limits; templates such as `<jd:orgfilename:1>` take bounded captures. Import accepts schema 2, library bundles (schema 1) and desktop editor bundles. It validates every rule, prints a diff and keeps the previous document for a one-step `rollback`. Edits apply to the next command without a restart.
+
+`grab` applies URL rules. `check ID` records the file name, size and availability in `collection.db` and runs the file pass: accept exceptions, deny filters on size, type or name, then Packagizer. A link filtered by the file pass stays at its inbox position, appears in `filtered` and is skipped by `add-links` until `restore-filtered`, which bypasses only that rule. `clear-filtered` removes such links from the inbox. A Packagizer `extraction` action overrides `start --extract` for that job. `collection confirm` queues only links whose matching rule explicitly sets `auto_confirm`, that were checked available, are not filtered and have no strong duplicate.
+
+Duplicate identity uses a trusted SHA-256, then a stable Pixeldrain or Filester file ID, then the URL without its fragment (query and scheme kept). A link whose identity matches a queued or completed job is moved to `filtered` as `Duplicate` and can be restored. Matching file names and sizes are reported only as hints. `collection state` prints a versioned JSON view of the inbox, facts, filtered entries, duplicate matches, queue and history records, and rules for other tools.
+
 ## Local monitoring and archive extraction
 
 `jd-cli serve 0` prints an available IPv4 loopback address; specify a port instead of zero for a fixed address. Use a local HTTP/1.1 client with the printed address for `GET /status`, `GET /events` or `GET /subscribe` (server-sent events). This read-only interface has no authentication. Use it only on a trusted machine. Browser-originated requests are rejected. `serve PORT --start` drains one queue snapshot with default limits and exits when done. It does not watch for new jobs or install a system service.

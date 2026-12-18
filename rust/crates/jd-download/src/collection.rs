@@ -1,6 +1,9 @@
 pub mod clipboard;
 pub mod conditions;
+pub mod document;
 pub mod engine;
+pub mod facts;
+pub mod identity;
 pub mod rules;
 pub mod store;
 

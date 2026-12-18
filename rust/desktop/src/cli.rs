@@ -214,6 +214,15 @@ impl Cli {
     }
 
     #[cfg(test)]
+    pub(crate) fn for_test(root: &std::path::Path) -> Self {
+        let path = PathBuf::from(env::var_os("JD_DESKTOP_TEST_CLI").unwrap_or_default());
+        Self {
+            path: path.canonicalize().unwrap_or(path),
+            ..Self::isolated(root)
+        }
+    }
+
+    #[cfg(test)]
     pub fn isolated(root: &std::path::Path) -> Self {
         Self {
             path: root.join("unused"),

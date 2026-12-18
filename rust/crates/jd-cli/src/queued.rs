@@ -86,6 +86,10 @@ pub async fn run(args: Args) -> Result {
             let root = directory(&args.root)?;
             return crate::automation::run(&root, rule_args);
         }
+        Command::Collection(collection_args) => {
+            let root = directory(&args.root)?;
+            return crate::collection_cli::run(&root, collection_args.clone()).await;
+        }
         _ => (),
     }
     let root = directory(&args.root)?;
@@ -248,12 +252,17 @@ async fn inbox(root: &Path, command: Command) -> Result {
         }
         Command::Check(id) => {
             let urls = links(root).await?;
-            let url = resolve_page(link(&urls, id)?.clone())?;
+            let stored = link(&urls, id)?.clone();
+            let url = resolve_page(stored.clone())?;
             let info = match url.dynamic {
                 Some(file) => jd_download::metadata::check_bunkr(&file)?,
                 None => jd_download::metadata::check(&url.stored)?,
             };
+            let extra = collection::file_pass(root, &stored, &info).await?;
             println!("{id} {info}");
+            for line in extra {
+                println!("{id} {line}");
+            }
             Ok(())
         }
         command => packages(root, command).await,
@@ -359,7 +368,7 @@ async fn dispatch(root: &Path, command: Command, global: Control, held: bool) ->
         }
         Command::Promote { selection, package } => {
             let urls = links(root).await?;
-            let ids = bulk::select(&urls, &selection)?;
+            let ids = promotable(root, &urls, bulk::select(&urls, &selection)?)?;
             let mut first_failure = None;
             for id in ids {
                 let source = Source::Link(id);
@@ -423,7 +432,7 @@ async fn alongside(root: &Path, catalog: &Catalog, command: Command) -> Result {
         }
         Command::Promote { selection, package } => {
             let urls = links(root).await?;
-            let ids = bulk::select(&urls, &selection)?;
+            let ids = promotable(root, &urls, bulk::select(&urls, &selection)?)?;
             let mut first_failure = None;
             for id in ids {
                 match enqueue(root, catalog, Source::Link(id), None, None, package.clone()).await {
@@ -671,11 +680,18 @@ fn start(
         },
         ..feed
     };
+    let wanted = std::thread::scope(|scope| {
+        scope
+            .spawn(|| blocking(collection::extraction_prefs(root)))
+            .join()
+    })
+    .ok()
+    .and_then(std::result::Result::ok)
+    .is_some_and(|preferred| preferred.values().any(|extract| *extract));
     let done = std::sync::atomic::AtomicBool::new(false);
     let (results, extracted) = std::thread::scope(|scope| {
         scope.spawn(|| drain_while_running(root, catalog, plan, &done));
-        let extractor = runtime
-            .extract
+        let extractor = (runtime.extract || wanted)
             .then(|| scope.spawn(|| crate::extraction::worker(root, &done)));
         let runner = scope.spawn(|| {
             parallel::run_forced(
@@ -1012,8 +1028,11 @@ fn conclude(
         state,
         result.as_ref().map_or(&job.output, |p| p),
     );
-    if runtime.extract
-        && let Ok(path) = &result
+    if let Ok(path) = &result
+        && blocking(collection::extraction_pref(root, job.id.0))
+            .ok()
+            .flatten()
+            .unwrap_or(runtime.extract)
     {
         let package = plan
             .bindings()
@@ -1334,10 +1353,13 @@ fn filester_items(url: &Url) -> Result<Vec<Collected>> {
 async fn collect(root: &Path, items: Vec<Collected>) -> Result {
     let registry = commands::registry()?;
     let rules = collection::Rules::load(root).await?;
+    let _guard = collection::Guard::acquire(root, collection::FILTERED_LOCK_NAME)?;
+    let mut seen = crate::collection_cli::snapshot(root).await?.index;
     let mut filtered = collection::filtered(root)?;
     let before = filtered.len();
     let inbox = Inbox::open(&root.join("links.db")).await?;
-    let mut count = 0;
+    let mut duplicates = 0;
+    let mut pending = Vec::new();
     for item in items {
         let resolved_url = if jd_download::pixeldrain::is_alt_album(&item.url)
             || jd_download::pixeldrain::has_selected_item(&item.url)
@@ -1363,9 +1385,42 @@ async fn collect(root: &Path, items: Vec<Collected>) -> Result {
                 continue;
             }
         }
-        count += usize::from(inbox.insert_in(&plan.url, item.folder.as_deref()).await?);
+        match crate::collection_cli::classify(&seen, &plan.url) {
+            crate::collection_cli::Classified::InInbox => continue,
+            crate::collection_cli::Classified::Duplicate(entry) => {
+                eprintln!(
+                    "duplicate {}: {}",
+                    plan.url,
+                    entry.reason.as_deref().unwrap_or_default()
+                );
+                if !filtered.iter().any(|f| f.url == entry.url) {
+                    filtered.push(entry);
+                }
+                duplicates += 1;
+                continue;
+            }
+            crate::collection_cli::Classified::Fresh(hints) => {
+                for hint in hints {
+                    eprintln!("note {}: {hint}", plan.url);
+                }
+            }
+        }
+        seen.insert(jd_download::collection::identity::Record {
+            place: jd_download::collection::identity::Place::Inbox,
+            reference: 0,
+            state: None,
+            evidence: jd_download::collection::identity::Evidence {
+                url: Some(plan.url.clone()),
+                ..Default::default()
+            },
+        });
+        pending.push((plan.url, item.folder));
     }
+    let count = inbox.insert_many(&pending).await?;
     println!("Collected {count} new links");
+    if duplicates > 0 {
+        println!("Duplicates {duplicates} moved to filtered links");
+    }
     if filtered.len() != before {
         collection::save_filtered(root, &filtered)?;
         println!("Filtered {} links", filtered.len() - before);
@@ -1373,7 +1428,23 @@ async fn collect(root: &Path, items: Vec<Collected>) -> Result {
     Ok(())
 }
 
+fn promotable(root: &Path, urls: &[Url], ids: Vec<u64>) -> Result<Vec<u64>> {
+    let entries = collection::filtered(root)?;
+    let blocked = collection::filtered_urls(&entries);
+    Ok(ids
+        .into_iter()
+        .filter(|id| match link(urls, *id) {
+            Ok(url) if blocked.contains(url.as_str()) => {
+                eprintln!("link {id}: filtered; use restore-filtered to queue it");
+                false
+            }
+            _ => true,
+        })
+        .collect())
+}
+
 async fn filtered(root: &Path, command: Command) -> Result {
+    let _guard = collection::Guard::acquire(root, collection::FILTERED_LOCK_NAME)?;
     let mut entries = collection::filtered(root)?;
     match command {
         Command::RestoreFiltered(spec) => {
@@ -1383,9 +1454,24 @@ async fn filtered(root: &Path, command: Command) -> Result {
                 .collect::<Result<Vec<_>>>()?;
             let ids = bulk::select(&urls, &spec)?;
             let inbox = Inbox::open(&root.join("links.db")).await?;
+            let facts = collection::facts(root).await?;
             let mut restored = 0;
             for id in &ids {
-                restored += usize::from(inbox.insert(link(&urls, *id)?).await?);
+                let url = link(&urls, *id)?;
+                let index = usize::try_from(*id - 1).map_err(|_| Error::Usage)?;
+                if let Some(entry) = entries.get(index)
+                    && entry.pass.as_deref() != Some("duplicate")
+                {
+                    facts
+                        .set_bypass(url.as_str(), &entry.rule_id)
+                        .await
+                        .map_err(|e| io::Error::other(e.to_string()))?;
+                }
+                let added = inbox.insert(url).await?;
+                let kept = entries
+                    .get(index)
+                    .is_some_and(|e| e.pass.as_deref() == Some("file"));
+                restored += usize::from(added || kept);
             }
             let mut index = 0u64;
             entries.retain(|_| {
@@ -1396,6 +1482,21 @@ async fn filtered(root: &Path, command: Command) -> Result {
             println!("Restored {restored} links");
         }
         Command::ClearFiltered => {
+            let inbox = Inbox::open(&root.join("links.db")).await?;
+            let held = inbox.list().await?;
+            let checked: std::collections::HashSet<&str> = entries
+                .iter()
+                .filter(|e| e.pass.as_deref() == Some("file"))
+                .map(|e| e.url.as_str())
+                .collect();
+            let ids: Vec<u64> = (1..)
+                .zip(&held)
+                .filter(|(_, url)| checked.contains(url.as_str()))
+                .map(|(id, _)| id)
+                .collect();
+            if !ids.is_empty() {
+                bulk::remove(&inbox, &ids).await?;
+            }
             collection::save_filtered(root, &[])?;
             println!("Cleared {} filtered links", entries.len());
         }
@@ -1429,7 +1530,7 @@ async fn enqueue(
     let placement = if explicit || package.is_some() {
         None
     } else {
-        Some(collection::Rules::load(root).await?.place(&url)?)
+        Some(placement_for(root, &url).await?)
     };
     let (package, folder, renamed) = placed(root, placement.as_ref(), package, folder).await?;
     let page = stored_page(&url);
@@ -1483,6 +1584,9 @@ async fn enqueue(
             .await?;
         return Err(error.into());
     }
+    if let Some(extract) = placement.as_ref().and_then(|p| p.extraction) {
+        remember_extraction(root, job.id, extract).await?;
+    }
     if priority != 0 {
         let store = jd_download::live_queue::LiveQueueStore::open(&root.join("live_queue.db"))
             .await
@@ -1500,6 +1604,25 @@ async fn enqueue(
             .map_err(io::Error::other)?;
     }
     Ok(job)
+}
+
+async fn placement_for(root: &Path, url: &Url) -> Result<collection::Placement> {
+    let known = collection::facts(root)
+        .await?
+        .get(url.as_str())
+        .await
+        .map_err(|e| io::Error::other(e.to_string()))?;
+    collection::Rules::load(root)
+        .await?
+        .place_known(url, known.as_ref())
+}
+
+async fn remember_extraction(root: &Path, job: JobId, extract: bool) -> Result {
+    collection::facts(root)
+        .await?
+        .set_extraction(job.0, extract)
+        .await
+        .map_err(|e| io::Error::other(e.to_string()).into())
 }
 
 async fn package_name(root: &Path, job: JobId) -> Result<Option<String>> {

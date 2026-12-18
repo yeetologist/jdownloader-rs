@@ -247,6 +247,8 @@ pub struct CaptureContext {
 pub struct RuleConditions {
     #[serde(default)]
     pub match_always: bool,
+    #[serde(default)]
+    pub match_any: bool,
     pub filename: Option<TextCondition>,
     pub category: Option<FileCategory>,
     pub extension: Option<TextCondition>,
@@ -342,7 +344,14 @@ impl CompiledConditions {
         self.check_scalar_conditions(link, &mut all_ok, &mut checks);
         self.check_text_conditions(link, &mut all_ok, &mut checks, &mut captures);
         self.check_media_conditions(link, &mut all_ok, &mut checks);
-        (all_ok, checks, captures)
+        let matched = if self.raw.match_any {
+            checks
+                .iter()
+                .any(|check| check.verdict == ConditionVerdict::Matched)
+        } else {
+            all_ok
+        };
+        (matched, checks, captures)
     }
 
     fn check_scalar_conditions(

@@ -409,3 +409,15 @@ fn parses_extraction_subcommands() -> Result<(), Error> {
     assert!(matches!(parsed.command, Command::Extraction(ref v) if v.len() == 2));
     Ok(())
 }
+
+#[test]
+fn parses_collection_subcommand() -> Result<(), Error> {
+    let args = parsed(&["collection", "explain", "3"])?;
+    match args.command {
+        Command::Collection(rest) => {
+            assert_eq!(rest, vec![OsString::from("explain"), OsString::from("3")]);
+        }
+        _ => return Err(Error::Usage),
+    }
+    Ok(())
+}

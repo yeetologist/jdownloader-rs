@@ -29,6 +29,16 @@ jobs:
       - run: rustup component add rustfmt clippy
       - run: cargo fmt --all -- --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: python -m pip install yt-dlp==2026.10.26
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - if: runner.os == 'macOS'
+        run: command -v ffmpeg || brew install ffmpeg
+      - if: runner.os == 'Windows'
+        run: if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) { choco install ffmpeg -y }
       - run: cargo test --locked --workspace
   desktop:
     runs-on: ubuntu-latest
@@ -71,6 +81,8 @@ jobs:
       - run: python -B rust/packaging/test_workflows.py
       - run: cargo build --locked --bin jd-cli --manifest-path rust/Cargo.toml
       - run: cargo build --locked --manifest-path rust/desktop/Cargo.toml
+      - run: python -m pip install yt-dlp==2026.10.26
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - name: Desktop CLI integration
         working-directory: rust/desktop
         run: JD_DESKTOP_TEST_CLI="$GITHUB_WORKSPACE/rust/target/debug/jd-cli" cargo test --locked -- --ignored

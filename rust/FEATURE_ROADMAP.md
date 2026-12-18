@@ -47,3 +47,5 @@ Measure 100 pasted links, 1,000 imported links, 10,000 displayed entries, 50 act
 | Cross-platform release | Partial | Integrated on `integration/unified` (`feature/release-platforms`): Linux x86_64 standard and media bundles reproducible and smoke-tested locally; other targets unverified. Verify Linux, Windows and macOS bundles, sustained resource use and recovery on actual target runners. |
 
 Defer unrelated host plugins, obsolete Java behavior, unrestricted scripting, CAPTCHA integrations, reconnect automation, premium accounts and proxy rotation. Prefer existing native providers and approved media tools.
+
+Wave 2 insights (`daily/insights-59X4kHZJ`): enriched persistent history, troubleshooting/diagnostics, disk overview and named speed/host profiles with automation interface ([evidence](evidence/daily-insights.md)).

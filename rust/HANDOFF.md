@@ -1,5 +1,7 @@
 # Checkpoint — 2026-12-18
 
+Wave 2 insights (`daily/insights-59X4kHZJ`): searchable persistent download history with missing detection, strong identity duplicate review and explicit retention; troubleshooting screen with `waits.json` cooldowns and sanitized diagnostics; configurable named speed & per-host profiles respecting hard provider caps with automation interface; per-volume disk overview without double counting. See [daily insights evidence](evidence/daily-insights.md).
+
 Desktop responsiveness: local `feature/desktop-performance` on `18df29a5`, not promoted. See [matched Wayland measurements and preview](evidence/desktop-performance.md). Keep tiny-skia and the CLI path. Follow up on link checkbox and active tails, wrapped-card cold layout, small windows and frame pacing; GPU and Swing timing not verified.
 
 Live UI (`2f808b05`): visible multiline LinkGrabber input, collection and queue edits during transfers, running batches admit newly queued jobs. See [live UI evidence](evidence/live-ui.md).

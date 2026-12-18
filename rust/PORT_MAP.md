@@ -1,5 +1,7 @@
 # JDownloader migration checkpoint
 
+[Daily insights](evidence/daily-insights.md): `DiskSpaceManager`, `GeneralSettings`, `DomainRule`, `CleanAfterDownloadAction`, `DownloadWatchDog` and host plugin hard caps → native `jd-download::insights`, `jd-cli` (`history`, `profile`, `disk`, `troubleshoot`) and desktop History, Diagnostics/Disk and Speed/Host Profile panels. Synthetic loopback and 10k history checks; not a Java UI gate.
+
 [Desktop performance](evidence/desktop-performance.md): `MainTabbedPane` and package-table input → native iced tab panels, bounded LinkGrabber rows and snapshot indexes. Source comparison, synthetic Wayland and CLI replay, not a Java UI gate or a new export.
 
 Unified integration (`1d9704a8`): all ten feature branches integrated; see [unified integration evidence](evidence/unified-integration.md) for wiring, verification, known issues and open decisions. Media: [MEDIA_PROGRESS.md](MEDIA_PROGRESS.md) and [ADR 0004](../docs/adr/0004-media-yt-dlp-ffmpeg.md).

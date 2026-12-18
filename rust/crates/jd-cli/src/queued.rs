@@ -1275,6 +1275,50 @@ async fn filtered(root: &Path, command: Command) -> Result {
     Ok(())
 }
 
+type ResolvedSource = (
+    Url,
+    Option<PathBuf>,
+    Option<jd_download::folderwatch::StagedDestination>,
+);
+
+async fn resolve_source(root: &Path, source: Source, explicit: bool) -> Result<ResolvedSource> {
+    match source {
+        Source::Url(url) => Ok((url, None, None)),
+        Source::Link(id) => {
+            let inbox = Inbox::open(&root.join("links.db")).await?;
+            let index = usize::try_from(id.saturating_sub(1)).map_err(|_| commands::Error::Id)?;
+            let mut folder = inbox.folders().await?.get(index).cloned().flatten();
+            let resolved = link(&inbox.list().await?, id)?.clone();
+            let staged = if !explicit && root.join("folderwatch.db").exists() {
+                jd_download::folderwatch::WatchStore::open(&root.join("folderwatch.db"))
+                    .await?
+                    .staged_destination(resolved.as_str())
+                    .await?
+            } else {
+                None
+            };
+            if folder.is_none()
+                && let Some(dest) = staged.as_ref().and_then(|s| s.destination_dir.clone())
+            {
+                folder = Some(dest);
+            }
+            Ok((resolved, folder, staged))
+        }
+    }
+}
+
+async fn clear_staged_watch(
+    root: &Path,
+    staged: Option<&jd_download::folderwatch::StagedDestination>,
+) {
+    if let Some(staged) = staged
+        && let Ok(store) =
+            jd_download::folderwatch::WatchStore::open(&root.join("folderwatch.db")).await
+    {
+        let _ = store.clear_staged_destination(&staged.url).await;
+    }
+}
+
 async fn enqueue(
     root: &Path,
     catalog: &Catalog,
@@ -1284,15 +1328,7 @@ async fn enqueue(
     package: Option<String>,
 ) -> Result<Job> {
     let explicit = output.is_some();
-    let (url, folder) = match source {
-        Source::Url(url) => (url, None),
-        Source::Link(id) => {
-            let inbox = Inbox::open(&root.join("links.db")).await?;
-            let index = usize::try_from(id.saturating_sub(1)).map_err(|_| commands::Error::Id)?;
-            let folder = inbox.folders().await?.get(index).cloned().flatten();
-            (link(&inbox.list().await?, id)?.clone(), folder)
-        }
-    };
+    let (url, folder, staged_watch) = resolve_source(root, source, explicit).await?;
     let placement = if explicit || package.is_some() {
         None
     } else {
@@ -1314,6 +1350,11 @@ async fn enqueue(
     let folder = folder.filter(|_| !explicit).unwrap_or_default();
     let url = page.unwrap_or(plan.url);
     let priority = placement.as_ref().map_or(0, |p| p.priority);
+    let priority = if priority == 0 {
+        staged_watch.as_ref().and_then(|s| s.priority).unwrap_or(0)
+    } else {
+        priority
+    };
     let binding = if let Some(name) = package {
         if output.file_name() != Some(output.as_os_str()) {
             return Err(Error::Path);
@@ -1341,6 +1382,7 @@ async fn enqueue(
         return Err(Error::Path);
     }
     let job = catalog.add(url.as_str(), slot.path(), digest).await?;
+    clear_staged_watch(root, staged_watch.as_ref()).await;
     directory(&root.join(job.id.0.to_string()))?;
     if let Some((packages, name)) = binding
         && let Err(error) = packages.bind(job.id, &name).await

@@ -37,7 +37,7 @@ pub enum MirrorCommand {
     Prefer { group: GroupId, job: JobId },
     Priority { job: JobId, priority: i32 },
     Control { job: JobId, state: CandidateState },
-    History(Option<GroupId>),
+    History { group: Option<GroupId>, json: bool },
 }
 
 pub fn parse(args: &mut impl Iterator<Item = OsString>) -> Result<MirrorCommand, commands::Error> {
@@ -79,18 +79,23 @@ pub fn parse(args: &mut impl Iterator<Item = OsString>) -> Result<MirrorCommand,
             state: CandidateState::Cancelled,
         }),
         "history" => {
-            let group = match args.next() {
-                Some(raw) => {
-                    let s = raw.into_string().map_err(|_| commands::Error::Usage)?;
+            let mut group = None;
+            let mut json = false;
+            for raw in args {
+                let s = raw.into_string().map_err(|_| commands::Error::Usage)?;
+                if s == "--json" {
+                    json = true;
+                } else if group.is_none() {
                     let id = s.parse::<u64>().map_err(|_| commands::Error::Id)?;
                     if id == 0 {
                         return Err(commands::Error::Id);
                     }
-                    Some(GroupId(id))
+                    group = Some(GroupId(id));
+                } else {
+                    return Err(commands::Error::Usage);
                 }
-                None => None,
-            };
-            Ok(MirrorCommand::History(group))
+            }
+            Ok(MirrorCommand::History { group, json })
         }
         _ => Err(commands::Error::Usage),
     }
@@ -292,14 +297,51 @@ pub async fn execute(root: &Path, command: MirrorCommand) -> Result<(), Error> {
             store.set_member_control(job, state, now).await?;
             println!("job={} state={label}", job.0);
         }
-        MirrorCommand::History(group) => {
-            for entry in store.history(group).await? {
-                let detail = entry.detail.as_deref().unwrap_or("-");
-                println!(
-                    "{} group={} job={} event={} detail={detail}",
-                    entry.sequence, entry.group.0, entry.job.0, entry.event
-                );
-            }
+        MirrorCommand::History { group, json } => {
+            print_history(&store, group, json).await?;
+        }
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+struct HistoryItem {
+    sequence: u64,
+    group_id: u64,
+    job_id: u64,
+    event: String,
+    detail: Option<String>,
+    recorded_at: u64,
+}
+
+async fn print_history(
+    store: &MirrorStore,
+    group: Option<GroupId>,
+    json: bool,
+) -> Result<(), Error> {
+    let entries = store.history(group).await?;
+    if json {
+        let view: Vec<HistoryItem> = entries
+            .into_iter()
+            .map(|e| HistoryItem {
+                sequence: e.sequence,
+                group_id: e.group.0,
+                job_id: e.job.0,
+                event: e.event,
+                detail: e.detail,
+                recorded_at: e.recorded_at,
+            })
+            .collect();
+        let text = serde_json::to_string_pretty(&view)
+            .map_err(|err| Error::from(std::io::Error::other(err.to_string())))?;
+        println!("{text}");
+    } else {
+        for entry in entries {
+            let detail = entry.detail.as_deref().unwrap_or("-");
+            println!(
+                "{} group={} job={} event={} detail={detail}",
+                entry.sequence, entry.group.0, entry.job.0, entry.event
+            );
         }
     }
     Ok(())

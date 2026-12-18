@@ -204,6 +204,8 @@ fn daemon_runs_watch_and_schedules_together_with_dedup_and_restart() -> io::Resu
             "watch",
             "add",
             watch_dir.to_str().unwrap(),
+            "--mode",
+            "direct-queue",
             "--processed",
             processed_dir.to_str().unwrap(),
             "--stability",
@@ -291,5 +293,174 @@ fn daemon_runs_watch_and_schedules_together_with_dedup_and_restart() -> io::Resu
 
     stop_http.store(true, Ordering::Relaxed);
     let _ = http_thread.join();
+    Ok(())
+}
+
+#[test]
+fn new_watch_root_stages_in_linkgrabber_with_rules_destination_and_migration() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let watch_dir = root.join("watch");
+    let dest_dir = root.join("dest");
+    let state_dir = root.join("state");
+    fs::create_dir_all(&watch_dir)?;
+    fs::create_dir_all(&dest_dir)?;
+    fs::create_dir_all(&state_dir)?;
+
+    let rules_json = serde_json::json!({
+        "schema_version": 1,
+        "rules": [{
+            "id": "deny-ads",
+            "name": "Block ads",
+            "kind": "deny_filter",
+            "enabled": true,
+            "op": "contains",
+            "pattern": "blocked.example",
+            "package_name": "",
+            "folder": "",
+            "rename": "",
+            "priority": 0
+        }]
+    });
+    fs::write(
+        state_dir.join("collection-rules.json"),
+        serde_json::to_vec_pretty(&rules_json).unwrap(),
+    )?;
+
+    let loop_fail = cli(
+        root,
+        &[
+            "watch",
+            "add",
+            watch_dir.to_str().unwrap(),
+            "--destination",
+            watch_dir.to_str().unwrap(),
+        ],
+    )
+    .output()?;
+    assert!(!loop_fail.status.success());
+
+    run(
+        root,
+        &[
+            "watch",
+            "add",
+            watch_dir.to_str().unwrap(),
+            "--destination",
+            dest_dir.to_str().unwrap(),
+            "--stability",
+            "0",
+        ],
+    )?;
+
+    let watch_json = run(root, &["watch", "list", "--json"])?;
+    let roots: serde_json::Value = serde_json::from_str(&watch_json).unwrap();
+    assert_eq!(roots[0]["import_mode"], "link_grabber");
+
+    fs::write(
+        watch_dir.join("batch.urls"),
+        "http://127.0.0.1:9/ok-file.bin\nhttp://blocked.example/skip.bin\n",
+    )?;
+
+    let scan_json = run(root, &["watch", "scan", "--root", "1", "--json"])?;
+    let scan: serde_json::Value = serde_json::from_str(&scan_json).unwrap();
+    assert_eq!(scan["imported"], 1);
+
+    let queue_list = run(root, &["list"])?;
+    assert!(
+        queue_list.is_empty(),
+        "LinkGrabber mode must not queue downloads"
+    );
+
+    let links = run(root, &["links"])?;
+    assert!(links.contains("http://127.0.0.1:9/ok-file.bin"));
+    assert!(!links.contains("blocked.example"));
+
+    let filtered = run(root, &["filtered"])?;
+    assert!(filtered.contains("blocked.example"));
+
+    run(root, &["add-link", "1"])?;
+    let promoted = run(root, &["list"])?;
+    assert!(promoted.contains(&dest_dir.join("ok-file.bin").display().to_string()));
+
+    run(root, &["watch", "set-mode", "1", "direct-queue"])?;
+    let migrated_json = run(root, &["watch", "list", "--json"])?;
+    let migrated: serde_json::Value = serde_json::from_str(&migrated_json).unwrap();
+    assert_eq!(migrated[0]["import_mode"], "direct_queue");
+    Ok(())
+}
+
+#[test]
+fn schedule_json_exposes_next_run_and_applies_speed_profile() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let state_dir = root.join("state");
+    fs::create_dir_all(&state_dir)?;
+
+    let profiles = serde_json::json!({
+        "version": 1,
+        "profiles": [{
+            "name": "NightFast",
+            "global_limit_bps": 512_000,
+            "max_jobs": 4,
+            "per_host": 2,
+            "connections": 2
+        }]
+    });
+    fs::write(
+        state_dir.join("speed-profiles.json"),
+        serde_json::to_vec_pretty(&profiles).unwrap(),
+    )?;
+
+    run(
+        root,
+        &[
+            "schedule",
+            "add",
+            "--name",
+            "night-profile",
+            "--trigger",
+            "daily",
+            "--time",
+            "23:30",
+            "--tz",
+            "UTC",
+            "--missed",
+            "run-once",
+            "--max-delay",
+            "1800",
+            "--action",
+            "profile",
+            "--profile",
+            "NightFast",
+        ],
+    )?;
+
+    let list_json = run(root, &["schedule", "list", "--json"])?;
+    let entries: serde_json::Value = serde_json::from_str(&list_json).unwrap();
+    assert_eq!(entries[0]["name"], "night-profile");
+    assert!(entries[0]["next_run_at"].as_str().is_some());
+
+    let tick = run(
+        root,
+        &[
+            "schedule",
+            "tick",
+            "--now",
+            "2099-08-01T23:30:10Z",
+            "--boot-id",
+            "profile-test",
+        ],
+    )?;
+    assert!(tick.contains("dispatched 1 schedule run(s)"));
+    assert_eq!(
+        fs::read_to_string(state_dir.join("bandwidth"))?.trim(),
+        "512000"
+    );
+
+    let runs_json = run(root, &["schedule", "runs", "--json"])?;
+    let runs: serde_json::Value = serde_json::from_str(&runs_json).unwrap();
+    assert_eq!(runs.as_array().unwrap().len(), 1);
+    assert!(runs[0]["detail"].as_str().unwrap().contains("NightFast"));
     Ok(())
 }

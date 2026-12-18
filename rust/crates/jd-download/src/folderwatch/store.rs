@@ -1,7 +1,7 @@
 use super::{
-    Error, FileFormat, HARD_MAX_ENTRIES, HARD_MAX_FILE_BYTES, ImportOutcome, ImportRecord,
-    ImportStatus, JobImporter, Result, ScanReport, UnsupportedOption, WatchRoot, WatchRootSpec,
-    parse_content,
+    Error, FileFormat, HARD_MAX_ENTRIES, HARD_MAX_FILE_BYTES, ImportMode, ImportOutcome,
+    ImportRecord, ImportStatus, JobImporter, Result, ScanReport, StagedDestination,
+    UnsupportedOption, WatchRoot, WatchRootSpec, parse_content,
 };
 use crate::schedule::Clock;
 use chrono::{DateTime, Utc};
@@ -19,9 +19,20 @@ const ROOTS_SQL: &str = "CREATE TABLE IF NOT EXISTS watch_roots (\
     path TEXT NOT NULL UNIQUE, \
     enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)), \
     processed_dir TEXT, \
+    destination_dir TEXT, \
+    import_mode TEXT NOT NULL DEFAULT 'direct_queue', \
     stability_secs INTEGER NOT NULL, \
     max_file_bytes INTEGER NOT NULL, \
     max_entries INTEGER NOT NULL, \
+    created_at TEXT NOT NULL\
+)";
+
+const STAGED_SQL: &str = "CREATE TABLE IF NOT EXISTS watch_staged_destinations (\
+    url TEXT PRIMARY KEY, \
+    root_id INTEGER NOT NULL, \
+    destination_dir TEXT, \
+    package_name TEXT, \
+    priority INTEGER, \
     created_at TEXT NOT NULL\
 )";
 
@@ -95,8 +106,21 @@ impl WatchStore {
             .as_deref()
             .map(validate_processed_dir)
             .transpose()?;
+        let destination = spec
+            .destination_dir
+            .as_deref()
+            .map(validate_processed_dir)
+            .transpose()?;
+        if let Some(proc_dir) = processed.as_deref() {
+            ensure_no_processed_loop(&canonical_root, proc_dir)?;
+        }
+        if let Some(dest_dir) = destination.as_deref() {
+            ensure_no_destination_loop(&canonical_root, dest_dir)?;
+        }
         let root_str = path_to_string(&canonical_root)?;
         let proc_str = processed.as_deref().map(path_to_string).transpose()?;
+        let dest_str = destination.as_deref().map(path_to_string).transpose()?;
+        let mode_str = spec.import_mode.as_str().to_owned();
         let enabled_i64 = i64::from(spec.enabled);
         let stability_i64 = i64::try_from(spec.stability_secs).map_err(|_| Error::InvalidLimits)?;
         let max_bytes_i64 = i64::try_from(spec.max_file_bytes).map_err(|_| Error::InvalidLimits)?;
@@ -115,13 +139,15 @@ impl WatchStore {
                 }
                 conn.execute(
                     "INSERT INTO watch_roots (\
-                        path, enabled, processed_dir, stability_secs, \
-                        max_file_bytes, max_entries, created_at\
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        path, enabled, processed_dir, destination_dir, import_mode, \
+                        stability_secs, max_file_bytes, max_entries, created_at\
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         root_str,
                         enabled_i64,
                         proc_str,
+                        dest_str,
+                        mode_str,
                         stability_i64,
                         max_bytes_i64,
                         max_entries_i64,
@@ -141,8 +167,8 @@ impl WatchStore {
         let conn = self.connect()?;
         let mut rows = conn
             .query(
-                "SELECT id, path, enabled, processed_dir, stability_secs, \
-                 max_file_bytes, max_entries, created_at FROM watch_roots WHERE id = ?",
+                "SELECT id, path, enabled, processed_dir, destination_dir, import_mode, \
+                 stability_secs, max_file_bytes, max_entries, created_at FROM watch_roots WHERE id = ?",
                 [i64::try_from(id).map_err(|_| Error::NotFound)?],
             )
             .await?;
@@ -154,8 +180,8 @@ impl WatchStore {
         let conn = self.connect()?;
         let mut rows = conn
             .query(
-                "SELECT id, path, enabled, processed_dir, stability_secs, \
-                 max_file_bytes, max_entries, created_at FROM watch_roots ORDER BY id",
+                "SELECT id, path, enabled, processed_dir, destination_dir, import_mode, \
+                 stability_secs, max_file_bytes, max_entries, created_at FROM watch_roots ORDER BY id",
                 (),
             )
             .await?;
@@ -179,6 +205,136 @@ impl WatchStore {
             if changed == 0 {
                 return Err(Error::NotFound);
             }
+            Ok(())
+        })
+        .await
+    }
+
+    pub async fn set_import_mode(&self, id: u64, mode: ImportMode) -> Result<()> {
+        let id_i64 = i64::try_from(id).map_err(|_| Error::NotFound)?;
+        let mode_str = mode.as_str().to_owned();
+        self.write(async |conn| {
+            let changed = conn
+                .execute(
+                    "UPDATE watch_roots SET import_mode = ? WHERE id = ?",
+                    (mode_str, id_i64),
+                )
+                .await?;
+            if changed == 0 {
+                return Err(Error::NotFound);
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    pub async fn set_destination(&self, id: u64, destination: Option<&Path>) -> Result<()> {
+        let root = self.get_root(id).await?;
+        let dest_str = if let Some(dest) = destination {
+            let validated = validate_processed_dir(dest)?;
+            ensure_no_destination_loop(&root.path, &validated)?;
+            Some(path_to_string(&validated)?)
+        } else {
+            None
+        };
+        let id_i64 = i64::try_from(id).map_err(|_| Error::NotFound)?;
+        self.write(async |conn| {
+            let changed = conn
+                .execute(
+                    "UPDATE watch_roots SET destination_dir = ? WHERE id = ?",
+                    (dest_str, id_i64),
+                )
+                .await?;
+            if changed == 0 {
+                return Err(Error::NotFound);
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    pub async fn scan_root_by_id<C: Clock, I: JobImporter>(
+        &self,
+        id: u64,
+        clock: &C,
+        importer: &mut I,
+    ) -> Result<ScanReport> {
+        let root = self.get_root(id).await?;
+        let mut report = ScanReport::default();
+        self.scan_root(&root, clock.now(), importer, &mut report)
+            .await?;
+        Ok(report)
+    }
+
+    pub async fn record_staged_destination(
+        &self,
+        url: &str,
+        root_id: u64,
+        destination_dir: Option<&Path>,
+        package_name: Option<&str>,
+        priority: Option<i32>,
+        now: DateTime<Utc>,
+    ) -> Result<()> {
+        let root_i64 = i64::try_from(root_id).map_err(|_| Error::Corrupt)?;
+        let dest_str = destination_dir.map(path_to_string).transpose()?;
+        let pkg_owned = package_name.map(ToOwned::to_owned);
+        let prio_i64 = priority.map(i64::from);
+        let url_owned = url.to_owned();
+        let now_str = now.to_rfc3339();
+        self.write(async |conn| {
+            conn.execute(
+                "INSERT INTO watch_staged_destinations (\
+                    url, root_id, destination_dir, package_name, priority, created_at\
+                ) VALUES (?, ?, ?, ?, ?, ?) \
+                ON CONFLICT(url) DO UPDATE SET \
+                    root_id = excluded.root_id, \
+                    destination_dir = excluded.destination_dir, \
+                    package_name = excluded.package_name, \
+                    priority = excluded.priority, \
+                    created_at = excluded.created_at",
+                (url_owned, root_i64, dest_str, pkg_owned, prio_i64, now_str),
+            )
+            .await?;
+            Ok(())
+        })
+        .await
+    }
+
+    pub async fn staged_destination(&self, url: &str) -> Result<Option<StagedDestination>> {
+        let conn = self.connect()?;
+        let mut rows = conn
+            .query(
+                "SELECT url, root_id, destination_dir, package_name, priority, created_at \
+                 FROM watch_staged_destinations WHERE url = ?",
+                [url.to_owned()],
+            )
+            .await?;
+        let Some(row) = rows.next().await? else {
+            return Ok(None);
+        };
+        let priority = match row.get_value(4)? {
+            Value::Null => None,
+            Value::Integer(v) => Some(i32::try_from(v).map_err(|_| Error::Corrupt)?),
+            _ => return Err(Error::Corrupt),
+        };
+        Ok(Some(StagedDestination {
+            url: read_text(&row, 0)?,
+            root_id: read_u64(&row, 1)?,
+            destination_dir: read_opt_text(&row, 2)?.map(PathBuf::from),
+            package_name: read_opt_text(&row, 3)?,
+            priority,
+            created_at: read_dt(&row, 5)?,
+        }))
+    }
+
+    pub async fn clear_staged_destination(&self, url: &str) -> Result<()> {
+        let url_owned = url.to_owned();
+        self.write(async |conn| {
+            conn.execute(
+                "DELETE FROM watch_staged_destinations WHERE url = ?",
+                [url_owned],
+            )
+            .await?;
             Ok(())
         })
         .await
@@ -670,6 +826,67 @@ async fn initialize(conn: &Connection) -> Result<()> {
     conn.execute(ROOTS_SQL, ()).await?;
     conn.execute(OBS_SQL, ()).await?;
     conn.execute(IMPORTS_SQL, ()).await?;
+    conn.execute(STAGED_SQL, ()).await?;
+    migrate_roots(conn).await?;
+    Ok(())
+}
+
+async fn migrate_roots(conn: &Connection) -> Result<()> {
+    let mut rows = conn.query("PRAGMA table_info(watch_roots)", ()).await?;
+    let mut has_dest = false;
+    let mut has_mode = false;
+    while let Some(row) = rows.next().await? {
+        let col = read_text(&row, 1)?;
+        if col == "destination_dir" {
+            has_dest = true;
+        } else if col == "import_mode" {
+            has_mode = true;
+        }
+    }
+    if !has_dest {
+        conn.execute(
+            "ALTER TABLE watch_roots ADD COLUMN destination_dir TEXT",
+            (),
+        )
+        .await?;
+    }
+    if !has_mode {
+        conn.execute(
+            "ALTER TABLE watch_roots ADD COLUMN import_mode TEXT NOT NULL DEFAULT 'direct_queue'",
+            (),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+fn resolve_for_overlap(path: &Path) -> PathBuf {
+    if let Ok(canon) = path.canonicalize() {
+        return canon;
+    }
+    if let (Some(parent), Some(name)) = (path.parent(), path.file_name())
+        && let Ok(canon_parent) = parent.canonicalize()
+    {
+        return canon_parent.join(name);
+    }
+    path.to_path_buf()
+}
+
+fn ensure_no_processed_loop(root: &Path, processed: &Path) -> Result<()> {
+    let r = resolve_for_overlap(root);
+    let p = resolve_for_overlap(processed);
+    if r == p || r.starts_with(&p) {
+        return Err(Error::SelfLoopRejected);
+    }
+    Ok(())
+}
+
+fn ensure_no_destination_loop(root: &Path, destination: &Path) -> Result<()> {
+    let r = resolve_for_overlap(root);
+    let d = resolve_for_overlap(destination);
+    if r == d || d.starts_with(&r) || r.starts_with(&d) {
+        return Err(Error::SelfLoopRejected);
+    }
     Ok(())
 }
 
@@ -833,15 +1050,18 @@ fn row_to_root(row: &Row) -> Result<WatchRoot> {
         Value::Integer(1) => true,
         _ => return Err(Error::Corrupt),
     };
+    let import_mode = ImportMode::parse_name(&read_text(row, 5)?).ok_or(Error::Corrupt)?;
     Ok(WatchRoot {
         id: read_u64(row, 0)?,
         path: PathBuf::from(read_text(row, 1)?),
         enabled,
         processed_dir: read_opt_text(row, 3)?.map(PathBuf::from),
-        stability_secs: read_u64(row, 4)?,
-        max_file_bytes: read_u64(row, 5)?,
-        max_entries: usize::try_from(read_u64(row, 6)?).map_err(|_| Error::Corrupt)?,
-        created_at: read_dt(row, 7)?,
+        destination_dir: read_opt_text(row, 4)?.map(PathBuf::from),
+        import_mode,
+        stability_secs: read_u64(row, 6)?,
+        max_file_bytes: read_u64(row, 7)?,
+        max_entries: usize::try_from(read_u64(row, 8)?).map_err(|_| Error::Corrupt)?,
+        created_at: read_dt(row, 9)?,
     })
 }
 

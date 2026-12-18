@@ -229,3 +229,97 @@ async fn rejects_symlink_root_and_symlink_entry() {
     assert!(report.rejected[0].diagnostics.contains("symlink"));
     assert!(link_file.symlink_metadata().is_ok());
 }
+
+#[tokio::test]
+async fn migrates_v1_roots_as_direct_queue_and_rejects_self_loops() {
+    use jd_download::folderwatch::ImportMode;
+    use turso::Builder;
+
+    let dir = tempdir().unwrap();
+    let db_path = dir.path().join("folderwatch.db");
+    let legacy_root = dir.path().join("legacy_watch");
+    let new_root = dir.path().join("new_watch");
+    let dest_dir = dir.path().join("dest");
+    fs::create_dir_all(&legacy_root).unwrap();
+    fs::create_dir_all(&new_root).unwrap();
+    fs::create_dir_all(&dest_dir).unwrap();
+
+    let db = Builder::new_local(db_path.to_str().unwrap())
+        .build()
+        .await
+        .unwrap();
+    let conn = db.connect().unwrap();
+    conn.execute(
+        "CREATE TABLE watch_roots (id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT NOT NULL UNIQUE, enabled INTEGER NOT NULL, processed_dir TEXT, stability_secs INTEGER NOT NULL, max_file_bytes INTEGER NOT NULL, max_entries INTEGER NOT NULL, created_at TEXT NOT NULL)",
+        (),
+    )
+    .await
+    .unwrap();
+    let legacy_canon = legacy_root.canonicalize().unwrap();
+    conn.execute(
+        "INSERT INTO watch_roots (path, enabled, processed_dir, stability_secs, max_file_bytes, max_entries, created_at) VALUES (?, 1, NULL, 2, 1048576, 1000, '2026-07-01T00:00:00Z')",
+        [legacy_canon.to_str().unwrap().to_owned()],
+    )
+    .await
+    .unwrap();
+    drop(conn);
+    drop(db);
+
+    let store = WatchStore::open(&db_path).await.unwrap();
+    let roots = store.list_roots().await.unwrap();
+    assert_eq!(roots.len(), 1);
+    assert_eq!(roots[0].import_mode, ImportMode::DirectQueue);
+    assert_eq!(roots[0].destination_dir, None);
+
+    let mut bad_spec = WatchRootSpec::new(new_root.clone());
+    bad_spec.destination_dir = Some(new_root.join("sub"));
+    assert_eq!(
+        store.add_root(bad_spec, Utc::now()).await,
+        Err(Error::SelfLoopRejected)
+    );
+
+    let mut good_spec = WatchRootSpec::new(new_root.clone());
+    good_spec.destination_dir = Some(dest_dir.clone());
+    let created = store.add_root(good_spec, Utc::now()).await.unwrap();
+    assert_eq!(created.import_mode, ImportMode::LinkGrabber);
+    assert_eq!(created.destination_dir.as_deref(), Some(dest_dir.as_path()));
+
+    store
+        .set_import_mode(roots[0].id, ImportMode::LinkGrabber)
+        .await
+        .unwrap();
+    assert_eq!(
+        store.get_root(roots[0].id).await.unwrap().import_mode,
+        ImportMode::LinkGrabber
+    );
+
+    store
+        .record_staged_destination(
+            "http://127.0.0.1:9/a.bin",
+            created.id,
+            Some(&dest_dir),
+            Some("Pkg"),
+            Some(1),
+            Utc::now(),
+        )
+        .await
+        .unwrap();
+    let staged = store
+        .staged_destination("http://127.0.0.1:9/a.bin")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(staged.destination_dir.as_deref(), Some(dest_dir.as_path()));
+    assert_eq!(staged.package_name.as_deref(), Some("Pkg"));
+    store
+        .clear_staged_destination("http://127.0.0.1:9/a.bin")
+        .await
+        .unwrap();
+    assert!(
+        store
+            .staged_destination("http://127.0.0.1:9/a.bin")
+            .await
+            .unwrap()
+            .is_none()
+    );
+}

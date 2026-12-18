@@ -2,14 +2,16 @@ use crate::Error;
 use jd_download::{
     catalog::{Catalog, State},
     checkpoint::JobId,
+    direct::Inbox,
     folderwatch::{
-        ImportJob, ImportOutcome, JobImporter, ScanReport, TriState, WatchRoot, WatchStore,
+        ImportJob, ImportMode, ImportOutcome, JobImporter, JobPriority, ScanReport, TriState,
+        WatchRoot, WatchStore,
     },
     packages::{Package, Packages},
     publish::validate_name,
     schedule::{
         ActionDispatcher, Clock, DispatchOutcome, DueRun, ScheduleAction, ScheduleEntry,
-        ScheduleRun, ScheduleStore,
+        ScheduleRun, ScheduleStore, find_profile,
     },
     signals::{self, Signal},
     throttle,
@@ -91,7 +93,7 @@ pub async fn step<C: Clock>(root: &Path, clock: &C, boot_id: &str) -> Result<Ste
     let runs = schedule_store.tick(clock, boot_id, &mut dispatcher).await?;
 
     let queue_paused = is_queue_paused(root)?;
-    let start_requested = dispatcher.start_requested || !scan.imported.is_empty();
+    let start_requested = dispatcher.start_requested || importer.queued_direct;
     Ok(StepReport {
         scan,
         runs,
@@ -323,6 +325,30 @@ impl ActionDispatcher for QueueDispatcher {
                     .map_err(|e| e.to_string())?;
                 format!("notification #{} recorded: {}", rec.id, rec.title)
             }
+            ScheduleAction::ApplySpeedProfile { profile_name } => {
+                let profile = find_profile(&self.root, profile_name).map_err(|e| e.to_string())?;
+                if let Some(limit) = profile.global_limit_bps {
+                    throttle::set(&self.root, None, limit).map_err(|e| e.to_string())?;
+                }
+                if profile.max_jobs.is_some()
+                    || profile.per_host.is_some()
+                    || profile.connections.is_some()
+                {
+                    let _ = self.update_concurrency(
+                        profile.max_jobs,
+                        profile.per_host,
+                        profile.connections,
+                    )?;
+                }
+                format!(
+                    "applied speed profile {} (limit={:?}, jobs={:?}, per_host={:?}, connections={:?})",
+                    profile.name,
+                    profile.global_limit_bps,
+                    profile.max_jobs,
+                    profile.per_host,
+                    profile.connections
+                )
+            }
         };
         Ok(DispatchOutcome { detail })
     }
@@ -330,12 +356,16 @@ impl ActionDispatcher for QueueDispatcher {
 
 pub struct CatalogImporter {
     root: PathBuf,
+    pub queued_direct: bool,
 }
 
 impl CatalogImporter {
     #[must_use]
     pub const fn new(root: PathBuf) -> Self {
-        Self { root }
+        Self {
+            root,
+            queued_direct: false,
+        }
     }
 
     async fn ensure_package(
@@ -361,12 +391,102 @@ impl CatalogImporter {
     }
 }
 
-impl JobImporter for CatalogImporter {
-    async fn import_jobs(
-        &mut self,
-        _root: &WatchRoot,
-        _source_path: &Path,
+impl CatalogImporter {
+    async fn import_to_linkgrabber(
+        &self,
+        watch_root: &WatchRoot,
         jobs: &[ImportJob],
+        rules: &crate::collection::Rules,
+        filtered: &mut Vec<crate::collection::Filtered>,
+    ) -> Result<ImportOutcome, String> {
+        let inbox = Inbox::open(&self.root.join("links.db"))
+            .await
+            .map_err(|e| e.to_string())?;
+        let existing_urls: std::collections::HashSet<String> =
+            if self.root.join("catalog.db").exists() {
+                Catalog::open(&self.root.join("catalog.db"))
+                    .await
+                    .map_err(|e| e.to_string())?
+                    .list()
+                    .await
+                    .map_err(|e| e.to_string())?
+                    .into_iter()
+                    .map(|job| job.url)
+                    .collect()
+            } else {
+                std::collections::HashSet::new()
+            };
+        let watch_store = WatchStore::open(&self.root.join("folderwatch.db"))
+            .await
+            .map_err(|e| e.to_string())?;
+        let mut staged_count = 0_usize;
+        let mut skipped_duplicates = 0_usize;
+        let mut filtered_count = 0_usize;
+
+        for job in jobs {
+            let dest = job
+                .download_folder
+                .as_deref()
+                .or(watch_root.destination_dir.as_deref());
+            let priority = job.priority.map(JobPriority::as_i32);
+            for raw_url in &job.urls {
+                let Ok(url) = Url::parse(raw_url) else {
+                    continue;
+                };
+                match rules.filter(&url).map_err(|e| e.to_string())? {
+                    crate::collection::Verdict::Allowed => (),
+                    crate::collection::Verdict::Filtered(entry) => {
+                        if !filtered.contains(&entry) {
+                            filtered.push(entry);
+                        }
+                        filtered_count += 1;
+                        continue;
+                    }
+                    crate::collection::Verdict::Rejected(_) => continue,
+                }
+                if existing_urls.contains(url.as_str()) {
+                    skipped_duplicates += 1;
+                    continue;
+                }
+                match inbox.insert(&url).await {
+                    Ok(true) => {
+                        staged_count += 1;
+                        if dest.is_some() || job.package_name.is_some() || priority.is_some() {
+                            watch_store
+                                .record_staged_destination(
+                                    url.as_str(),
+                                    watch_root.id,
+                                    dest,
+                                    job.package_name.as_deref(),
+                                    priority,
+                                    chrono::Utc::now(),
+                                )
+                                .await
+                                .map_err(|e| e.to_string())?;
+                        }
+                    }
+                    Ok(false) => {
+                        skipped_duplicates += 1;
+                    }
+                    Err(err) => return Err(err.to_string()),
+                }
+            }
+        }
+        Ok(ImportOutcome {
+            imported_count: staged_count,
+            skipped_duplicates,
+            diagnostics: format!(
+                "staged {staged_count} link(s) in LinkGrabber, skipped {skipped_duplicates} duplicate(s), filtered {filtered_count}"
+            ),
+        })
+    }
+
+    async fn import_direct_queue(
+        &mut self,
+        watch_root: &WatchRoot,
+        jobs: &[ImportJob],
+        rules: &crate::collection::Rules,
+        filtered: &mut Vec<crate::collection::Filtered>,
     ) -> Result<ImportOutcome, String> {
         let default_dir = self.root.join("downloads");
         fs::create_dir_all(&default_dir).map_err(|e| e.to_string())?;
@@ -376,27 +496,20 @@ impl JobImporter for CatalogImporter {
         let packages = Packages::open(&self.root.join("packages.db"))
             .await
             .map_err(|e| e.to_string())?;
-
         let mut imported_count = 0_usize;
         let mut skipped_duplicates = 0_usize;
-        let rules = crate::collection::Rules::load(&self.root)
-            .await
-            .map_err(|e| e.to_string())?;
-        let mut filtered = crate::collection::filtered(&self.root).map_err(|e| e.to_string())?;
-        let before = filtered.len();
 
         for job in jobs {
-            let mut target_dir = if let Some(folder) = &job.download_folder {
-                fs::create_dir_all(folder).map_err(|e| e.to_string())?;
-                folder.canonicalize().map_err(|e| e.to_string())?
-            } else {
-                default_dir.canonicalize().map_err(|e| e.to_string())?
-            };
+            let base_dir = job
+                .download_folder
+                .as_deref()
+                .or(watch_root.destination_dir.as_deref())
+                .unwrap_or(&default_dir);
+            fs::create_dir_all(base_dir).map_err(|e| e.to_string())?;
+            let mut target_dir = base_dir.canonicalize().map_err(|e| e.to_string())?;
 
             if let Some(pkg_name) = &job.package_name {
-                let priority = job
-                    .priority
-                    .map_or(0, jd_download::folderwatch::JobPriority::as_i32);
+                let priority = job.priority.map_or(0, JobPriority::as_i32);
                 let pkg_folder = if job.download_folder.is_some() {
                     target_dir.clone()
                 } else {
@@ -435,6 +548,7 @@ impl JobImporter for CatalogImporter {
                 match catalog.add(raw_url, &output, None).await {
                     Ok(added) => {
                         imported_count += 1;
+                        self.queued_direct = true;
                         if let Some(pkg_name) = &job.package_name {
                             packages
                                 .bind(added.id, pkg_name)
@@ -454,10 +568,6 @@ impl JobImporter for CatalogImporter {
                 }
             }
         }
-
-        if filtered.len() != before {
-            crate::collection::save_filtered(&self.root, &filtered).map_err(|e| e.to_string())?;
-        }
         Ok(ImportOutcome {
             imported_count,
             skipped_duplicates,
@@ -465,6 +575,37 @@ impl JobImporter for CatalogImporter {
                 "imported {imported_count} job(s), skipped {skipped_duplicates} duplicate(s)"
             ),
         })
+    }
+}
+
+impl JobImporter for CatalogImporter {
+    async fn import_jobs(
+        &mut self,
+        watch_root: &WatchRoot,
+        _source_path: &Path,
+        jobs: &[ImportJob],
+    ) -> Result<ImportOutcome, String> {
+        let rules = crate::collection::Rules::load(&self.root)
+            .await
+            .map_err(|e| e.to_string())?;
+        let mut filtered = crate::collection::filtered(&self.root).map_err(|e| e.to_string())?;
+        let before = filtered.len();
+
+        let outcome = match watch_root.import_mode {
+            ImportMode::LinkGrabber => {
+                self.import_to_linkgrabber(watch_root, jobs, &rules, &mut filtered)
+                    .await?
+            }
+            ImportMode::DirectQueue => {
+                self.import_direct_queue(watch_root, jobs, &rules, &mut filtered)
+                    .await?
+            }
+        };
+
+        if filtered.len() != before {
+            crate::collection::save_filtered(&self.root, &filtered).map_err(|e| e.to_string())?;
+        }
+        Ok(outcome)
     }
 }
 
@@ -608,6 +749,7 @@ mod tests {
             .await
             .unwrap();
         let mut wspec = WatchRootSpec::new(watch_dir.clone());
+        wspec.import_mode = ImportMode::DirectQueue;
         wspec.processed_dir = Some(processed_dir.clone());
         wspec.stability_secs = 2;
         watch_store.add_root(wspec, clock.now()).await.unwrap();

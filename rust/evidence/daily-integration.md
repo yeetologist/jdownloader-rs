@@ -79,3 +79,48 @@ Startup 92 ms (perf 94.3). 10k peak RSS 45.5 MiB active / 46.1 MiB idle work (pe
 - `pkg resume` does not clear engine job waits (`resume JOB` does); Packagizer folders must exist before promotion (existing behaviour).
 - The scheduler writes profile limits into `desktop-settings.json` (automation design) and now also activates the insights profile; insights `profile deactivate` resets the throttle to 0.
 - No Java GUI/Swing replay, no live providers, no Windows/macOS, no GPU renderer, no `nix build` of the flake in this run; RAR stays blocked; saved passwords stay session-only.
+
+
+## Finalization pass (`daily/finalization-YwAFAtfb` on `60c1329b`)
+
+### User-approved fixes (each reproduced before fix, gated on root + desktop)
+
+- **Pixeldrain `pixeldrain.eu.cc/api/file/ID` (`d398c60c`):** `pixeldrain::parse_target` now accepts validated `https://[www.]pixeldrain.eu.cc/api/file/<ID>` (no query/fragment, alphanumeric ID >= 2 chars) as `Target::File(ID)`, mapping canonically to `https://pixeldrain.com/u/<ID>` and `pixeldrain.com://<ID>` across provider recognition, collection, duplicates and history (`insights::identity::extract_provider_id` delegates solely to `collection::identity::provider_id`). Resolution contacts only official Pixeldrain API domains; selected album links (`#album=ID&item=N`) and invalid path rejections (`/u/`, traversal, queries, subdomains) are preserved.
+- **Folder Watch per-link processing (`6d7dea68`):** `import_to_linkgrabber` and `import_direct_queue` process supported links individually even when another link in the same watched file carries a query or fragment. Validated provider parameters/fragments (`pixeldrain.com/l/ID?embed#item=N`, `pixeldrain.eu.cc/#album=ID&item=N`) are preserved in `direct::inbox_allowed` without stripping parameters or widening Direct policy; `pixeldrain.eu.cc/api/file/ID` is canonicalized. Rejected links report partial counts and sanitized `scheme://host[:port]/path` diagnostics with credentials, queries and fragments stripped; all-unsupported files still record `ImportStatus::Rejected`.
+- **Package resume, Retry Now & binding server deadlines (`401e7d88`):** `Wait` records optional `server_until_ms` for binding server `Retry-After` / provider throttle deadlines (backward-compatible v1 JSON). `Waits::clear_eligible_job` clears only eligible temporary per-job waits, clamping local excess wait to `server_until_ms` while strictly preserving active binding server deadlines and never clearing `Scope::Host` waits. `pkg resume` aligns with single-job paused-job resume (`Paused -> Queued` only); explicit `retry ID` / `pkg retry` and desktop "Retry now" actions clear eligible temporary per-job waits and transition `Failed -> Queued`. `queue force-start` also refuses jobs blocked by host waits or binding server deadlines.
+- **Packagizer safe subdirectory auto-creation (`8ccf9710`):** `destination::ensure_safe_subdir` auto-creates missing Packagizer subdirectories at promotion only under canonical authorized destination roots (never `state_root`), walking component-by-component with `validate_name` segment validation (depth <= 16), symlink/traversal/file-collision/race rejection, write-permission probe and `space::ensure` disk-space check, with no silent redirection or overwrite.
+
+### Repaired `desktop-perf.py` & full 10k re-measurement (`5aa19c66`)
+
+Old fixed-coordinate targeting missed because collection added the "Ordered rules" LinkGrabber sub-tab (shifting "Group by package" right of `x=495`, so `(465, 187)` clicked "Clipboard") and packages added "Group by package" to the Downloads grouping `pick_list` (shifting the pick_list to `x=245..394` and moving "Group by folder" to index 2 of 4, so `(400, 250)` clicked "Columns"). `rust/tools/desktop-perf.py` now dynamically locates both controls from the private compositor output and verifies post-action state transitions (folder fold/unfold, package group/ungroup, collapse/expand, search type/erase, non-zero scroll frames), retaining the same methodology and supporting both 3-option and 4-option layouts.
+
+| Action (p50 / p95 / p99 ms, n=30) | perf `a6536067` 10k active | final 10k active | final 10k idle | final 67 active | final real-CLI 67 (n=20) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| LinkGrabber tab | 18.7 / 23.3 / 26.0 | 19.8 / 21.5 / 22.3 | 19.2 / 20.3 / 20.7 | 17.6 / 19.3 / 25.3 | 17.4 / 18.8 / 19.5 |
+| Downloads tab | 18.6 / 20.7 / 23.5 | 18.9 / 20.5 / 26.0 | 18.9 / 20.2 / 21.6 | 18.7 / 20.0 / 20.9 | 18.4 / 19.5 / 20.9 |
+| Download row focus | 14.5 / 27.1 / 45.6 | 14.8 / 25.7 / 33.7 | 13.5 / 15.0 / 15.3 | 14.4 / 27.1 / 38.4 | 14.5 / 15.7 / 15.8 |
+| Link selection | 18.4 / 21.6 / 27.7 | 19.7 / 20.6 / 20.8 | 19.6 / 21.1 / 21.8 | 19.2 / 20.6 / 20.7 | 19.0 / 20.1 / 20.8 |
+| Package collapse | 15.2 / 17.3 / 17.7 | 17.7 / 19.8 / 19.9 | 18.0 / 18.8 / 19.1 | 15.7 / 17.2 / 17.4 | — |
+| Package expand | 15.3 / 16.1 / 16.2 | 17.2 / 21.1 / 27.1 | 17.3 / 18.3 / 18.6 | 15.1 / 16.2 / 16.9 | — |
+| Search type | 9.8 / 10.7 / 11.3 | 10.9 / 12.3 / 12.4 | 10.5 / 12.3 / 12.3 | 9.9 / 12.1 / 14.2 | — |
+| Scroll frames (120/120) | 16.7 / 22.8 / 24.1 | 16.4 / 23.6 / 30.1 | 16.2 / 22.6 / 32.3 | 16.2 / 22.8 / 25.0 | — |
+| Folder fold / unfold | — | — | — | — | 14.7/16.4/17.0 · 30.3/32.8/33.4 |
+| Context menu | 23.9 / 27.6 / 42.0 | 24.2 / 34.5 / 36.1 | 24.1 / 26.4 / 26.4 | 23.9 / 38.5 / 45.2 | 25.3 / 27.2 / 27.8 |
+
+LinkGrabber virtualization survived intact: 120/120 scroll frames at 10k active (p95 23.6 ms), 0.0% idle CPU, 10.7% active work CPU, and 46.5 MiB peak RSS (vs 223.5 MiB pre-virtualization).
+
+### +7 MiB peak RSS investigation vs `a6536067`
+
+Controlled interleaved 3-run repeats (`a6536067` vs HEAD on the same host/harness) and `/proc/<pid>/smaps` + merge-commit bisection show no memory leak:
+- **Sustained growth check (6 full tab + group + collapse + scroll cycles at 10k):** `46,044 → 46,168 → 46,184 → 46,196 → 46,208 → 46,208 KiB` (0 KiB growth after settling).
+- **Exact breakdown at 10k rest (`+7,200 KiB` total):**
+  - `+932 KiB RssFile`: read-only mapped binary code/rodata growth (`jd-desktop` 21 MiB → 23 MiB across +7,786 LOC of new desktop screens).
+  - `+6,256 KiB RssAnon`: bisected to two merges (`+3,768 KiB` in `m2–m4` from `cli.attach()` startup concurrency distributing 10k-item `list`/`links` allocations across multiple glibc Tokio worker arenas — `[anon]` 4.1 + 3.5 MiB vs single 3.3 MiB arena in `a6536067`, confirmed via `/proc/<pid>/smaps` and `MALLOC_ARENA_MAX=2` saving 1.3 MiB; `+2,676 KiB` in `m5-packages` from `Job` growing +32 B/item for aggregate progress/speed/ETA, `pkg tree --json` `.await` in `refresh()`, and a temporary 10k `BTreeSet` in `prune()`, now skipped when `assignments` is empty).
+
+### Release readiness & toolchain checks
+
+- **Rust 1.99.1 (default) and Rust 1.100.1 (`4f528cbc`):** both pass `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` on root (997 passed, 0 failed, 1 ignored) and desktop (100 passed, plus 19/19 `JD_DESKTOP_TEST_CLI` opt-in on 1.99.1).
+- **Combined replay (`daily-e2e.py`):** 42/42 on debug CLI and 3/3 × 42/42 on release CLI (now also verifying `resume` preserves the binding `Retry-After: 3` deadline without waiting the full 900 s local cooldown).
+- **Port gates & Java comparisons:** `bash rust/tools/verify.sh` passes 24 `Gate passed.`; all 6 Java comparison scripts exit 0.
+- **Nix offline & bundle:** `nix flake show --offline`, `nix flake check --offline --no-build`, and `nix build ...#checks.x86_64-linux.package --offline` (building `jd-cli`, `jd-cli-media`, `jd-desktop`, `jd-desktop-media`, `jd-package-check`) all succeeded on an isolated source copy. Release bundle passed `sha256sum -c`, `smoke_bundle.py`, `jd-doctor.py` (`Overall: OK`), and isolated NixOS Wayland preview launch.
+- **CyberFile (`feature/cyberfile-yetishare`):** left separate (worker still active with uncommitted files and no `exit`/`verification.md` at check time).

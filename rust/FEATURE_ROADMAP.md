@@ -14,7 +14,7 @@ Optimized p95 targets: tabs, expand/collapse and context menus ≤33 ms; selecti
 
 | Workflow | Status | Owner branch and acceptance criteria |
 | --- | --- | --- |
-| Daily Driver staging integration | Partial | `daily/integration-59X4kHZJ` ([evidence](evidence/daily-integration.md)): seven tips merged, combined synthetic workflow replays 41/41; open decisions and unmeasured UI probes listed. Not promoted. |
+| Daily Driver staging integration | End-to-end verified | `daily/finalization-YwAFAtfb` ([evidence](evidence/daily-integration.md)): four approved fixes landed, all 67/10k desktop probes re-measured (virtualization intact, +7 MiB RSS explained/non-leaking), Rust 1.99.1 + 1.100.1, Nix offline package check, 42/42 `daily-e2e.py` (debug + 3× release), 24 port gates, and Wayland bundle preview verified. CyberFile left separate (unfinished). Not promoted. |
 | Native direct HTTP, GoFile and Bunkr | Partial | `rust-migration`: preserve working transfers, fix [publication and provider gaps](evidence/java-first-audit.md). |
 | Native Pixeldrain (incl. `pixeldrain.eu.cc`) and Filester | Java verified | `feature/pixeldrain-filester`: public files, lists/albums (`Grab selected` vs `Grab all`), filesystem/nested folders, SHA-256 verification, bounded live smoke; see [evidence](evidence/pixeldrain-filester.md). |
 | Java-first remediation | In progress | `rust-migration`: essential and high-value items fixed or measured through `75f086d4`; T1/T2 performance defaults and B3/T6/G6/B4 remainders await decisions. See [status](evidence/java-first-audit.md#remediation-status). |

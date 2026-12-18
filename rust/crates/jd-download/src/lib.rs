@@ -22,6 +22,7 @@ pub mod filester;
 pub mod folderwatch;
 pub mod gofile;
 pub mod grab;
+pub mod insights;
 pub mod integrity;
 pub mod legacy_import;
 pub mod lifecycle;

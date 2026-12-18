@@ -7,6 +7,7 @@ mod desktop;
 mod extraction;
 mod folders;
 mod inbox;
+mod insights;
 mod launch;
 mod layout;
 mod legacy_import;
@@ -68,6 +69,7 @@ struct App {
     extraction: extraction::State,
     folders: folders::State,
     inbox: inbox::State,
+    insights: insights::Insights,
     logs: logs::Logs,
     decisions: decisions::Decisions,
     media: media::State,
@@ -91,6 +93,7 @@ enum Message {
     Extraction(extraction::Msg),
     Folders(folders::Msg),
     Inbox(inbox::Msg),
+    Insights(insights::Msg),
     Logs(logs::Msg),
     Decisions(decisions::Msg),
     Automation(automation::Msg),
@@ -130,6 +133,7 @@ impl App {
             shell: shell::Shell::load(&cli.state),
             folders: folders::State::default(),
             inbox: inbox::State::load(&cli.state),
+            insights: insights::Insights::default(),
             logs: logs::Logs::default(),
             decisions: decisions::Decisions::default(),
             extraction: extraction::State::default(),
@@ -282,6 +286,7 @@ impl App {
                 return Task::batch([
                     self.update_logs(logs::Msg::Load),
                     self.update_decisions(decisions::Msg::Load),
+                    self.load_insights_for_tab(tab),
                 ]);
             }
             Tab::Extraction => return self.update_extraction(extraction::Msg::Load),
@@ -292,8 +297,15 @@ impl App {
             _ => (),
         }
         self.model.confirm_clear = false;
-        if tab == Tab::Activity && self.model.idle() {
-            return self.activity_update(activity::Msg::Check);
+        if tab == Tab::Activity {
+            let hist = self.load_insights_for_tab(tab);
+            if self.model.idle() {
+                return Task::batch([self.activity_update(activity::Msg::Check), hist]);
+            }
+            return hist;
+        }
+        if tab == Tab::Settings {
+            return self.load_insights_for_tab(tab);
         }
         Task::none()
     }
@@ -305,6 +317,7 @@ impl App {
             Message::Activity(msg) => return self.activity_update(msg),
             Message::Folders(msg) => return self.update_folders(msg),
             Message::Inbox(msg) => return self.update_inbox(msg),
+            Message::Insights(msg) => return self.insights_update(msg),
             Message::Logs(msg) => return self.update_logs(msg),
             Message::Decisions(msg) => return self.update_decisions(msg),
             Message::Extraction(msg) => return self.update_extraction(msg),

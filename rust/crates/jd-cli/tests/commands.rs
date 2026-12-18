@@ -421,3 +421,16 @@ fn parses_collection_subcommand() -> Result<(), Error> {
     }
     Ok(())
 }
+
+#[test]
+fn parses_insights_subcommands() -> Result<(), Error> {
+    let h = parsed(&["history", "--json"])?;
+    assert!(matches!(h.command, Command::HistoryQuery(ref v) if v.len() == 1));
+    let pr = parsed(&["profile", "list"])?;
+    assert!(matches!(pr.command, Command::Profile(ref v) if v.len() == 1));
+    let d = parsed(&["disk", "--json"])?;
+    assert!(matches!(d.command, Command::Disk(ref v) if v.len() == 1));
+    let tr = parsed(&["troubleshoot", "--json"])?;
+    assert!(matches!(tr.command, Command::Troubleshoot(ref v) if v.len() == 1));
+    Ok(())
+}

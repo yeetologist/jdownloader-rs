@@ -506,6 +506,18 @@ pub fn outcome(root: &Path, id: JobId, state: State, error: Option<&Error>) {
     }
 }
 
+pub fn read_text(root: &Path, job: Option<u64>) -> io::Result<String> {
+    let mut out = String::new();
+    for record in read(root)?
+        .iter()
+        .filter(|r| job.is_none_or(|id| r.job == id))
+    {
+        out.push_str(&record.render());
+        out.push('\n');
+    }
+    Ok(out)
+}
+
 pub fn print(root: &Path, job: Option<u64>) -> io::Result<()> {
     let mut out = io::stdout().lock();
     for record in read(root)?

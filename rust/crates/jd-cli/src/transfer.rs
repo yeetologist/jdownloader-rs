@@ -290,14 +290,22 @@ impl Transfer<'_> {
     }
 
     fn connections(&self) -> usize {
+        let requested = self.dir.parent().map_or(self.runtime.connections, |root| {
+            crate::insights::apply_job_host_policy(
+                root,
+                self.job.id,
+                &self.job.url,
+                self.runtime.connections,
+            )
+        });
         if let Some(file) = &self.target.pixeldrain {
-            return file.max_chunks(self.runtime.connections);
+            return file.max_chunks(requested);
         }
         if let Some(file) = &self.target.filester {
-            return file.max_chunks(self.runtime.connections);
+            return file.max_chunks(requested);
         }
         provider_limit(
-            self.runtime.connections,
+            requested,
             self.target.page.is_some(),
             self.target.gofile.is_some(),
         )

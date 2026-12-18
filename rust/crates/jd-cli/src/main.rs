@@ -9,6 +9,7 @@ mod engine;
 mod existing;
 mod extraction;
 mod history;
+mod insights;
 mod legacy_import;
 mod live_queue;
 mod media;
@@ -89,6 +90,12 @@ enum Error {
     Schedule(#[from] jd_download::schedule::Error),
     #[error(transparent)]
     Watch(#[from] jd_download::folderwatch::Error),
+    #[error(transparent)]
+    InsightsHistory(#[from] jd_download::insights::history::Error),
+    #[error(transparent)]
+    InsightsProfiles(#[from] jd_download::insights::profiles::Error),
+    #[error(transparent)]
+    InsightsTroubleshoot(#[from] jd_download::insights::troubleshoot::Error),
     #[error("one or more selected links could not be queued")]
     Promotion(u8),
     #[error("daemon already running")]

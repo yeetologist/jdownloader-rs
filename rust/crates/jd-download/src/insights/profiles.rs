@@ -149,9 +149,13 @@ impl HostPolicy {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct SpeedProfile {
     pub name: String,
+    #[serde(default, alias = "global_limit_bps")]
     pub global_speed_bps: Option<u64>,
+    #[serde(default)]
     pub max_jobs: Option<usize>,
+    #[serde(default, alias = "per_host")]
     pub max_per_host: Option<usize>,
+    #[serde(default, alias = "connections")]
     pub max_connections: Option<usize>,
     #[serde(default)]
     pub host_policies: Vec<HostPolicy>,

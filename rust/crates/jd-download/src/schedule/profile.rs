@@ -11,13 +11,13 @@ const HARD_MAX_CONNECTIONS: u16 = 16;
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct SpeedProfile {
     pub name: String,
-    #[serde(default)]
+    #[serde(default, alias = "global_speed_bps")]
     pub global_limit_bps: Option<u64>,
     #[serde(default)]
     pub max_jobs: Option<u16>,
-    #[serde(default)]
+    #[serde(default, alias = "max_per_host")]
     pub per_host: Option<u16>,
-    #[serde(default)]
+    #[serde(default, alias = "max_connections")]
     pub connections: Option<u16>,
 }
 

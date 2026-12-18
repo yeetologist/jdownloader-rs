@@ -1,0 +1,148 @@
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+fn cli(dir: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_jd-cli"));
+    command
+        .current_dir(dir)
+        .args(["--state", "state"])
+        .args(args);
+    command
+}
+
+fn run(dir: &Path, args: &[&str]) -> io::Result<String> {
+    let output = cli(dir, args).output()?;
+    if !output.status.success() {
+        return Err(io::Error::other(format!(
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        )));
+    }
+    String::from_utf8(output.stdout).map_err(io::Error::other)
+}
+
+fn json(text: &str) -> io::Result<serde_json::Value> {
+    serde_json::from_str(text).map_err(io::Error::other)
+}
+
+fn state(dir: &Path) -> io::Result<PathBuf> {
+    let state = dir.join("state");
+    fs::create_dir_all(&state)?;
+    Ok(state)
+}
+
+#[test]
+fn scheduler_applies_insights_profiles_with_host_policies() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let state = state(root)?;
+    run(
+        root,
+        &[
+            "profile",
+            "save",
+            "Night",
+            "--speed",
+            "512000",
+            "--jobs",
+            "4",
+            "--per-host",
+            "2",
+            "--connections",
+            "2",
+        ],
+    )?;
+    run(
+        root,
+        &["profile", "host", "Night", "gofile", "--connections", "1"],
+    )?;
+    run(
+        root,
+        &[
+            "schedule",
+            "add",
+            "--name",
+            "night",
+            "--trigger",
+            "daily",
+            "--time",
+            "23:30",
+            "--tz",
+            "UTC",
+            "--missed",
+            "run-once",
+            "--max-delay",
+            "1800",
+            "--action",
+            "profile",
+            "--profile",
+            "Night",
+        ],
+    )?;
+    let tick = run(
+        root,
+        &[
+            "schedule",
+            "tick",
+            "--now",
+            "2099-08-01T23:30:10Z",
+            "--boot-id",
+            "integration",
+        ],
+    )?;
+    assert!(tick.contains("dispatched 1 schedule run(s)"), "{tick}");
+    assert_eq!(
+        fs::read_to_string(state.join("bandwidth"))?.trim(),
+        "512000"
+    );
+    let settings = json(&fs::read_to_string(state.join("desktop-settings.json"))?)?;
+    assert_eq!(settings["jobs"], 4);
+    assert_eq!(settings["per_host"], 2);
+    assert_eq!(settings["connections"], 2);
+    let store = json(&run(root, &["profile", "list", "--json"])?)?;
+    assert_eq!(store["active"], "Night");
+    let night = &store["profiles"][0];
+    assert_eq!(night["global_speed_bps"], 512_000);
+    assert_eq!(night["max_per_host"], 2);
+    assert_eq!(night["host_policies"][0]["host_pattern"], "gofile");
+    let resolved = json(&run(
+        root,
+        &["profile", "resolve", "https://gofile.io/d/abc", "--json"],
+    )?)?;
+    assert_eq!(resolved["profile_name"], "Night");
+    assert_eq!(resolved["matched_host_pattern"], "gofile");
+    Ok(())
+}
+
+#[test]
+fn automation_written_profiles_keep_their_limits_for_insights() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let state = state(root)?;
+    let legacy = serde_json::json!({
+        "version": 1,
+        "profiles": [{
+            "name": "Day",
+            "global_limit_bps": 128_000,
+            "max_jobs": 2,
+            "per_host": 1,
+            "connections": 3
+        }]
+    });
+    fs::write(state.join("speed-profiles.json"), legacy.to_string())?;
+    let store = json(&run(root, &["profile", "list", "--json"])?)?;
+    let day = &store["profiles"][0];
+    assert_eq!(day["global_speed_bps"], 128_000);
+    assert_eq!(day["max_jobs"], 2);
+    assert_eq!(day["max_per_host"], 1);
+    assert_eq!(day["max_connections"], 3);
+    run(root, &["profile", "activate", "Day"])?;
+    assert_eq!(
+        fs::read_to_string(state.join("bandwidth"))?.trim(),
+        "128000"
+    );
+    Ok(())
+}

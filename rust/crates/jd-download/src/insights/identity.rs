@@ -1,3 +1,4 @@
+use crate::collection::identity as collection_identity;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use url::Url;
@@ -48,6 +49,10 @@ pub struct DuplicateReport {
 #[must_use]
 pub fn extract_provider_id(raw_url: &str) -> Option<String> {
     let url = Url::parse(raw_url).ok()?;
+    collection_identity::provider_id(&url).or_else(|| mirrored_provider_id(&url))
+}
+
+fn mirrored_provider_id(url: &Url) -> Option<String> {
     let host = url.host_str()?.to_ascii_lowercase();
     let segments: Vec<&str> = url.path_segments()?.filter(|s| !s.is_empty()).collect();
     if host == "pixeldrain.com"
@@ -57,7 +62,7 @@ pub fn extract_provider_id(raw_url: &str) -> Option<String> {
     {
         match segments.as_slice() {
             ["u", id, ..] | ["api", "file", id, ..] if valid_id(id) => {
-                return Some(format!("pixeldrain:{id}"));
+                return Some(format!("pixeldrain.com://{id}"));
             }
             _ => {}
         }
@@ -66,7 +71,7 @@ pub fn extract_provider_id(raw_url: &str) -> Option<String> {
         && let ["d", id, ..] = segments.as_slice()
         && valid_id(id)
     {
-        return Some(format!("filester:{id}"));
+        return Some(format!("filester.me://{id}"));
     }
     None
 }
@@ -81,31 +86,13 @@ fn valid_id(id: &str) -> bool {
 
 #[must_use]
 pub fn normalize_url(raw_url: &str) -> Option<String> {
-    let mut url = Url::parse(raw_url).ok()?;
-    if !matches!(url.scheme(), "http" | "https") {
-        return None;
-    }
-    let _ = url.set_username("");
-    let _ = url.set_password(None);
-    let keep_fragment = url
-        .host_str()
-        .map(str::to_ascii_lowercase)
-        .is_some_and(|h| h == "pixeldrain.com" || h.ends_with(".pixeldrain.com"))
-        && url.fragment().is_some_and(|f| f.starts_with("item="));
-    if !keep_fragment {
-        url.set_fragment(None);
-    }
-    Some(url.into())
+    let url = Url::parse(raw_url).ok()?;
+    matches!(url.scheme(), "http" | "https").then(|| collection_identity::normalized_url(&url))
 }
 
 #[must_use]
 pub fn normalize_sha256(digest: &str) -> Option<String> {
-    let trimmed = digest.trim().to_ascii_lowercase();
-    if trimmed.len() == 64 && trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
-        Some(trimmed)
-    } else {
-        None
-    }
+    collection_identity::trusted_sha256(digest)
 }
 
 #[must_use]

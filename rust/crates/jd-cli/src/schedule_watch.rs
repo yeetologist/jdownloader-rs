@@ -340,6 +340,7 @@ impl ActionDispatcher for QueueDispatcher {
                         profile.connections,
                     )?;
                 }
+                activate_profile(&self.root, &profile.name)?;
                 format!(
                     "applied speed profile {} (limit={:?}, jobs={:?}, per_host={:?}, connections={:?})",
                     profile.name,
@@ -352,6 +353,13 @@ impl ActionDispatcher for QueueDispatcher {
         };
         Ok(DispatchOutcome { detail })
     }
+}
+
+fn activate_profile(root: &Path, name: &str) -> Result<(), String> {
+    let mut store =
+        jd_download::insights::profiles::ProfileStore::load(root).map_err(|e| e.to_string())?;
+    store.activate(name).map_err(|e| e.to_string())?;
+    store.save(root).map_err(|e| e.to_string())
 }
 
 pub struct CatalogImporter {

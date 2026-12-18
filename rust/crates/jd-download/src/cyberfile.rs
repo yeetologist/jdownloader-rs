@@ -170,7 +170,8 @@ fn known_host(host: &str) -> bool {
     DOMAINS.contains(&bare)
 }
 
-pub(crate) fn media_host(host: &str) -> bool {
+#[must_use]
+pub fn media_host(host: &str) -> bool {
     let lower = host.to_ascii_lowercase();
     DOMAINS.iter().any(|d| {
         lower == *d

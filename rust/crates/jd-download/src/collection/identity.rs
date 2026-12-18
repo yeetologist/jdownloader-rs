@@ -1,4 +1,4 @@
-use crate::{filester, pixeldrain};
+use crate::{cyberfile, filester, pixeldrain};
 use serde::Serialize;
 use std::collections::HashMap;
 use url::Url;
@@ -109,6 +109,9 @@ pub fn provider_id(url: &Url) -> Option<String> {
     }
     if filester::is_file(url) {
         return filester::link_id(url);
+    }
+    if cyberfile::is_file(url) {
+        return cyberfile::link_id(url);
     }
     None
 }

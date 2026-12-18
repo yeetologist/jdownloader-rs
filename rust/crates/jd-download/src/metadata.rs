@@ -93,6 +93,29 @@ pub fn check(url: &Url) -> Result<Metadata, Error> {
             filename: file.name().filter(|n| safe_name(n)).map(str::to_owned),
         });
     }
+    if crate::cyberfile::is_file(url) {
+        return match crate::cyberfile::check(url, &CancelToken::default()) {
+            Ok(info) => Ok(Metadata {
+                status: if info.available {
+                    StatusCode::OK
+                } else {
+                    StatusCode::NOT_FOUND
+                },
+                available: info.available,
+                length: info.size,
+                content_type: None,
+                filename: info.name.filter(|n| safe_name(n)),
+            }),
+            Err(crate::cyberfile::Error::Missing) => Ok(Metadata {
+                status: StatusCode::NOT_FOUND,
+                available: false,
+                length: None,
+                content_type: None,
+                filename: None,
+            }),
+            Err(_) => Err(Error::Fetch),
+        };
+    }
     let plan = Direct
         .resolve(url, &CancelToken::default())
         .map_err(|_| Error::InvalidUrl)?;

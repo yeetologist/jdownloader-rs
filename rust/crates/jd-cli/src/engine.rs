@@ -53,6 +53,8 @@ fn provider(url: &Url) -> Provider {
         Provider::Pixeldrain
     } else if filester::is_file(url) {
         Provider::Filester
+    } else if jd_download::cyberfile::is_file(url) {
+        Provider::Cyberfile
     } else {
         Provider::Direct
     }
@@ -77,9 +79,27 @@ fn provider_wait(error: &Error) -> Option<Deferral> {
         Error::Pixeldrain(pixeldrain::Error::RateLimited) => Some(waits::temporary()),
         Error::Pixeldrain(pixeldrain::Error::Blocked) => Some(waits::host_blocked()),
         Error::Filester(filester::Error::RateLimited) => waits::status(Provider::Filester, 429),
+        Error::Cyberfile(e) => cyberfile_wait(*e),
+        Error::Io(e)
+            if let Some(found) = e
+                .get_ref()
+                .and_then(|e| e.downcast_ref::<jd_download::cyberfile::Error>()) =>
+        {
+            cyberfile_wait(*found)
+        }
         _ if bunkr_page(error) => Some(waits::maintenance()),
         _ => None,
     }
+}
+
+fn cyberfile_wait(error: jd_download::cyberfile::Error) -> Option<Deferral> {
+    use jd_download::cyberfile::Error as Cyberfile;
+    let cause = match error {
+        Cyberfile::RateLimited(_) => waits::Cause::HostUnavailable,
+        Cyberfile::Unavailable(_) => waits::Cause::FileUnavailable,
+        _ => return None,
+    };
+    error.wait().map(|wait| Deferral { cause, wait })
 }
 
 #[must_use]
@@ -356,6 +376,22 @@ mod tests {
                 &Error::Io(io::Error::other(bunkr::Failure::Maintenance))
             ),
             Some((Cause::FileUnavailable, 7200))
+        );
+        assert_eq!(
+            cause(
+                direct,
+                &Error::Io(io::Error::other(
+                    jd_download::cyberfile::Error::RateLimited(122)
+                ))
+            ),
+            Some((Cause::HostUnavailable, 122))
+        );
+        assert_eq!(
+            cause(
+                direct,
+                &Error::Cyberfile(jd_download::cyberfile::Error::Unavailable(3600))
+            ),
+            Some((Cause::FileUnavailable, 3600))
         );
         let hinted = deferral(direct, &status(503), Some(Duration::from_hours(2)));
         assert_eq!(hinted.map(|d| d.wait), Some(Duration::from_hours(2)));

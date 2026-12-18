@@ -18,6 +18,7 @@ mod package_cli;
 mod queued;
 mod schedule_watch;
 mod schedule_watch_cli;
+mod secrets;
 mod session;
 mod transfer;
 mod unified;
@@ -134,6 +135,8 @@ enum Error {
     Pixeldrain(#[from] jd_download::pixeldrain::Error),
     #[error(transparent)]
     Filester(#[from] jd_download::filester::Error),
+    #[error(transparent)]
+    Cyberfile(#[from] jd_download::cyberfile::Error),
     #[error(transparent)]
     LegacyImport(#[from] jd_download::legacy_import::Error),
     #[error("{0}")]
@@ -329,7 +332,7 @@ fn temporary(output: &Path) -> Result<(), Error> {
 }
 
 fn run() -> Result<(), Error> {
-    let raw_args: Vec<OsString> = env::args_os().skip(1).collect();
+    let raw_args = secrets::take(env::args_os().skip(1).collect())?;
     let mut media_iter = raw_args.clone().into_iter();
     if let Some((state, cmd)) = media::parse_command(&mut media_iter)? {
         let root = match state {
@@ -408,8 +411,8 @@ fn run() -> Result<(), Error> {
 impl Error {
     fn desktop_code(&self) -> u8 {
         use jd_download::{
-            filester::Error as Filester, gofile::Error as GoFile, grab::Error as Grab,
-            pixeldrain::Error as Pixeldrain,
+            cyberfile::Error as Cyberfile, filester::Error as Filester, gofile::Error as GoFile,
+            grab::Error as Grab, pixeldrain::Error as Pixeldrain,
         };
         match self {
             Self::Promotion(code) => *code,
@@ -454,6 +457,18 @@ impl Error {
             Self::Filester(Filester::Unavailable) => 57,
             Self::Filester(Filester::Limit) => 58,
             Self::Filester(Filester::Page) => 59,
+            Self::Cyberfile(Cyberfile::Request) => 60,
+            Self::Cyberfile(Cyberfile::Invalid | Cyberfile::Unsupported | Cyberfile::Fatal) => 61,
+            Self::Cyberfile(Cyberfile::Missing) => 62,
+            Self::Cyberfile(Cyberfile::Password) => 63,
+            Self::Cyberfile(Cyberfile::Empty) => 64,
+            Self::Cyberfile(Cyberfile::RateLimited(_)) => 65,
+            Self::Cyberfile(Cyberfile::Unavailable(_)) => 66,
+            Self::Cyberfile(Cyberfile::Limit) => 67,
+            Self::Cyberfile(Cyberfile::Page) => 68,
+            Self::Cyberfile(Cyberfile::Private) => 69,
+            Self::Cyberfile(Cyberfile::Captcha) => 70,
+            Self::Cyberfile(Cyberfile::Partial(_)) => 71,
             _ => 1,
         }
     }

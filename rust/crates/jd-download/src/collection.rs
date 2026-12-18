@@ -7,7 +7,7 @@ pub mod identity;
 pub mod rules;
 pub mod store;
 
-use crate::{filester, gofile, grab, pixeldrain, publish::validate_name};
+use crate::{cyberfile, filester, gofile, grab, pixeldrain, publish::validate_name};
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -64,6 +64,7 @@ pub enum ProviderKind {
     Bunkr,
     Pixeldrain,
     Filester,
+    Cyberfile,
     Media,
 }
 
@@ -81,6 +82,9 @@ impl ProviderKind {
         }
         if filester::is_file(url) || filester::is_folder(url) {
             return Self::Filester;
+        }
+        if cyberfile::is_supported(url) {
+            return Self::Cyberfile;
         }
         if is_media_handoff_url(url) {
             return Self::Media;
@@ -513,6 +517,7 @@ pub fn extract_provider_id(url: &Url, provider: ProviderKind) -> Option<String> 
         ProviderKind::Filester => {
             filester::link_id(url).or_else(|| segments.last().map(|s| format!("filester:{s}")))
         }
+        ProviderKind::Cyberfile => cyberfile::link_id(url),
         ProviderKind::Media => {
             for (k, v) in url.query_pairs() {
                 if k == "v" && !v.is_empty() {

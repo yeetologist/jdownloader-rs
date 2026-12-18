@@ -1,4 +1,4 @@
-use jd_download::{filester, gofile, grab, pixeldrain};
+use jd_download::{cyberfile, filester, gofile, grab, pixeldrain};
 use std::{collections::BTreeSet, fmt};
 use url::Url;
 
@@ -16,6 +16,8 @@ pub enum Kind {
     PixeldrainFsFile,
     FilesterFile,
     FilesterFolder,
+    CyberfileFile,
+    CyberfileCollection,
 }
 
 #[must_use]
@@ -40,6 +42,10 @@ pub fn kind(url: &Url) -> Kind {
         Kind::FilesterFolder
     } else if filester::is_file(url) {
         Kind::FilesterFile
+    } else if cyberfile::is_collection(url) {
+        Kind::CyberfileCollection
+    } else if cyberfile::is_file(url) {
+        Kind::CyberfileFile
     } else {
         Kind::Direct
     }
@@ -51,6 +57,9 @@ fn key(url: &Url) -> String {
     }
     if let Some(canon) = filester::canonical(url) {
         return canon.as_str().to_owned();
+    }
+    if let Some(id) = cyberfile::link_id(url) {
+        return id;
     }
     let raw = url.as_str();
     if matches!(url.host_str(), Some("bunkr.cr" | "gofile.io")) && url.path().len() > 1 {
@@ -67,6 +76,7 @@ pub struct Summary {
     pub gofile: usize,
     pub pixeldrain: usize,
     pub filester: usize,
+    pub cyberfile: usize,
     pub pages: usize,
     pub duplicates: usize,
     pub failed: usize,
@@ -84,6 +94,7 @@ impl Summary {
             | Kind::PixeldrainDir
             | Kind::PixeldrainFsFile => self.pixeldrain += 1,
             Kind::FilesterFile | Kind::FilesterFolder => self.filester += 1,
+            Kind::CyberfileFile | Kind::CyberfileCollection => self.cyberfile += 1,
         }
     }
 }
@@ -92,12 +103,13 @@ impl fmt::Display for Summary {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "Detected {} direct, {} Bunkr, {} GoFile, {} Pixeldrain and {} Filester links from {} expanded pages; skipped {} duplicates",
+            "Detected {} direct, {} Bunkr, {} GoFile, {} Pixeldrain, {} Filester and {} CyberFile links from {} expanded pages; skipped {} duplicates",
             self.direct,
             self.bunkr,
             self.gofile,
             self.pixeldrain,
             self.filester,
+            self.cyberfile,
             self.pages,
             self.duplicates
         )?;
@@ -148,6 +160,7 @@ pub fn gather<E, T: Item>(
                 | Kind::PixeldrainAltAlbum
                 | Kind::PixeldrainDir
                 | Kind::FilesterFolder
+                | Kind::CyberfileCollection
         ) {
             out.summary.count(found);
             out.urls.push(T::from(url));
@@ -222,12 +235,53 @@ mod tests {
                 gofile: 1,
                 pixeldrain: 0,
                 filester: 0,
+                cyberfile: 0,
                 pages: 2,
                 duplicates: 4,
                 failed: 0
             }
         );
         assert!(result.failure.is_none());
+    }
+
+    #[test]
+    fn cyberfile_aliases_names_and_collections_deduplicate() {
+        assert_eq!(
+            kind(&url("https://www.cyberfile.su/AbCd/a.bin")),
+            Kind::CyberfileFile
+        );
+        assert_eq!(
+            kind(&url("https://cyberfile.me/shared/x-1")),
+            Kind::CyberfileCollection
+        );
+        assert_eq!(
+            kind(&url(
+                "https://cyberfile.me/folder/0123456789abcdef0123456789abcdef"
+            )),
+            Kind::CyberfileCollection
+        );
+        assert_eq!(kind(&url("https://cyberfile.me/account")), Kind::Direct);
+        assert_eq!(
+            kind(&url("https://cyberfile.me.evil.test/AbCd")),
+            Kind::Direct
+        );
+        let result = gather::<(), Url>(
+            vec![
+                url("https://cyberfile.me/AbCd"),
+                url("https://www.cyberfile.su/AbCd/name.bin"),
+                url("https://cyberfile.me/abcd"),
+                url("https://cyberfile.su/shared/S1"),
+            ],
+            |_, _| {
+                Ok(vec![
+                    url("https://cyberfile.me/AbCd"),
+                    url("https://cyberfile.me/Zz9"),
+                ])
+            },
+        );
+        assert_eq!(result.summary.cyberfile, 3);
+        assert_eq!(result.summary.duplicates, 2);
+        assert_eq!(result.urls.len(), 3);
     }
 
     #[test]

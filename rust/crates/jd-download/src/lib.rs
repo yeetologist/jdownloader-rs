@@ -55,4 +55,5 @@ pub mod staging;
 pub mod throttle;
 pub mod transport;
 pub mod validators;
+pub mod waits;
 pub mod writecancel;

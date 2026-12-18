@@ -395,6 +395,10 @@ async fn dispatch(root: &Path, command: Command, global: Control, held: bool) ->
                 .iter()
                 .find(|j| j.id.0 == id)
                 .ok_or_else(|| io::Error::other("unknown job"))?;
+            if to == State::Queued && crate::engine::release(root, job.id, job.state)? {
+                println!("{id} {to:?}");
+                return Ok(());
+            }
             catalog.transition(job.id, job.state, to).await?;
             cleanup(&root.join(id.to_string()), to)?;
             snapshot(&monitor, job.id, to, &job.output);
@@ -455,6 +459,10 @@ async fn control_alongside(root: &Path, catalog: &Catalog, command: &Command) ->
         .into_iter()
         .find(|j| j.id.0 == id)
         .ok_or_else(|| io::Error::other("unknown job"))?;
+    if to == State::Queued && crate::engine::release(root, job.id, job.state)? {
+        println!("{id} {to:?}");
+        return Ok(());
+    }
     let Some((id, signal)) = control(command) else {
         if job.state == State::Running {
             return Err(Error::QueueBusy);
@@ -485,6 +493,7 @@ async fn begin(
         per_host,
         connections,
         extract,
+        defer,
         timeouts,
         retry,
     } = command
@@ -503,6 +512,8 @@ async fn begin(
         extract,
         timeouts,
         retry,
+        defer,
+        hints: crate::engine::Hints::default(),
     };
     let mirrored = if root.join("mirrors.db").exists() {
         crate::mirrors::run_groups(root, &runtime).await
@@ -657,6 +668,10 @@ fn start(
     for (id, finished) in results {
         let (state, outcome) = match finished {
             Finished::Skipped => continue,
+            Finished::Waiting(wait) => {
+                println!("{}", crate::engine::line(id, &wait));
+                continue;
+            }
             Finished::Done(state, outcome) => (state, outcome),
             Finished::Catalog(error) => return Err(error),
         };
@@ -685,6 +700,7 @@ fn start(
 
 enum Finished {
     Skipped,
+    Waiting(jd_download::waits::Wait),
     Done(State, Result<PathBuf>),
     Catalog(Error),
 }
@@ -825,6 +841,17 @@ fn activate(
         plan.skip(job.id);
         return Finished::Skipped;
     }
+    match crate::engine::blocked(root, job.id, &job.url) {
+        Ok(Some(wait)) => {
+            plan.skip(job.id);
+            return Finished::Waiting(wait);
+        }
+        Ok(None) => (),
+        Err(error) => {
+            plan.skip(job.id);
+            return Finished::Catalog(error);
+        }
+    }
     match blocking(catalog.transition(job.id, State::Queued, State::Running)) {
         Ok(Ok(())) => (),
         Ok(Err(_)) => return Finished::Skipped,
@@ -850,7 +877,29 @@ fn activate(
         (Err(_), Ok(Some(to))) => to,
         (Err(_), _) => State::Failed,
     };
+    let hint = crate::engine::take_hint(&runtime.hints, job.id);
+    let deferred = match (&result, state) {
+        (Err(error), State::Failed) if runtime.defer => {
+            crate::engine::deferral(&job.url, error, hint)
+        }
+        _ => None,
+    };
+    let state = if deferred.is_some() {
+        State::Queued
+    } else {
+        state
+    };
     if let Err(error) = finish(root, catalog, job, state, result.as_ref().err()) {
+        return Finished::Catalog(error);
+    }
+    let waited = match (deferred, &result) {
+        (Some(deferral), Err(error)) => {
+            let detail = crate::diagnostics::Failure::classify(error).detail;
+            crate::engine::defer(root, job.id, &job.url, deferral, &detail).map(|_| ())
+        }
+        _ => crate::engine::settle(root, job.id),
+    };
+    if let Err(error) = waited {
         return Finished::Catalog(error);
     }
     snapshot(

@@ -37,6 +37,8 @@ pub struct Runtime {
     pub extract: bool,
     pub timeouts: Timeouts,
     pub retry: Policy,
+    pub defer: bool,
+    pub hints: crate::engine::Hints,
 }
 
 struct Transfer<'a> {
@@ -293,6 +295,15 @@ impl Transfer<'_> {
         let response = backoff::get_with(self.runtime.retry, self.token, || {
             self.target.get(&mut self.session, headers)
         })?;
+        if !response.status().is_success()
+            && let jd_download::retry::RetryAfter::Delay(delay) =
+                jd_download::retry::RetryAfter::parse(
+                    response.headers(),
+                    std::time::SystemTime::now(),
+                )
+        {
+            self.runtime.hints.record(self.job.id, delay);
+        }
         Ok(self.limited(response))
     }
 
@@ -934,6 +945,8 @@ mod tests {
             monitor: Monitor::open(&root).unwrap(),
             connections: 1,
             extract: false,
+            defer: false,
+            hints: crate::engine::Hints::default(),
             timeouts: Timeouts::default(),
             retry: Policy::default(),
         };

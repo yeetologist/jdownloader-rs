@@ -1,0 +1,360 @@
+use crate::{
+    Error,
+    diagnostics::{Category, Failure},
+};
+use jd_download::{
+    bunkr,
+    checkpoint::JobId,
+    filester, gofile, pixeldrain,
+    waits::{self, Deferral, Index, Provider, Scope, Wait, Waits},
+};
+use std::{
+    collections::HashMap,
+    ffi::OsString,
+    io,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, PoisonError},
+    time::Duration,
+};
+use url::Url;
+
+#[derive(Default)]
+pub struct Hints(Mutex<HashMap<JobId, Duration>>);
+
+impl Hints {
+    pub fn record(&self, job: JobId, delay: Duration) {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(job, delay);
+    }
+
+    fn take(&self, job: JobId) -> Option<Duration> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&job)
+    }
+}
+
+fn host(url: &str) -> Option<String> {
+    Url::parse(url)
+        .ok()?
+        .host_str()
+        .map(|h| h.trim_end_matches('.').to_ascii_lowercase())
+}
+
+fn provider(url: &Url) -> Provider {
+    if jd_download::grab::is_file_page(url) {
+        Provider::Bunkr
+    } else if gofile::is_entry(url).unwrap_or(false) {
+        Provider::GoFile
+    } else if pixeldrain::is_entry(url) {
+        Provider::Pixeldrain
+    } else if filester::is_file(url) {
+        Provider::Filester
+    } else {
+        Provider::Direct
+    }
+}
+
+fn bunkr_page(error: &Error) -> bool {
+    let inner = match error {
+        Error::Io(e) | Error::PageRequest(e) => e.get_ref(),
+        _ => None,
+    };
+    inner
+        .and_then(|e| e.downcast_ref::<bunkr::Failure>())
+        .is_some_and(|f| matches!(f, bunkr::Failure::Maintenance | bunkr::Failure::Disabled))
+}
+
+fn provider_wait(error: &Error) -> Option<Deferral> {
+    match error {
+        Error::GoFile(gofile::Error::RateLimited) => Some(waits::retry()),
+        Error::Pixeldrain(pixeldrain::Error::RateLimited) => Some(waits::temporary()),
+        Error::Pixeldrain(pixeldrain::Error::Blocked) => Some(waits::host_blocked()),
+        Error::Filester(filester::Error::RateLimited) => waits::status(Provider::Filester, 429),
+        _ if bunkr_page(error) => Some(waits::maintenance()),
+        _ => None,
+    }
+}
+
+#[must_use]
+pub fn deferral(url: &str, error: &Error, retry_after: Option<Duration>) -> Option<Deferral> {
+    if let Some(wait) = provider_wait(error) {
+        return Some(waits::with_retry_after(wait, retry_after));
+    }
+    let failure = Failure::classify(error);
+    let status = failure
+        .detail
+        .strip_prefix("http-")
+        .and_then(|code| code.parse::<u16>().ok());
+    match (failure.category, status) {
+        (_, Some(code)) => {
+            let provider = Url::parse(url).map_or(Provider::Direct, |u| provider(&u));
+            waits::status(provider, code).map(|d| waits::with_retry_after(d, retry_after))
+        }
+        (Category::Network, None) if failure.detail == "retry" => Some(waits::unknown_io()),
+        (Category::Network, None) => Some(waits::network()),
+        _ => None,
+    }
+}
+
+type Stamp = (PathBuf, std::time::SystemTime, u64);
+
+static INDEX: Mutex<Option<(Stamp, Arc<Index>)>> = Mutex::new(None);
+
+fn index(root: &Path) -> Result<Option<Arc<Index>>, Error> {
+    let path = root.join(waits::FILE);
+    let meta = match std::fs::metadata(&path) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    let stamp = (path, meta.modified()?, meta.len());
+    let mut cached = INDEX.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((key, index)) = cached.as_ref()
+        && *key == stamp
+    {
+        return Ok(Some(Arc::clone(index)));
+    }
+    let index = Arc::new(Index::new(&Waits::load(root).map_err(io::Error::other)?));
+    *cached = Some((stamp, Arc::clone(&index)));
+    Ok(Some(index))
+}
+
+pub fn blocked(root: &Path, job: JobId, url: &str) -> Result<Option<Wait>, Error> {
+    let Some(index) = index(root)? else {
+        return Ok(None);
+    };
+    let host = host(url).unwrap_or_default();
+    Ok(index.blocking(job.0, &host, waits::now_ms()).cloned())
+}
+
+pub fn defer(
+    root: &Path,
+    job: JobId,
+    url: &str,
+    deferral: Deferral,
+    detail: &str,
+) -> Result<Wait, Error> {
+    let host = host(url).unwrap_or_default();
+    Waits::update(root, |list| {
+        list.defer(job.0, &host, deferral, detail, waits::now_ms())
+    })
+    .map_err(|e| io::Error::other(e).into())
+}
+
+pub fn settle(root: &Path, job: JobId) -> Result<(), Error> {
+    if root.join(waits::FILE).exists() {
+        Waits::update(root, |list| list.clear_job(job.0)).map_err(io::Error::other)?;
+    }
+    Ok(())
+}
+
+pub fn release(root: &Path, job: JobId, state: jd_download::catalog::State) -> Result<bool, Error> {
+    if !root.join(waits::FILE).exists() {
+        return Ok(false);
+    }
+    let cleared = Waits::update(root, |list| list.clear_job(job.0)).map_err(io::Error::other)?;
+    Ok(cleared && state == jd_download::catalog::State::Queued)
+}
+
+pub fn next_due(root: &Path) -> Result<Option<Duration>, Error> {
+    if !root.join(waits::FILE).exists() {
+        return Ok(None);
+    }
+    let list = Waits::load(root).map_err(io::Error::other)?;
+    Ok(list.next_due(waits::now_ms()))
+}
+
+#[must_use]
+pub fn line(job: JobId, wait: &Wait) -> String {
+    format!(
+        "{} Waiting {} {}s",
+        job.0,
+        wait.cause.name(),
+        wait.remaining(waits::now_ms()).as_secs()
+    )
+}
+
+pub fn take_hint(hints: &Hints, job: JobId) -> Option<Duration> {
+    hints.take(job)
+}
+
+pub enum Request {
+    List { json: bool },
+    Clear(Clear),
+}
+
+pub enum Clear {
+    Job(u64),
+    Host(String),
+    All,
+}
+
+pub fn parse_command(args: &[OsString]) -> Result<Option<(Option<PathBuf>, Request)>, Error> {
+    let mut idx = 0;
+    let mut state = None;
+    if args.first().is_some_and(|a| a == "--state") {
+        state = Some(PathBuf::from(args.get(1).ok_or(Error::Usage)?));
+        idx = 2;
+    }
+    if args.get(idx).is_none_or(|a| a != "waits") {
+        return Ok(None);
+    }
+    let rest: Vec<&str> = args[idx + 1..]
+        .iter()
+        .map(|a| a.to_str().ok_or(Error::Usage))
+        .collect::<Result<_, _>>()?;
+    let request = match rest.as_slice() {
+        [] => Request::List { json: false },
+        ["--json"] => Request::List { json: true },
+        ["clear", "--all"] => Request::Clear(Clear::All),
+        ["clear", "--host", host] if !host.is_empty() => {
+            Request::Clear(Clear::Host((*host).to_owned()))
+        }
+        ["clear", id] => Request::Clear(Clear::Job(
+            id.parse().ok().filter(|n| *n > 0).ok_or(Error::Usage)?,
+        )),
+        _ => return Err(Error::Usage),
+    };
+    Ok(Some((state, request)))
+}
+
+fn json(wait: &Wait, now: u64) -> serde_json::Value {
+    let (kind, value) = match &wait.scope {
+        Scope::Host(h) => ("host", serde_json::json!(h)),
+        Scope::Job(j) => ("job", serde_json::json!(j)),
+    };
+    serde_json::json!({
+        "scope": kind,
+        "target": value,
+        "cause": wait.cause.name(),
+        "remaining_secs": wait.remaining(now).as_secs(),
+        "until_ms": wait.until_ms,
+        "detail": wait.detail,
+        "retries": wait.retries,
+    })
+}
+
+pub fn run_command(root: &Path, request: Request) -> Result<(), Error> {
+    let now = waits::now_ms();
+    match request {
+        Request::List { json: as_json } => {
+            let list = Waits::load(root).map_err(io::Error::other)?;
+            let active: Vec<&Wait> = list
+                .entries()
+                .iter()
+                .filter(|w| !w.remaining(now).is_zero() || w.retries > 0)
+                .collect();
+            if as_json {
+                let rows: Vec<_> = active.iter().map(|w| json(w, now)).collect();
+                println!(
+                    "{}",
+                    serde_json::json!({ "version": waits::VERSION, "waits": rows })
+                );
+                return Ok(());
+            }
+            for wait in active {
+                let target = match &wait.scope {
+                    Scope::Host(h) => format!("host {h}"),
+                    Scope::Job(j) => format!("job {j}"),
+                };
+                println!(
+                    "{target} {} {}s retries={} {}",
+                    wait.cause.name(),
+                    wait.remaining(now).as_secs(),
+                    wait.retries,
+                    wait.detail
+                );
+            }
+        }
+        Request::Clear(clear) => {
+            if !root.join(waits::FILE).exists() {
+                println!("0");
+                return Ok(());
+            }
+            let cleared = Waits::update(root, |list| match &clear {
+                Clear::All => list.clear_all(),
+                Clear::Host(h) => usize::from(list.clear_host(h)),
+                Clear::Job(j) => usize::from(list.clear_job(*j)),
+            })
+            .map_err(io::Error::other)?;
+            println!("{cleared}");
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use http::StatusCode;
+    use jd_download::waits::Cause;
+
+    fn cause(url: &str, error: &Error) -> Option<(Cause, u64)> {
+        deferral(url, error, None).map(|d| (d.cause, d.wait.as_secs()))
+    }
+
+    #[test]
+    fn maps_rust_failures_to_java_wait_results() {
+        let direct = "https://files.example.test/a.bin";
+        let bunkr = "https://bunkr.cr/f/abcdef";
+        let status = |code| Error::Status(StatusCode::from_u16(code).unwrap_or_default());
+        assert_eq!(
+            cause(direct, &status(503)),
+            Some((Cause::FileUnavailable, 900))
+        );
+        assert_eq!(
+            cause(direct, &status(429)),
+            Some((Cause::HostUnavailable, 300))
+        );
+        assert_eq!(cause(direct, &status(404)), None);
+        assert_eq!(cause(direct, &status(403)), None);
+        assert_eq!(
+            cause(bunkr, &status(503)),
+            Some((Cause::FileUnavailable, 120))
+        );
+        assert_eq!(
+            cause(bunkr, &status(403)),
+            Some((Cause::FileUnavailable, 600))
+        );
+        assert_eq!(
+            cause(bunkr, &status(502)),
+            Some((Cause::HostUnavailable, 60))
+        );
+        assert_eq!(
+            cause(direct, &Error::Get(io::ErrorKind::ConnectionRefused)),
+            Some((Cause::Connection, 15))
+        );
+        assert_eq!(
+            cause(direct, &Error::GoFile(gofile::Error::RateLimited)),
+            Some((Cause::Retry, 0))
+        );
+        assert_eq!(
+            cause(direct, &Error::Pixeldrain(pixeldrain::Error::Blocked)),
+            Some((Cause::HostUnavailable, 1800))
+        );
+        assert_eq!(
+            cause(direct, &Error::Filester(filester::Error::RateLimited)),
+            Some((Cause::HostUnavailable, 60))
+        );
+        assert_eq!(
+            cause(
+                direct,
+                &Error::Pixeldrain(pixeldrain::Error::CaptchaRequired)
+            ),
+            None
+        );
+        assert_eq!(
+            cause(
+                direct,
+                &Error::Io(io::Error::other(bunkr::Failure::Maintenance))
+            ),
+            Some((Cause::FileUnavailable, 7200))
+        );
+        let hinted = deferral(direct, &status(503), Some(Duration::from_hours(2)));
+        assert_eq!(hinted.map(|d| d.wait), Some(Duration::from_hours(2)));
+    }
+}

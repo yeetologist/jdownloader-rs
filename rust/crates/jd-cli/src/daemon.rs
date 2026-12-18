@@ -112,6 +112,7 @@ pub async fn run(root: &Path) -> Result<(), Error> {
     );
     let mut previous = None;
     let mut checked = Instant::now();
+    let mut wake: Option<Instant> = None;
     let shared = Arc::new(Mutex::new(GlobalControl {
         mode: GlobalMode::Running,
         ..GlobalControl::default()
@@ -139,18 +140,24 @@ pub async fn run(root: &Path) -> Result<(), Error> {
             stamp(&root.join("catalog.db-wal"))?,
             stamp(&root.join("mirrors.db"))?,
             stamp(&root.join("mirrors.db-wal"))?,
+            stamp(&root.join(jd_download::waits::FILE))?,
         );
         if dispatch_allowed
             && (revision.0.is_some() || revision.2.is_some())
             && (step.start_requested
                 || previous != Some(revision)
+                || wake.is_some_and(|at| Instant::now() >= at)
                 || checked.elapsed() >= Duration::from_secs(30))
         {
-            let command = defaults(root)?;
+            let mut command = defaults(root)?;
+            if let commands::Command::Start { defer, .. } = &mut command {
+                *defer = true;
+            }
             match queued::locked_with(root, command, Some(Arc::clone(&shared))).await {
                 Ok(()) | Err(Error::Failed) => {
                     previous = Some(revision);
                     checked = Instant::now();
+                    wake = crate::engine::next_due(root)?.map(|due| checked + due);
                 }
                 Err(Error::QueueBusy) => (),
                 Err(error) => return Err(error),

@@ -4,6 +4,7 @@ mod collection;
 mod commands;
 mod daemon;
 mod diagnostics;
+mod engine;
 mod history;
 mod legacy_import;
 mod live_queue;
@@ -296,6 +297,13 @@ fn run() -> Result<(), Error> {
             .enable_all()
             .build()?
             .block_on(media::run_command(&root, cmd));
+    }
+    if let Some((state, request)) = engine::parse_command(&raw_args)? {
+        let root = match state {
+            Some(dir) => dir,
+            None => env::current_dir()?.join(".jd-state"),
+        };
+        return engine::run_command(&root, request);
     }
     let mut queue_iter = raw_args.clone().into_iter();
     if let Some((state, cmd)) = live_queue::parse_command(&mut queue_iter)? {

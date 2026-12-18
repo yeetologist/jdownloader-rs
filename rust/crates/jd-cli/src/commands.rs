@@ -30,7 +30,8 @@ pub const USAGE: &str =
        jd-cli [--state DIR] limit RATE [--job ID]
        jd-cli [--state DIR] list
        jd-cli [--state DIR] start [--jobs N] [--per-host N] [--connections N] [--extract]
-             [--connect-timeout SECS] [--stall-timeout SECS] [--retries N] [--retry-window SECS]
+             [--connect-timeout SECS] [--stall-timeout SECS] [--retries N] [--retry-window SECS] [--defer]
+       jd-cli [--state DIR] waits [--json] | waits clear JOB_ID|--host HOST|--all
        jd-cli [--state DIR] history
        jd-cli [--state DIR] logs [JOB_ID]
        jd-cli [--state DIR] forget ID
@@ -118,6 +119,7 @@ pub enum Command {
         per_host: usize,
         connections: usize,
         extract: bool,
+        defer: bool,
         timeouts: Timeouts,
         retry: Policy,
     },
@@ -385,11 +387,16 @@ pub fn start(args: &mut impl Iterator<Item = OsString>) -> Result<Command, Error
     let mut per_host = None;
     let mut connections = None;
     let mut extract = false;
+    let mut defer = false;
     let mut network = [None; 4];
     while let Some(flag) = args.next() {
         let (slot, max) = match flag.to_str() {
             Some("--extract") if !extract => {
                 extract = true;
+                continue;
+            }
+            Some("--defer") if !defer => {
+                defer = true;
                 continue;
             }
             Some("--connections") if connections.is_none() => (&mut connections, 256),
@@ -420,6 +427,7 @@ pub fn start(args: &mut impl Iterator<Item = OsString>) -> Result<Command, Error
     let (timeouts, retry) = network_settings(network)?;
     Ok(Command::Start {
         extract,
+        defer,
         connections: usize::try_from(connections).map_err(|_| Error::Connections)?,
         jobs: usize::try_from(jobs.unwrap_or(3)).map_err(|_| Error::Limit)?,
         per_host: usize::try_from(per_host.or(jobs).unwrap_or(3)).map_err(|_| Error::Limit)?,

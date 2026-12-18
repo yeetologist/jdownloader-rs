@@ -1,0 +1,49 @@
+name: Rust portable artifacts
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/workflows/rust.yml
+            /.github/workflows/rust-release.yml
+            /flake.nix
+            /flake.lock
+            /rust/
+            /svn_trunk/ressourcen/license.txt
+            /svn_trunk/ressourcen/licenses/lgplv2.txt
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: rustup update stable --no-self-update
+      - run: rustup default stable
+      - run: python -B rust/packaging/test_bundle.py
+      - run: python -B rust/packaging/test_workflows.py
+      - run: python rust/packaging/bundle.py --variant all --write-checksums
+      - name: Smoke test bundles offline
+        shell: bash
+        run: |
+          for archive in rust/target/bundles/*.tar.gz rust/target/bundles/*.zip; do
+            if [ -e "$archive" ]; then python -B rust/packaging/smoke_bundle.py "$archive" --jobs 100; fi
+          done
+      - uses: actions/upload-artifact@v6
+        with:
+          name: jdownloader-rs-${{ matrix.os }}-${{ github.sha }}
+          path: rust/target/bundles/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

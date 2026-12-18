@@ -1,0 +1,51 @@
+BunkrAlbumCases Paged links=[/f/one=one.bin, /f/two=two.bin, /f/three=three.bin] requests=[/a/Paged, /a/Paged?advanced=1]
+BunkrAlbumCases Empty links=[error=DecrypterRetryException] requests=[/a/Empty, /a/Empty?advanced=1]
+BunkrAlbumCases NoJson links=[error=PluginException:4194304] requests=[/a/NoJson, /a/NoJson?advanced=1]
+DirectCases /plain.zip status=32 name=plain.zip target=/plain.zip requests=[HEAD /plain.zip, GET /plain.zip]
+DirectCases /attachment.html available=TRUE name=page.html target=/attachment.html requests=[HEAD /attachment.html, GET /attachment.html]
+DirectCases /error.json status=32 name=error.json target=/error.json requests=[GET /error.json]
+DirectCases /binary.zip available=TRUE name=binary.zip target=/binary.zip requests=[HEAD /binary.zip, GET /binary.zip]
+DirectCases /refresh.zip available=TRUE name=real.zip target=/refresh.zip requests=[GET /refresh.zip, GET /real.zip]
+DirectCases /embedded.zip available=TRUE name=real.zip target=/real.zip requests=[GET /embedded.zip, GET /real.zip]
+DirectCases /leaf.bin available=TRUE name=header.bin target=/leaf.bin requests=[GET /leaf.bin]
+DirectCases / available=TRUE name=résumé.pdf target=/ requests=[GET /]
+DownloaderCases plain-200 ok=true status=2 published=abc part=false hash=- result=- requests=[-]
+DownloaderCases provider-md5-match-200 ok=true status=2 published=abc part=false hash=MD5 result=true requests=[-]
+DownloaderCases provider-md5-wrong-200 status=16384 msg=[MD5] CRC FAILED published=- part=true hash=MD5 result=false requests=[-]
+DownloaderCases provider-md5-wrong-206 status=16384 msg=[MD5] CRC FAILED published=- part=true hash=MD5 result=false requests=[-]
+DownloaderCases provider-md5-wrong-nolength status=16384 msg=[MD5] CRC FAILED published=- part=true hash=MD5 result=false requests=[-]
+DownloaderCases provider-size-larger-200 ok=true status=2 published=abc part=false hash=- result=- requests=[-]
+DownloaderCases provider-size-smaller-200 ok=true status=2 published=abc part=false hash=- result=- requests=[-]
+DownloaderCases provider-size-larger-nolength timeout published=- part=true hash=- result=- requests=[-, bytes=0-, bytes=0-]+more
+DownloaderCases provider-size-match-nolength ok=true status=2 published=abc part=false hash=- result=- requests=[-]
+DownloaderCases user-sha256-wrong-200 status=16384 msg=[SHA256] CRC FAILED published=- part=true hash=SHA256 result=false requests=[-]
+DownloaderCases goog-md5-empty status=16384 msg=[MD5] CRC FAILED published=- part=true hash=MD5 result=false requests=[-]
+DownloaderCases goog-md5-correct ok=true status=2 published=abc part=false hash=MD5 result=true requests=[-]
+DownloaderCases goog-md5-zero ok=true status=2 published=abc part=false hash=MD5(untrusted) result=false requests=[-]
+DownloaderCases goog-crc32c-wrong status=16384 msg=[CRC32C] CRC FAILED published=- part=true hash=CRC32C result=false requests=[-]
+DownloaderCases goog-md5-wrong-206 status=16384 msg=[MD5] CRC FAILED published=- part=true hash=MD5 result=false requests=[-]
+DownloaderCases amz-md5-wrong status=16384 msg=[MD5] CRC FAILED published=- part=true hash=MD5 result=false requests=[-]
+DownloaderCases content-md5-wrong-200 status=16384 msg=[MD5] CRC FAILED published=- part=true hash=MD5 result=false requests=[-]
+DownloaderCases content-md5-wrong-206 status=16384 msg=[MD5] CRC FAILED published=- part=true hash=MD5 result=false requests=[-]
+DownloaderCases goog-md5-wrong-user-sha256 status=16384 msg=[MD5] CRC FAILED published=- part=true hash=MD5 result=false requests=[-]
+DownloaderCases html-200 ok=true status=2 published=<html>offline</html> part=false hash=- result=- requests=[-]
+DownloaderCases provider-size-smaller-nolength timeout published=- part=true hash=- result=- requests=[-, bytes=0-, bytes=0-]+more
+DownloaderCases goog-crc32c-and-md5 ok=true status=2 published=abc part=false hash=MD5 result=true requests=[-]
+DownloaderCases goog-invalid ok=true status=2 published=abc part=false hash=- result=- requests=[-]
+DownloaderCases content-sha1-wrong status=16384 msg=[SHA1] CRC FAILED published=- part=true hash=SHA1 result=false requests=[-]
+DownloaderCases content-md5-wrong-nolength status=16384 msg=[MD5] CRC FAILED published=- part=true hash=MD5 result=false requests=[-]
+DownloaderCases content-md5-wrong-streaming ok=true status=2 published=abc part=false hash=- result=- requests=[-]
+DownloaderCases content-md5-wrong-provider-md5 status=16384 msg=[MD5] CRC FAILED published=- part=true hash=MD5 result=false requests=[-]
+DownloaderCases plan-3mib-ranges ok=true status=2 published=large part=false hash=- result=- requests=[-]
+DownloaderCases plan-3mib-full ok=true status=2 published=large part=false hash=- result=- requests=[-]
+DownloaderCases goog-md5-correct-user-sha256-wrong ok=true status=2 published=abc part=false hash=MD5 result=true requests=[-]
+GofileCrawlCases Loose parent=null /?c=Loose#file=l1 name=solo.bin path=null package=- comment=only file
+GofileCrawlCases Root parent=null /?c=Root#file=r1 name=a.bin path=Album package=Album|root notes comment=null
+GofileCrawlCases Root parent=null /d/SubA name=SubA path=Album package=Album|root notes comment=null
+GofileCrawlCases Root parent=null /d/SubB name=SubB path=Album package=Album|root notes comment=null
+GofileCrawlCases SubA parent=Album /?c=SubA#file=a1 name=track.bin path=Album/Disc 1 package=Album/Disc 1|null comment=null
+GofileCrawlCases Single parent=null /d/Inner name=Inner path=Single package=Single|null comment=null
+GofileCrawlCases Inner parent=Single /?c=Inner#file=i1 name=x.bin path=Single/Inner package=Single/Inner|null comment=null
+GofileFlagCases viruses=missing flag=false requests=[HEAD] outcome=proceeded-to-openDownload
+GofileFlagCases viruses=[] flag=false requests=[HEAD] outcome=proceeded-to-openDownload
+GofileFlagCases viruses=[{name=synthetic}] flag=true requests=[HEAD] outcome=status=131072 msg=This file was flagged as to contain malicious software! You can allow download of such files in the plugin settings. Once allowed, reset this item once and you will be able to download it.

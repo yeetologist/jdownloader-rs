@@ -1,0 +1,294 @@
+use jd_download::{filester, gofile, grab, pixeldrain};
+use std::{collections::BTreeSet, fmt};
+use url::Url;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Direct,
+    BunkrFile,
+    BunkrAlbum,
+    GoFileShare,
+    GoFileEntry,
+    PixeldrainFile,
+    PixeldrainList,
+    PixeldrainAltAlbum,
+    PixeldrainDir,
+    PixeldrainFsFile,
+    FilesterFile,
+    FilesterFolder,
+}
+
+#[must_use]
+pub fn kind(url: &Url) -> Kind {
+    if gofile::is_share(url) {
+        Kind::GoFileShare
+    } else if gofile::is_entry(url).unwrap_or(false) {
+        Kind::GoFileEntry
+    } else if grab::is_album(url) {
+        Kind::BunkrAlbum
+    } else if grab::is_file_page(url) {
+        Kind::BunkrFile
+    } else if let Some(target) = pixeldrain::parse_target(url) {
+        match target {
+            pixeldrain::Target::File(_) => Kind::PixeldrainFile,
+            pixeldrain::Target::List { .. } => Kind::PixeldrainList,
+            pixeldrain::Target::AltAlbum { .. } => Kind::PixeldrainAltAlbum,
+            pixeldrain::Target::Dir(_) => Kind::PixeldrainDir,
+            pixeldrain::Target::FilesystemFile(_) => Kind::PixeldrainFsFile,
+        }
+    } else if filester::is_folder(url) {
+        Kind::FilesterFolder
+    } else if filester::is_file(url) {
+        Kind::FilesterFile
+    } else {
+        Kind::Direct
+    }
+}
+
+fn key(url: &Url) -> String {
+    if let Some(canon) = pixeldrain::canonical(url) {
+        return canon.as_str().to_owned();
+    }
+    if let Some(canon) = filester::canonical(url) {
+        return canon.as_str().to_owned();
+    }
+    let raw = url.as_str();
+    if matches!(url.host_str(), Some("bunkr.cr" | "gofile.io")) && url.path().len() > 1 {
+        raw.trim_end_matches('/').to_owned()
+    } else {
+        raw.to_owned()
+    }
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Summary {
+    pub direct: usize,
+    pub bunkr: usize,
+    pub gofile: usize,
+    pub pixeldrain: usize,
+    pub filester: usize,
+    pub pages: usize,
+    pub duplicates: usize,
+    pub failed: usize,
+}
+
+impl Summary {
+    fn count(&mut self, kind: Kind) {
+        match kind {
+            Kind::Direct => self.direct += 1,
+            Kind::BunkrFile | Kind::BunkrAlbum => self.bunkr += 1,
+            Kind::GoFileEntry | Kind::GoFileShare => self.gofile += 1,
+            Kind::PixeldrainFile
+            | Kind::PixeldrainList
+            | Kind::PixeldrainAltAlbum
+            | Kind::PixeldrainDir
+            | Kind::PixeldrainFsFile => self.pixeldrain += 1,
+            Kind::FilesterFile | Kind::FilesterFolder => self.filester += 1,
+        }
+    }
+}
+
+impl fmt::Display for Summary {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "Detected {} direct, {} Bunkr, {} GoFile, {} Pixeldrain and {} Filester links from {} expanded pages; skipped {} duplicates",
+            self.direct,
+            self.bunkr,
+            self.gofile,
+            self.pixeldrain,
+            self.filester,
+            self.pages,
+            self.duplicates
+        )?;
+        if self.failed > 0 {
+            write!(f, "; {} pages failed", self.failed)?;
+        }
+        Ok(())
+    }
+}
+
+pub struct Gathered<E, T = Url> {
+    pub urls: Vec<T>,
+    pub summary: Summary,
+    pub failure: Option<E>,
+}
+
+pub trait Item: From<Url> {
+    fn url(&self) -> &Url;
+}
+
+impl Item for Url {
+    fn url(&self) -> &Url {
+        self
+    }
+}
+
+pub fn gather<E, T: Item>(
+    urls: Vec<Url>,
+    mut expand: impl FnMut(Kind, &Url) -> Result<Vec<T>, E>,
+) -> Gathered<E, T> {
+    let mut seen = BTreeSet::new();
+    let mut out = Gathered {
+        urls: Vec::new(),
+        summary: Summary::default(),
+        failure: None,
+    };
+    for url in urls {
+        if !seen.insert(key(&url)) {
+            out.summary.duplicates += 1;
+            continue;
+        }
+        let found = kind(&url);
+        if !matches!(
+            found,
+            Kind::BunkrAlbum
+                | Kind::GoFileShare
+                | Kind::PixeldrainList
+                | Kind::PixeldrainAltAlbum
+                | Kind::PixeldrainDir
+                | Kind::FilesterFolder
+        ) {
+            out.summary.count(found);
+            out.urls.push(T::from(url));
+            continue;
+        }
+        match expand(found, &url) {
+            Ok(items) => {
+                out.summary.pages += 1;
+                for item in items {
+                    if seen.insert(key(item.url())) {
+                        out.summary.count(kind(item.url()));
+                        out.urls.push(item);
+                    } else {
+                        out.summary.duplicates += 1;
+                    }
+                }
+            }
+            Err(error) => {
+                out.summary.failed += 1;
+                out.failure.get_or_insert(error);
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn url(raw: &str) -> Url {
+        Url::parse(raw).unwrap()
+    }
+
+    #[test]
+    fn mixed_input_is_classified_and_deduplicated() {
+        let input = jd_download::grab::extract(
+            "https://example.test/a.bin https://bunkr.cr/f/One              <a href=\"https://bunkr.cr/a/Album\">x</a> https://gofile.io/d/Code              https://gofile.io/d/Code/ https://example.test/a.bin https://bunkr.cr/a/Album/",
+            None,
+        )
+        .unwrap();
+        let mut calls = Vec::new();
+        let result = gather(input, |kind, page| {
+            calls.push((kind, page.path().to_owned()));
+            Ok::<_, ()>(match kind {
+                Kind::BunkrAlbum => {
+                    vec![url("https://bunkr.cr/f/One"), url("https://bunkr.cr/f/Two")]
+                }
+                _ => vec![
+                    url("https://gofile.io/d/Code/file/id1/a.zip"),
+                    url("https://example.test/a.bin"),
+                ],
+            })
+        });
+        assert_eq!(
+            calls,
+            [
+                (Kind::BunkrAlbum, "/a/Album".to_owned()),
+                (Kind::GoFileShare, "/d/Code".to_owned())
+            ]
+        );
+        let paths: Vec<_> = result.urls.iter().map(Url::path).collect();
+        assert_eq!(
+            paths,
+            ["/a.bin", "/f/One", "/f/Two", "/d/Code/file/id1/a.zip"]
+        );
+        assert_eq!(
+            result.summary,
+            Summary {
+                direct: 1,
+                bunkr: 2,
+                gofile: 1,
+                pixeldrain: 0,
+                filester: 0,
+                pages: 2,
+                duplicates: 4,
+                failed: 0
+            }
+        );
+        assert!(result.failure.is_none());
+    }
+
+    #[test]
+    fn pixeldrain_and_filester_deduplicate_across_mirrors_and_frontends() {
+        let input = vec![
+            url("https://pixeldrain.net/u/File0001"),
+            url("https://pixeldrain.eu.cc/#album=List1&item=0"),
+            url("https://filester.si/d/Abc1234"),
+            url("https://filester.me/f/0123456789abcdef"),
+        ];
+        let result = gather(input, |kind, _| {
+            Ok::<_, ()>(match kind {
+                Kind::PixeldrainAltAlbum => vec![
+                    url("https://pixeldrain.com/u/File0001"),
+                    url("https://pixeldrain.com/u/File0002"),
+                ],
+                Kind::FilesterFolder => vec![
+                    url("https://filester.me/d/Abc1234"),
+                    url("https://filester.me/d/Def5678"),
+                ],
+                _ => Vec::new(),
+            })
+        });
+        assert_eq!(result.summary.pixeldrain, 2);
+        assert_eq!(result.summary.filester, 2);
+        assert_eq!(result.summary.duplicates, 2);
+        assert_eq!(result.urls.len(), 4);
+    }
+
+    #[test]
+    fn failed_pages_keep_other_links_and_report_first_error() {
+        let input = vec![
+            url("https://gofile.io/d/Gone"),
+            url("https://example.test/b.bin"),
+            url("https://bunkr.cr/a/Missing"),
+        ];
+        let result = gather::<_, Url>(input, |kind, _| Err(kind));
+        assert_eq!(result.urls, [url("https://example.test/b.bin")]);
+        assert_eq!(result.failure, Some(Kind::GoFileShare));
+        assert_eq!(result.summary.failed, 2);
+        assert!(result.summary.to_string().ends_with("2 pages failed"));
+    }
+
+    #[test]
+    fn lookalike_hosts_and_sensitive_urls_stay_direct() {
+        for raw in [
+            "https://gofile.io.evil.test/d/Code",
+            "https://bunkr.cr/a/Album?token=x",
+            "https://gofile.io/d/Code#frag",
+            "http://bunkr.cr/a/Album",
+            "https://pixeldrain.com.evil.test/u/Abc12345",
+            "https://filester.me.evil.test/d/Abc1234",
+        ] {
+            assert_eq!(kind(&url(raw)), Kind::Direct, "{raw}");
+        }
+        let mut called = false;
+        let result = gather(vec![url("https://bunkr.cr/a/Album?token=x")], |_, _| {
+            called = true;
+            Ok::<_, ()>(Vec::<Url>::new())
+        });
+        assert!(!called);
+        assert_eq!(result.summary.direct, 1);
+    }
+}

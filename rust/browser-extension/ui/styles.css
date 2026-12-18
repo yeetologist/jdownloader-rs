@@ -1,0 +1,144 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 13px;
+  margin: 0;
+  padding: 12px;
+  color: #1a1f29;
+  background: #f6f8fb;
+}
+body.popup {
+  width: 360px;
+}
+body.collector {
+  max-width: 960px;
+  margin: 0 auto;
+}
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+h1 {
+  font-size: 15px;
+  margin: 0;
+}
+.card {
+  background: #ffffff;
+  border: 1px solid #d9e0ea;
+  border-radius: 6px;
+  padding: 10px;
+  margin-bottom: 10px;
+}
+.card-warn {
+  border-color: #d9822b;
+  background: #fff8ef;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.space-between {
+  justify-content: space-between;
+}
+.filters,
+.submit-bar {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+input[type="text"],
+input[type="search"],
+select {
+  padding: 5px 8px;
+  border: 1px solid #c5cedb;
+  border-radius: 4px;
+  font-size: 13px;
+}
+button {
+  background: #1f5fd6;
+  color: #ffffff;
+  border: none;
+  border-radius: 4px;
+  padding: 6px 10px;
+  cursor: pointer;
+  font-size: 12px;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.btn-secondary {
+  background: #5c687a;
+}
+.btn-small {
+  padding: 4px 8px;
+  font-size: 11px;
+}
+.badge {
+  display: inline-block;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-weight: 600;
+  font-size: 12px;
+  background: #e5ebf3;
+}
+.badge-ok {
+  background: #dff5e6;
+  color: #145a32;
+}
+.badge-error {
+  background: #fde8e8;
+  color: #9b1c1c;
+}
+.muted {
+  color: #5b6575;
+  margin: 4px 0 0;
+  font-size: 12px;
+}
+.status-line {
+  font-weight: 600;
+  min-height: 18px;
+}
+.list {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+}
+.job-row,
+.collector-row {
+  border-top: 1px solid #edf1f7;
+  padding: 6px 0;
+}
+.job-info {
+  word-break: break-all;
+  margin-bottom: 4px;
+}
+.job-actions {
+  display: flex;
+  gap: 6px;
+}
+.collector-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+.item-text {
+  display: flex;
+  flex-direction: column;
+  word-break: break-all;
+}
+.pill {
+  background: #eef2f8;
+  color: #2f3b4c;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  text-transform: uppercase;
+}

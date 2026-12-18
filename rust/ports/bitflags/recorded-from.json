@@ -1,0 +1,46 @@
+{
+  "unit": "BinaryLogic.java",
+  "files": 1,
+  "fingerprint": "41fd9189d2f3dbdd",
+  "file_sha256": {
+    "BinaryLogic.java": "a2aa9436dc560d51a270713b84602321c1b4263d9eb2c53645dda377f3e15f65"
+  },
+  "closure": 2,
+  "loosened": {
+    "float_tolerance": null,
+    "ignore_key_order": false,
+    "messages": true,
+    "no_messages": false
+  },
+  "time_zone": {
+    "TZ": null,
+    "localtime": "Asia/Jakarta"
+  },
+  "locale": {
+    "LC_ALL": null,
+    "LC_CTYPE": null,
+    "LC_MESSAGES": null,
+    "LANG": "en_US.UTF-8"
+  },
+  "cases": 365,
+  "cases_hash": "c99f11ce8f642d5d",
+  "generated": 366,
+  "dropped": 0,
+  "inapplicable": 1,
+  "explored": [],
+  "sources": true,
+  "runtime": {
+    "program": "java",
+    "version": "openjdk version \"21.0.13.0.2\" 2026-10-22"
+  },
+  "invocation": {
+    "args": [
+      "record",
+      "rust/ports/bitflags",
+      "--messages",
+      "--inputs",
+      "rust/ports/bitflags/inputs.jsonl"
+    ],
+    "cwd": "../../.."
+  }
+}

@@ -1,0 +1,4 @@
+Rust compatibility implementation of selected operations from Form.java and
+InputField.java under svn_browser/src/jd/parser/html/.
+Original: Copyright (C) 2008 JD-Team support@jdownloader.org.
+GPL-3.0-or-later; see svn_trunk/ressourcen/license.txt.

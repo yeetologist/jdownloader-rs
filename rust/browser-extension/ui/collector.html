@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>JDownloader Link Collector</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="collector">
+  <header class="header">
+    <h1>Collect Links for JDownloader</h1>
+    <span id="selection-count" class="muted"></span>
+  </header>
+  <p id="page-meta" class="muted"></p>
+  <section class="card filters">
+    <input id="filter-query" type="search" placeholder="Filter by URL or text..." />
+    <select id="filter-category">
+      <option value="all">All categories</option>
+      <option value="link">Links</option>
+      <option value="image">Images</option>
+      <option value="media">Media</option>
+      <option value="provider">Providers (GoFile/Bunkr)</option>
+    </select>
+    <select id="filter-host">
+      <option value="">All hosts</option>
+    </select>
+    <button id="btn-select-all" type="button" class="btn-small">Select visible</button>
+    <button id="btn-select-none" type="button" class="btn-small">Clear visible</button>
+  </section>
+  <section class="card submit-bar">
+    <input id="input-package" type="text" placeholder="Optional package name" />
+    <select id="select-intent">
+      <option value="download">Download intent</option>
+      <option value="media">Media intent</option>
+    </select>
+    <select id="select-target">
+      <option value="linkgrabber">Add to LinkGrabber</option>
+      <option value="queue">Add to Queue</option>
+    </select>
+    <button id="btn-submit" type="button">Send to JDownloader</button>
+  </section>
+  <p id="intent-notice" class="muted"></p>
+  <p id="submit-status" class="status-line"></p>
+  <ul id="items-list" class="list"></ul>
+  <script type="module" src="collector_ui.js"></script>
+</body>
+</html>

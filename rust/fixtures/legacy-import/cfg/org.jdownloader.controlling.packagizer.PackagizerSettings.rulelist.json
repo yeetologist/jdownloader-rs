@@ -1,0 +1,216 @@
+[
+ {
+  "chunks"                 : 0,
+  "comment"                : null,
+  "downloadDestination"    : "/synthetic/jd-root/downloads/docs",
+  "filename"               : null,
+  "linkEnabled"            : null,
+  "moveToDownloadlistMode" : null,
+  "moveto"                 : null,
+  "order"                  : 0,
+  "packageKey"             : null,
+  "packageName"            : "Documents",
+  "priority"               : "HIGH",
+  "rename"                 : null,
+  "autoAddEnabled"         : null,
+  "autoExtractionEnabled"  : null,
+  "autoForcedStartEnabled" : null,
+  "autoStartEnabled"       : null,
+  "stopAfterThisRule"      : false,
+  "commentFilter"          : {
+                              "matchType" : "CONTAINS",
+                              "regex"     : null,
+                              "useRegex"  : false,
+                              "enabled"   : false
+                             },
+  "conditionFilter"        : null,
+  "created"                : 1700000030000,
+  "downloadListDupeFilter" : {
+                              "matchType" : "IS_TRUE",
+                              "enabled"   : false
+                             },
+  "filenameFilter"         : {
+                              "matchType" : "CONTAINS",
+                              "regex"     : ".pdf",
+                              "useRegex"  : false,
+                              "enabled"   : true
+                             },
+  "filesizeFilter"         : {
+                              "from"      : 0,
+                              "matchType" : "BETWEEN",
+                              "to"        : 0,
+                              "enabled"   : false
+                             },
+  "filetypeFilter"         : {
+                              "customs"           : null,
+                              "matchType"         : "IS",
+                              "archivesEnabled"   : false,
+                              "audioFilesEnabled" : false,
+                              "docFilesEnabled"   : false,
+                              "exeFilesEnabled"   : false,
+                              "hashEnabled"       : false,
+                              "imagesEnabled"     : false,
+                              "subFilesEnabled"   : false,
+                              "useRegex"          : false,
+                              "videoFilesEnabled" : false,
+                              "enabled"           : false
+                             },
+  "hosterURLFilter"        : {
+                              "matchType" : "CONTAINS",
+                              "regex"     : "example.test",
+                              "useRegex"  : false,
+                              "enabled"   : true
+                             },
+  "iconKey"                : null,
+  "id"                     : "rule-docs-1",
+  "linkEnabledFilter"      : {
+                              "matchType" : "IS_TRUE",
+                              "enabled"   : false
+                             },
+  "linkgrabberDupeFilter"  : {
+                              "matchType" : "IS_TRUE",
+                              "enabled"   : false
+                             },
+  "matchAlwaysFilter"      : {
+                              "enabled" : false
+                             },
+  "name"                   : "Group PDF Docs",
+  "onlineStatusFilter"     : {
+                              "matchType"    : "IS",
+                              "onlineStatus" : "OFFLINE",
+                              "enabled"      : false
+                             },
+  "originFilter"           : {
+                              "matchType" : "IS",
+                              "origins"   : null,
+                              "enabled"   : false
+                             },
+  "packagenameFilter"      : {
+                              "matchType" : "CONTAINS",
+                              "regex"     : null,
+                              "useRegex"  : false,
+                              "enabled"   : false
+                             },
+  "pluginStatusFilter"     : {
+                              "matchType"    : "IS",
+                              "pluginStatus" : "PREMIUM",
+                              "enabled"      : false
+                             },
+  "sourceURLFilter"        : {
+                              "matchType" : "CONTAINS",
+                              "regex"     : null,
+                              "useRegex"  : false,
+                              "enabled"   : false
+                             },
+  "testUrl"                : null,
+  "enabled"                : true,
+  "staticRule"             : false
+ },
+ {
+  "chunks"                 : 0,
+  "comment"                : null,
+  "downloadDestination"    : null,
+  "filename"               : null,
+  "linkEnabled"            : null,
+  "moveToDownloadlistMode" : null,
+  "moveto"                 : null,
+  "order"                  : 0,
+  "packageKey"             : null,
+  "packageName"            : null,
+  "priority"               : null,
+  "rename"                 : null,
+  "autoAddEnabled"         : null,
+  "autoExtractionEnabled"  : null,
+  "autoForcedStartEnabled" : true,
+  "autoStartEnabled"       : true,
+  "stopAfterThisRule"      : false,
+  "commentFilter"          : {
+                              "matchType" : "CONTAINS",
+                              "regex"     : null,
+                              "useRegex"  : false,
+                              "enabled"   : false
+                             },
+  "conditionFilter"        : null,
+  "created"                : 1700000031000,
+  "downloadListDupeFilter" : {
+                              "matchType" : "IS_TRUE",
+                              "enabled"   : false
+                             },
+  "filenameFilter"         : {
+                              "matchType" : "CONTAINS",
+                              "regex"     : ".iso",
+                              "useRegex"  : false,
+                              "enabled"   : true
+                             },
+  "filesizeFilter"         : {
+                              "from"      : 0,
+                              "matchType" : "BETWEEN",
+                              "to"        : 0,
+                              "enabled"   : false
+                             },
+  "filetypeFilter"         : {
+                              "customs"           : null,
+                              "matchType"         : "IS",
+                              "archivesEnabled"   : false,
+                              "audioFilesEnabled" : false,
+                              "docFilesEnabled"   : false,
+                              "exeFilesEnabled"   : false,
+                              "hashEnabled"       : false,
+                              "imagesEnabled"     : false,
+                              "subFilesEnabled"   : false,
+                              "useRegex"          : false,
+                              "videoFilesEnabled" : false,
+                              "enabled"           : false
+                             },
+  "hosterURLFilter"        : {
+                              "matchType" : "CONTAINS",
+                              "regex"     : null,
+                              "useRegex"  : false,
+                              "enabled"   : false
+                             },
+  "iconKey"                : null,
+  "id"                     : "rule-autostart-2",
+  "linkEnabledFilter"      : {
+                              "matchType" : "IS_TRUE",
+                              "enabled"   : false
+                             },
+  "linkgrabberDupeFilter"  : {
+                              "matchType" : "IS_TRUE",
+                              "enabled"   : false
+                             },
+  "matchAlwaysFilter"      : {
+                              "enabled" : false
+                             },
+  "name"                   : "AutoStart Unsafe Rule",
+  "onlineStatusFilter"     : {
+                              "matchType"    : "IS",
+                              "onlineStatus" : "OFFLINE",
+                              "enabled"      : false
+                             },
+  "originFilter"           : {
+                              "matchType" : "IS",
+                              "origins"   : null,
+                              "enabled"   : false
+                             },
+  "packagenameFilter"      : {
+                              "matchType" : "CONTAINS",
+                              "regex"     : null,
+                              "useRegex"  : false,
+                              "enabled"   : false
+                             },
+  "pluginStatusFilter"     : {
+                              "matchType"    : "IS",
+                              "pluginStatus" : "PREMIUM",
+                              "enabled"      : false
+                             },
+  "sourceURLFilter"        : {
+                              "matchType" : "CONTAINS",
+                              "regex"     : null,
+                              "useRegex"  : false,
+                              "enabled"   : false
+                             },
+  "testUrl"                : null,
+  "enabled"                : true,
+  "staticRule"             : false
+ }
+]

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=JDownloader Rust
+GenericName=Download Manager
+Comment=Unofficial native JDownloader migration preview
+Exec=jd-desktop
+Icon=jd-desktop
+Terminal=false
+Categories=Network;FileTransfer;

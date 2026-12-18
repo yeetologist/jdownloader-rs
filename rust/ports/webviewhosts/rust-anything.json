@@ -1,0 +1,47 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "../../../svn_utils/src/org/appwork/utils/os/windows/webview2",
+  "unit": "WebView2UrlFilter.java",
+  "language": "java",
+  "kind": "ffi",
+  "crate_name": "webviewhosts",
+  "exports": [
+    {
+      "name": "hostOf",
+      "file": "WebView2UrlFilter.java",
+      "line": 414,
+      "params": [
+        {
+          "name": "url",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "String",
+      "prototype": "org.appwork.utils.os.windows.webview2.WebView2UrlFilter.hostOf(String url)"
+    }
+  ],
+  "classes": [],
+  "js_only": [
+    {
+      "name": "isLocalAddress",
+      "file": "WebView2UrlFilter.java",
+      "line": 468,
+      "reason": "uses the class `InetAddress`"
+    },
+    {
+      "name": "isLocalNetworkHost",
+      "file": "WebView2UrlFilter.java",
+      "line": 441,
+      "reason": "calls `WebView2UrlFilter.isLocalAddress`, which uses the class `InetAddress`"
+    }
+  ],
+  "messages": true
+}

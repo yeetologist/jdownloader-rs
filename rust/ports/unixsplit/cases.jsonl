@@ -1,0 +1,473 @@
+{"fn":"parseSegment","args":["key_name-1"],"ok":1684322199,"post":true}
+{"fn":"parseSegment","args":["ünïcödé"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":[".leading"],"ok":1298173872,"post":true}
+{"fn":"parseSegment","args":["a./x/**/*.json"],"ok":-2147312919,"post":true}
+{"fn":"parseSegment","args":["a\ud83d\ude00b\ud83d\ude00c"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["./x/**/*.jsonHello World"],"ok":1370882292,"post":true}
+{"fn":"parseSegment","args":[""],"ok":0,"post":true}
+{"fn":"parseSegment","args":["  padded  "],"ok":2147481892,"post":true}
+{"fn":"parseSegment","args":["İstanbul"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":[":"],"ok":-39,"post":true}
+{"fn":"parseSegment","args":["a.b.c"],"ok":-897024,"post":true}
+{"fn":"parseSegment","args":["日本語のテキストa:b:c"],"ok":2146797847,"post":true}
+{"fn":"parseSegment","args":["ab"],"ok":1,"post":true}
+{"fn":"parseSegment","args":["{name} has {count} items"],"ok":1379186993,"post":true}
+{"fn":"parseSegment","args":["\ud83d\ude00"],"ok":1493495,"post":true}
+{"fn":"parseSegment","args":["﻿bom"],"ok":1145639884,"post":true}
+{"fn":"parseSegment","args":["ΣΊΣΥΦΟΣ"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["a:b:c"],"ok":-685800,"post":true}
+{"fn":"parseSegment","args":["straße"],"ok":222849384,"post":true}
+{"fn":"parseSegment","args":["line1\nline2Hello World"],"ok":1370882292,"post":true}
+{"fn":"parseSegment","args":["a﻿bom"],"ok":1145639884,"post":true}
+{"fn":"parseSegment","args":["abc"],"ok":28,"post":true}
+{"fn":"parseSegment","args":["日本語のテキスト"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["src/a/b.ts"],"ok":-2147483136,"post":true}
+{"fn":"parseSegment","args":["Hello World"],"ok":1370882292,"post":true}
+{"fn":"parseSegment","args":["abhello"],"ok":15158248,"post":true}
+{"fn":"parseSegment","args":["HELLO"],"ok":-11931288,"post":true}
+{"fn":"parseSegment","args":["emoji \ud83d\udc4d\ud83c\udffd mix"],"ok":2146349550,"post":true}
+{"fn":"parseSegment","args":["straßeHELLO"],"ok":2135552359,"post":true}
+{"fn":"parseSegment","args":["é"],"ok":776,"post":true}
+{"fn":"parseSegment","args":["trailing."],"ok":2147483596,"post":true}
+{"fn":"parseSegment","args":["tab\tseparated"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["line1\nline2"],"ok":-2142307459,"post":true}
+{"fn":"parseSegment","args":["İstanbula"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["\ud83d\ude00İstanbul"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["{name} has {count} itemsemoji \ud83d\udc4d\ud83c\udffd mix"],"ok":2146349550,"post":true}
+{"fn":"parseSegment","args":["tab\tseparated{name} has {count} items"],"ok":1379186993,"post":true}
+{"fn":"parseSegment","args":["ns:key.path"],"ok":2124442012,"post":true}
+{"fn":"parseSegment","args":["a..b./x/**/*.json"],"ok":-2147312919,"post":true}
+{"fn":"parseSegment","args":["Hello World./x/**/*.json"],"ok":-2147312919,"post":true}
+{"fn":"parseSegment","args":["hello world"],"ok":1385505524,"post":true}
+{"fn":"parseSegment","args":["日本語のテキストünïcödé"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["key_name-1straße"],"ok":-1924634264,"post":true}
+{"fn":"parseSegment","args":["a..b"],"ok":-35801,"post":true}
+{"fn":"parseSegment","args":["a"],"ok":0,"post":true}
+{"fn":"parseSegment","args":["./x/**/*.json"],"ok":-2147312919,"post":true}
+{"fn":"parseSegment","args":[".leading.leading"],"ok":1298173872,"post":true}
+{"fn":"parseSegment","args":["helloİstanbul"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["{name} has {count} itemstab\tseparated"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["ΣΊΣΥΦΟΣtab\tseparated"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["hello worldhello world"],"ok":1385505524,"post":true}
+{"fn":"parseSegment","args":["日本語のテキストa..b"],"ok":2147447846,"post":true}
+{"fn":"parseSegment","args":["Hello World\ud83d\ude00"],"ok":-1971686933,"post":true}
+{"fn":"parseSegment","args":[".leadingtrailing."],"ok":2147483596,"post":true}
+{"fn":"parseSegment","args":["﻿bomhello world"],"ok":1385505524,"post":true}
+{"fn":"parseSegment","args":["emoji \ud83d\udc4d\ud83c\udffd mixhello"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["ünïcödéab"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["a\ud83d\ude00b\ud83d\ude00c:"],"ok":2147483608,"post":true}
+{"fn":"parseSegment","args":["a\ud83d\ude00"],"ok":1493495,"post":true}
+{"fn":"parseSegment","args":["straßeΣΊΣΥΦΟΣ"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["hello"],"ok":3276872,"post":true}
+{"fn":"parseSegment","args":["Hello Worldstraße"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["ns:key.patha:b:c"],"ok":2146797847,"post":true}
+{"fn":"parseSegment","args":[".leadingkey_name-1"],"ok":1684322199,"post":true}
+{"fn":"parseSegment","args":["  padded  HELLO"],"ok":-2147483648,"post":true}
+{"fn":"parseSegment","args":["line1\nline2a:b:c"],"ok":1588373175,"post":true}
+{"fn":"parseSegment","args":["  padded  a:b:c"],"ok":-2147483646,"post":true}
+{"fn":"parseSegment","args":["HELLOsrc/a/b.ts"],"ok":-2147483136,"post":true}
+{"fn":"parseSegment","args":["a\ud83d\ude00b\ud83d\ude00c﻿bom"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["emoji \ud83d\udc4d\ud83c\udffd mixns:key.path"],"ok":2124442012,"post":true}
+{"fn":"parseSegment","args":["hello worldsrc/a/b.ts"],"ok":-2147483136,"post":true}
+{"fn":"parseSegment","args":["İstanbul  padded  "],"ok":2147481892,"post":true}
+{"fn":"parseSegment","args":["abcabc"],"ok":492156,"post":true}
+{"fn":"parseSegment","args":["trailing.日本語のテキスト"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":[":hello world"],"ok":1385505524,"post":true}
+{"fn":"parseSegment","args":["a:b:c  padded  "],"ok":2147481892,"post":true}
+{"fn":"parseSegment","args":["Hello Worlda:b:c"],"ok":2146797847,"post":true}
+{"fn":"parseSegment","args":["abab"],"ok":677,"post":true}
+{"fn":"parseSegment","args":["hello worldns:key.path"],"ok":2124442012,"post":true}
+{"fn":"parseSegment","args":["ns:key.path:"],"ok":1548401098,"post":true}
+{"fn":"parseSegment","args":["tab\tseparatedsrc/a/b.ts"],"ok":-2147483136,"post":true}
+{"fn":"parseSegment","args":["ns:key.pathhello world"],"ok":1385505524,"post":true}
+{"fn":"parseSegment","args":["HELLOHELLO"],"ok":-2147483648,"post":true}
+{"fn":"parseSegment","args":["hello﻿bom"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["src/a/b.ts  padded  "],"ok":2147481892,"post":true}
+{"fn":"parseSegment","args":["İstanbul./x/**/*.json"],"ok":-2147312919,"post":true}
+{"fn":"parseSegment","args":["İstanbultrailing."],"ok":2147483596,"post":true}
+{"fn":"parseSegment","args":["\ud83d\ude00:"],"ok":38830831,"post":true}
+{"fn":"parseSegment","args":["a:b:cab"],"ok":-463600799,"post":true}
+{"fn":"parseSegment","args":["hello world日本語のテキスト"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["ünïcödéİstanbul"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["İstanbulkey_name-1"],"ok":1684322199,"post":true}
+{"fn":"parseSegment","args":["./x/**/*.jsonΣΊΣΥΦΟΣ"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["{name} has {count} itemshello world"],"ok":1385505524,"post":true}
+{"fn":"parseSegment","args":["ünïcödéé"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["tab\tseparated\ud83d\ude00"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["emoji \ud83d\udc4d\ud83c\udffd mixkey_name-1"],"ok":1684322199,"post":true}
+{"fn":"parseSegment","args":["trailing.straße"],"ok":-1924634264,"post":true}
+{"fn":"parseSegment","args":["trailing.a:b:c"],"ok":1540847671,"post":true}
+{"fn":"parseSegment","args":["emoji \ud83d\udc4d\ud83c\udffd mixa:b:c"],"ok":2146797847,"post":true}
+{"fn":"parseSegment","args":["日本語のテキストstraße"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["ns:key.path﻿bom"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["a\ud83d\ude00b\ud83d\ude00c\ud83d\ude00"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["emoji \ud83d\udc4d\ud83c\udffd mix.leading"],"ok":1298173872,"post":true}
+{"fn":"parseSegment","args":["key_name-1Hello World"],"ok":1370882292,"post":true}
+{"fn":"parseSegment","args":["aline1\nline2"],"ok":-2142307459,"post":true}
+{"fn":"parseSegment","args":["ns:key.pathns:key.path"],"ok":2124442012,"post":true}
+{"fn":"parseSegment","args":[":İstanbul"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["trailing.a\ud83d\ude00b\ud83d\ude00c"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["hello world  padded  "],"ok":2147481892,"post":true}
+{"fn":"parseSegment","args":["helloa..b"],"ok":2147447846,"post":true}
+{"fn":"parseSegment","args":["hello worldİstanbul"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["﻿bomns:key.path"],"ok":2124442012,"post":true}
+{"fn":"parseSegment","args":["tab\tseparatedstraße"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":[".leadinga..b"],"ok":2147447846,"post":true}
+{"fn":"parseSegment","args":["a:b:c﻿bom"],"ok":-1000929812,"post":true}
+{"fn":"parseSegment","args":["HELLO日本語のテキスト"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["ünïcödé日本語のテキスト"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["İstanbula\ud83d\ude00b\ud83d\ude00c"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["ünïcödékey_name-1"],"ok":1684322199,"post":true}
+{"fn":"parseSegment","args":["İstanbulé"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["a\ud83d\ude00b\ud83d\ude00c{name} has {count} items"],"ok":1379186993,"post":true}
+{"fn":"parseSegment","args":["a\ud83d\ude00b\ud83d\ude00chello world"],"ok":1385505524,"post":true}
+{"fn":"parseSegment","args":["日本語のテキスト  padded  "],"ok":2147481892,"post":true}
+{"fn":"parseSegment","args":["emoji \ud83d\udc4d\ud83c\udffd mixtrailing."],"ok":2147483596,"post":true}
+{"fn":"parseSegment","args":["abcstraße"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["ΣΊΣΥΦΟΣ{name} has {count} items"],"ok":1379186993,"post":true}
+{"fn":"parseSegment","args":["./x/**/*.jsonİstanbul"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["  padded  hello"],"ok":-2144206776,"post":true}
+{"fn":"parseSegment","args":["\ud83d\ude00ünïcödé"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["hello worlda"],"ok":-1879389406,"post":true}
+{"fn":"parseSegment","args":["straße﻿bom"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":[":a"],"ok":-1014,"post":true}
+{"fn":"parseSegment","args":["key_name-1﻿bom"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["helloline1\nline2"],"ok":-2142307459,"post":true}
+{"fn":"parseSegment","args":["abline1\nline2"],"ok":-2142307459,"post":true}
+{"fn":"parseSegment","args":["Hello Worldé"],"ok":-1973179652,"post":true}
+{"fn":"parseSegment","args":["ünïcödéHello World"],"ok":1370882292,"post":true}
+{"fn":"parseSegment","args":["a.b.ca:b:c"],"ok":-2124406696,"post":true}
+{"fn":"parseSegment","args":["\ud83d\ude00Hello World"],"ok":1370882292,"post":true}
+{"fn":"parseSegment","args":["tab\tseparated日本語のテキスト"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["straßeline1\nline2"],"ok":-2142307459,"post":true}
+{"fn":"parseSegment","args":["a.b.ca..b"],"ok":-2146605497,"post":true}
+{"fn":"parseSegment","args":["a..ba..b"],"ok":-2147062473,"post":true}
+{"fn":"parseSegment","args":["éΣΊΣΥΦΟΣ"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["tab\tseparated  padded  "],"ok":2147481892,"post":true}
+{"fn":"parseSegment","args":[".leadingHello World"],"ok":1370882292,"post":true}
+{"fn":"parseSegment","args":["abchello"],"ok":335955400,"post":true}
+{"fn":"parseSegment","args":["﻿boma.b.c"],"ok":2146586623,"post":true}
+{"fn":"parseSegment","args":[".leading﻿bom"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["straßehello world"],"ok":1385505524,"post":true}
+{"fn":"parseSegment","args":["a..b﻿bom"],"ok":-1001386788,"post":true}
+{"fn":"parseSegment","args":["line1\nline2tab\tseparated"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["src/a/b.tshello world"],"ok":1385505524,"post":true}
+{"fn":"parseSegment","args":["hello worldünïcödé"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["İstanbulünïcödé"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["\ud83d\ude00hello"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":[":abc"],"ok":-685436,"post":true}
+{"fn":"parseSegment","args":["trailing.tab\tseparated"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["a:b:chello"],"ok":-2120444024,"post":true}
+{"fn":"parseSegment","args":["abcsrc/a/b.ts"],"ok":-2147483136,"post":true}
+{"fn":"parseSegment","args":[":straße"],"ok":-1924634264,"post":true}
+{"fn":"parseSegment","args":["abünïcödé"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":[":é"],"ok":-25588,"post":true}
+{"fn":"parseSegment","args":["a..bünïcödé"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["tab\tseparatedtrailing."],"ok":2147483596,"post":true}
+{"fn":"parseSegment","args":["abc.leading"],"ok":1298173872,"post":true}
+{"fn":"parseSegment","args":["  padded  ./x/**/*.json"],"ok":-2147312919,"post":true}
+{"fn":"parseSegment","args":["HELLOstraße"],"ok":-1924634264,"post":true}
+{"fn":"parseSegment","args":["\ud83d\ude00key_name-1"],"ok":1684322199,"post":true}
+{"fn":"parseSegment","args":["ns:key.path\ud83d\ude00"],"ok":-1967430837,"post":true}
+{"fn":"parseSegment","args":["line1\nline2\ud83d\ude00"],"ok":1353113611,"post":true}
+{"fn":"parseSegment","args":["  padded  a\ud83d\ude00b\ud83d\ude00c"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["a\ud83d\ude00b\ud83d\ude00ctrailing."],"ok":2147483596,"post":true}
+{"fn":"parseSegment","args":["HELLOab"],"ok":-2147483647,"post":true}
+{"fn":"parseSegment","args":["HELLOabc"],"ok":-2147483620,"post":true}
+{"fn":"parseSegment","args":["abctrailing."],"ok":2147483596,"post":true}
+{"fn":"parseSegment","args":["Hello Worldİstanbul"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["hellons:key.path"],"ok":2124442012,"post":true}
+{"fn":"parseSegment","args":["İstanbul\ud83d\ude00"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["日本語のテキスト./x/**/*.json"],"ok":-2147312919,"post":true}
+{"fn":"parseSegment","args":["{name} has {count} itemsa\ud83d\ude00b\ud83d\ude00c"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["ns:key.pathab"],"ok":-1968924331,"post":true}
+{"fn":"parseSegment","args":["a\ud83d\ude00b\ud83d\ude00ca:b:c"],"ok":2146797847,"post":true}
+{"fn":"parseSegment","args":["{name} has {count} itemsab"],"ok":551639689,"post":true}
+{"fn":"parseSegment","args":["İstanbulemoji \ud83d\udc4d\ud83c\udffd mix"],"ok":2146349550,"post":true}
+{"fn":"parseSegment","args":["ns:key.path  padded  "],"ok":2147481892,"post":true}
+{"fn":"parseSegment","args":["ΣΊΣΥΦΟΣ  padded  "],"ok":2147481892,"post":true}
+{"fn":"parseSegment","args":["tab\tseparated:"],"ok":2147483608,"post":true}
+{"fn":"parseSegment","args":["a:b:cHello World"],"ok":1370882292,"post":true}
+{"fn":"parseSegment","args":["é日本語のテキスト"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["ns:key.patha"],"ok":1548401137,"post":true}
+{"fn":"parseSegment","args":["hello world:"],"ok":-1879389445,"post":true}
+{"fn":"parseSegment","args":["éHello World"],"ok":1370882292,"post":true}
+{"fn":"parseSegment","args":["aba:b:c"],"ok":11195576,"post":true}
+{"fn":"parseSegment","args":["é\ud83d\ude00"],"ok":2018071,"post":true}
+{"fn":"parseSegment","args":["日本語のテキストhello"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["{name} has {count} items./x/**/*.json"],"ok":-2147312919,"post":true}
+{"fn":"parseSegment","args":["İstanbula..b"],"ok":2147447846,"post":true}
+{"fn":"parseSegment","args":["Hello WorldΣΊΣΥΦΟΣ"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["héllo wörld"],"ok":1387878284,"post":true}
+{"fn":"parseSegment","args":["\ud83d\udc4d\ud83c\udffd thumbs"],"ok":-1918178996,"post":true}
+{"fn":"parseSegment","args":["日本語"],"ok":18287467,"post":true}
+{"fn":"parseSegment","args":["ılık ırmak"],"ok":1470552129,"post":true}
+{"fn":"parseSegment","args":["\ud83d\udc68‍\ud83d\udc69‍\ud83d\udc67 family"],"ok":-2087860138,"post":true}
+{"fn":"parseSegment","args":["a b"],"ok":1639,"post":true}
+{"fn":"parseSegment","args":["a\ud83d\ude00b"],"ok":38830871,"post":true}
+{"fn":"parseSegment","args":["a²b x½ y①"],"ok":1387287546,"post":true}
+{"fn":"parseSegment","args":["aⅠb Ⅻ"],"ok":148471916,"post":true}
+{"fn":"parseSegment","args":["a\ud801\udc00b \ud835\udc00bc"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["कि ٣٤"],"ok":1058037635,"post":true}
+{"fn":"parseSegment","args":["Iı İi"],"ok":-7350166,"post":true}
+{"fn":"parseSegment","args":["K K k"],"ok":-5523924,"post":true}
+{"fn":"parseSegment","args":["ſ s S"],"ok":129563160,"post":true}
+{"fn":"parseSegment","args":["x‍y \ud83d\udc68‍\ud83d\udc69‍\ud83d\udc67"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["a b c　d"],"ok":891737889,"post":true}
+{"fn":"parseSegment","args":["١٢٣ ٤٥"],"ok":2147481261,"post":true}
+{"fn":"parseSegment","args":["\ud835\udfd8\ud835\udfd9 ²³"],"ok":2147441895,"post":true}
+{"fn":"parseSegment","args":["snake_case foo-bar o'neil"],"ok":-2007417581,"post":true}
+{"fn":"parseSegment","args":["ǅungla Ǆ"],"ok":2147482312,"post":true}
+{"fn":"parseSegment","args":["one\r\ntwo threefour"],"ok":2147483647,"post":true}
+{"fn":"parseSegment","args":["café café"],"ok":2117815625,"post":true}
+{"fn":"parseSegment","args":["ΣΑΣ σας ς"],"ok":1786423786,"post":true}
+{"fn":"buildSegment","args":[0,-1],"error":"-1","error_type":"NegativeArraySizeException","post":true}
+{"fn":"buildSegment","args":[2147483647,7],"ok":"gytisyx","post":true}
+{"fn":"buildSegment","args":[100,42],"ok":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaadw","post":true}
+{"fn":"buildSegment","args":[42,42],"ok":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabq","post":true}
+{"fn":"buildSegment","args":[2,-100],"error":"value:2 is too large for suffixLength:-100(max:0)","error_type":"IllegalArgumentException","post":true}
+{"fn":"buildSegment","args":[100,0],"error":"value:100 is too large for suffixLength:0(max:1)","error_type":"IllegalArgumentException","post":true}
+{"fn":"buildSegment","args":[2,2],"ok":"ac","post":true}
+{"fn":"buildSegment","args":[-1,7],"ok":"aaaaaa`","post":true}
+{"fn":"buildSegment","args":[0,255],"ok":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","post":true}
+{"fn":"buildSegment","args":[100,-100],"error":"value:100 is too large for suffixLength:-100(max:0)","error_type":"IllegalArgumentException","post":true}
+{"fn":"buildSegment","args":[2,0],"error":"value:2 is too large for suffixLength:0(max:1)","error_type":"IllegalArgumentException","post":true}
+{"fn":"buildSegment","args":[0,2147483647],"error":"Requested array size exceeds VM limit","error_type":"OutOfMemoryError","post":true}
+{"fn":"buildSegment","args":[7,-2147483648],"error":"value:7 is too large for suffixLength:-2147483648(max:0)","error_type":"IllegalArgumentException","post":true}
+{"fn":"buildSegment","args":[2147483647,0],"error":"value:2147483647 is too large for suffixLength:0(max:1)","error_type":"IllegalArgumentException","post":true}
+{"fn":"buildSegment","args":[-1,42],"ok":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`","post":true}
+{"fn":"buildSegment","args":[1,2147483647],"error":"Requested array size exceeds VM limit","error_type":"OutOfMemoryError","post":true}
+{"fn":"buildSegment","args":[2147483647,255],"ok":"baaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","post":true}
+{"fn":"buildSegment","args":[255,255],"ok":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaajv","post":true}
+{"fn":"buildSegment","args":[2,2147483647],"error":"Requested array size exceeds VM limit","error_type":"OutOfMemoryError","post":true}
+{"fn":"buildSegment","args":[42,2],"ok":"bq","post":true}
+{"fn":"buildSegment","args":[-1,0],"ok":"","post":true}
+{"fn":"buildSegment","args":[-100,42],"ok":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa^K","post":true}
+{"fn":"buildSegment","args":[255,0],"error":"value:255 is too large for suffixLength:0(max:1)","error_type":"IllegalArgumentException","post":true}
+{"fn":"buildSegment","args":[-100,100],"ok":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa^K","post":true}
+{"fn":"buildSegment","args":[100,1],"error":"value:100 is too large for suffixLength:1(max:26)","error_type":"IllegalArgumentException","post":true}
+{"fn":"buildSegment","args":[1,-2147483648],"error":"value:1 is too large for suffixLength:-2147483648(max:0)","error_type":"IllegalArgumentException","post":true}
+{"fn":"buildSegment","args":[1,-1],"error":"value:1 is too large for suffixLength:-1(max:0)","error_type":"IllegalArgumentException","post":true}
+{"fn":"buildSegment","args":[-2147483648,2],"ok":"놝I","post":true}
+{"fn":"buildSegment","args":[7,2],"ok":"ah","post":true}
+{"fn":"buildSegment","args":[0,1],"ok":"a","post":true}
+{"fn":"buildSegment","args":[255,2147483647],"error":"Requested array size exceeds VM limit","error_type":"OutOfMemoryError","post":true}
+{"fn":"buildSegment","args":[42,1],"error":"value:42 is too large for suffixLength:1(max:26)","error_type":"IllegalArgumentException","post":true}
+{"fn":"buildSegment","args":[2147483647,2147483647],"error":"Requested array size exceeds VM limit","error_type":"OutOfMemoryError","post":true}
+{"fn":"buildSegment","args":[0,-100],"error":"-100","error_type":"NegativeArraySizeException","post":true}
+{"fn":"buildSegment","args":[0,2],"ok":"aa","post":true}
+{"fn":"buildSegment","args":[1,-100],"error":"value:1 is too large for suffixLength:-100(max:0)","error_type":"IllegalArgumentException","post":true}
+{"fn":"buildSegment","args":[-1,255],"ok":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`","post":true}
+{"fn":"buildSegment","args":[-100,2147483647],"error":"Requested array size exceeds VM limit","error_type":"OutOfMemoryError","post":true}
+{"fn":"buildSegment","args":[1,1],"ok":"b","post":true}
+{"fn":"buildSegment","args":[-2147483648,-100],"error":"-100","error_type":"NegativeArraySizeException","post":true}
+{"fn":"buildSegment","args":[2,-1],"error":"value:2 is too large for suffixLength:-1(max:0)","error_type":"IllegalArgumentException","post":true}
+{"fn":"buildSegment","args":[0,100],"ok":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","post":true}
+{"fn":"buildSegment","args":[255,-100],"error":"value:255 is too large for suffixLength:-100(max:0)","error_type":"IllegalArgumentException","post":true}
+{"fn":"buildSegment","args":[42,255],"ok":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabq","post":true}
+{"fn":"buildSegment","args":[2,7],"ok":"aaaaaac","post":true}
+{"fn":"buildSegment","args":[-2147483648,255],"ok":"`aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`","post":true}
+{"fn":"buildSegment","args":[1,255],"ok":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab","post":true}
+{"fn":"buildSegment","args":[255,2],"ok":"jv","post":true}
+{"fn":"buildSegment","args":[100,-2147483648],"error":"value:100 is too large for suffixLength:-2147483648(max:0)","error_type":"IllegalArgumentException","post":true}
+{"fn":"buildSegment","args":[0,7],"ok":"aaaaaaa","post":true}
+{"fn":"buildSegment","args":[42,-2147483648],"error":"value:42 is too large for suffixLength:-2147483648(max:0)","error_type":"IllegalArgumentException","post":true}
+{"fn":"buildSegment","args":[-100,0],"ok":"","post":true}
+{"fn":"buildSegment","args":[2147483647,100],"ok":"baaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","post":true}
+{"fn":"buildSegment","args":[255,-1],"error":"value:255 is too large for suffixLength:-1(max:0)","error_type":"IllegalArgumentException","post":true}
+{"fn":"buildSegment","args":[-100,-2147483648],"error":"-2147483648","error_type":"NegativeArraySizeException","post":true}
+{"fn":"buildSegment","args":[-100,2],"ok":"^K","post":true}
+{"fn":"buildSegment","args":[100,2147483647],"error":"Requested array size exceeds VM limit","error_type":"OutOfMemoryError","post":true}
+{"fn":"buildSegment","args":[2147483647,2],"error":"value:2147483647 is too large for suffixLength:2(max:676)","error_type":"IllegalArgumentException","post":true}
+{"fn":"buildSegment","args":[42,100],"ok":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabq","post":true}
+{"fn":"buildSegment","args":[1,0],"ok":"","post":true}
+{"fn":"buildSegment","args":[255,42],"ok":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaajv","post":true}
+{"fn":"buildSegment","args":[7,2147483647],"error":"Requested array size exceeds VM limit","error_type":"OutOfMemoryError","post":true}
+{"fn":"buildSegment","args":[1,2],"ok":"ab","post":true}
+{"fn":"buildSegment","args":[-1,100],"ok":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`","post":true}
+{"fn":"buildSegment","args":[-2147483648,1],"ok":"a","post":true}
+{"fn":"buildSegment","args":[-2147483648,-1],"error":"-1","error_type":"NegativeArraySizeException","post":true}
+{"fn":"buildSegment","args":[7,1],"ok":"h","post":true}
+{"fn":"buildSegment","args":[7,-100],"error":"value:7 is too large for suffixLength:-100(max:0)","error_type":"IllegalArgumentException","post":true}
+{"fn":"buildSegment","args":[2147483647,-2147483648],"error":"value:2147483647 is too large for suffixLength:-2147483648(max:0)","error_type":"IllegalArgumentException","post":true}
+{"fn":"buildSegment","args":[2,-2147483648],"error":"value:2 is too large for suffixLength:-2147483648(max:0)","error_type":"IllegalArgumentException","post":true}
+{"fn":"buildSegment","args":[-100,1],"ok":"�","post":true}
+{"fn":"buildSegment","args":[2,1],"ok":"c","post":true}
+{"fn":"buildSegment","args":[100,2],"ok":"dw","post":true}
+{"fn":"buildSegment","args":[255,7],"ok":"aaaaajv","post":true}
+{"fn":"buildSegment","args":[-1,2],"ok":"a`","post":true}
+{"fn":"buildSegment","args":[-2147483648,2147483647],"error":"Requested array size exceeds VM limit","error_type":"OutOfMemoryError","post":true}
+{"fn":"buildSegment","args":[100,100],"ok":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaadw","post":true}
+{"fn":"buildSegment","args":[-100,-100],"error":"-100","error_type":"NegativeArraySizeException","post":true}
+{"fn":"buildSegment","args":[-2147483648,7],"ok":"[INYOII","post":true}
+{"fn":"buildSegment","args":[-2147483648,0],"ok":"","post":true}
+{"fn":"buildSegment","args":[7,0],"error":"value:7 is too large for suffixLength:0(max:1)","error_type":"IllegalArgumentException","post":true}
+{"fn":"buildSegment","args":[42,0],"error":"value:42 is too large for suffixLength:0(max:1)","error_type":"IllegalArgumentException","post":true}
+{"fn":"buildSegment","args":[255,-2147483648],"error":"value:255 is too large for suffixLength:-2147483648(max:0)","error_type":"IllegalArgumentException","post":true}
+{"fn":"buildSegment","args":[2147483647,42],"ok":"baaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","post":true}
+{"fn":"buildSegment","args":[-1,2147483647],"error":"Requested array size exceeds VM limit","error_type":"OutOfMemoryError","post":true}
+{"fn":"buildSegment","args":[1,7],"ok":"aaaaaab","post":true}
+{"fn":"buildSegment","args":[42,2147483647],"error":"Requested array size exceeds VM limit","error_type":"OutOfMemoryError","post":true}
+{"fn":"buildSegment","args":[100,255],"ok":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaadw","post":true}
+{"fn":"buildSegment","args":[2147483647,-1],"error":"value:2147483647 is too large for suffixLength:-1(max:0)","error_type":"IllegalArgumentException","post":true}
+{"fn":"buildSegment","args":[2147483647,-100],"error":"value:2147483647 is too large for suffixLength:-100(max:0)","error_type":"IllegalArgumentException","post":true}
+{"fn":"buildSegment","args":[0,0],"ok":"","post":true}
+{"fn":"buildSegment","args":[-100,-1],"error":"-1","error_type":"NegativeArraySizeException","post":true}
+{"fn":"buildSegment","args":[7,7],"ok":"aaaaaah","post":true}
+{"fn":"buildSegment","args":[-100,7],"ok":"aaaaa^K","post":true}
+{"fn":"buildSegment","args":[100,7],"ok":"aaaaadw","post":true}
+{"fn":"buildSegment","args":[42,-1],"error":"value:42 is too large for suffixLength:-1(max:0)","error_type":"IllegalArgumentException","post":true}
+{"fn":"buildSegment","args":[7,-1],"error":"value:7 is too large for suffixLength:-1(max:0)","error_type":"IllegalArgumentException","post":true}
+{"fn":"buildSegment","args":[7,42],"ok":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaah","post":true}
+{"fn":"buildSegment","args":[-1,-1],"error":"-1","error_type":"NegativeArraySizeException","post":true}
+{"fn":"buildSegment","args":[-100,255],"ok":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa^K","post":true}
+{"fn":"buildSegment","args":[42,-100],"error":"value:42 is too large for suffixLength:-100(max:0)","error_type":"IllegalArgumentException","post":true}
+{"fn":"buildSegment","args":[-1,1],"ok":"`","post":true}
+{"fn":"buildSegment","args":[2,255],"ok":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaac","post":true}
+{"fn":"buildSegment","args":[1,100],"ok":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab","post":true}
+{"fn":"buildSegment","args":[7,100],"ok":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaah","post":true}
+{"fn":"buildSegment","args":[0,42],"ok":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","post":true}
+{"fn":"buildSegment","args":[2,100],"ok":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaac","post":true}
+{"fn":"buildSegment","args":[255,100],"ok":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaajv","post":true}
+{"fn":"buildSegment","args":[0,-2147483648],"error":"-2147483648","error_type":"NegativeArraySizeException","post":true}
+{"fn":"buildSegment","args":[100,-1],"error":"value:100 is too large for suffixLength:-1(max:0)","error_type":"IllegalArgumentException","post":true}
+{"fn":"buildSegment","args":[-2147483648,100],"ok":"`aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`","post":true}
+{"fn":"buildSegment","args":[2,42],"ok":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaac","post":true}
+{"fn":"buildSegment","args":[-1,-100],"error":"-100","error_type":"NegativeArraySizeException","post":true}
+{"fn":"buildSegment","args":[1,42],"ok":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab","post":true}
+{"fn":"buildSegment","args":[42,7],"ok":"aaaaabq","post":true}
+{"fn":"buildSegment","args":[-2147483648,42],"ok":"`aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`","post":true}
+{"fn":"buildSegment","args":[-1,-2147483648],"error":"-2147483648","error_type":"NegativeArraySizeException","post":true}
+{"fn":"buildSegment","args":[255,1],"error":"value:255 is too large for suffixLength:1(max:26)","error_type":"IllegalArgumentException","post":true}
+{"fn":"buildSegment","args":[7,255],"ok":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaah","post":true}
+{"fn":"buildSegment","args":[2147483647,1],"error":"value:2147483647 is too large for suffixLength:1(max:26)","error_type":"IllegalArgumentException","post":true}
+{"fn":"buildSegment","args":[-2147483648,-2147483648],"error":"-2147483648","error_type":"NegativeArraySizeException","post":true}
+{"fn":"buildSegment","args":[-7,-1],"error":"-1","error_type":"NegativeArraySizeException","post":true}
+{"fn":"buildSegment","args":[0,-7],"error":"-7","error_type":"NegativeArraySizeException","post":true}
+{"fn":"parseSegment","args":[null],"error":"Cannot invoke \"String.length()\" because \"<parameter1>\" is null","error_type":"NullPointerException","post":true,"from":{"source":"inputs","line":1,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"parseSegment","args":[""],"ok":0,"post":true,"from":{"source":"inputs","line":2,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"parseSegment","args":["aa"],"ok":0,"post":true,"from":{"source":"inputs","line":3,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"parseSegment","args":["ab"],"ok":1,"post":true,"from":{"source":"inputs","line":4,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"parseSegment","args":["az"],"ok":25,"post":true,"from":{"source":"inputs","line":5,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"parseSegment","args":["ba"],"ok":26,"post":true,"from":{"source":"inputs","line":6,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"parseSegment","args":["zz"],"ok":675,"post":true,"from":{"source":"inputs","line":7,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"parseSegment","args":["aaa"],"ok":0,"post":true,"from":{"source":"inputs","line":8,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"parseSegment","args":["zzz"],"ok":17575,"post":true,"from":{"source":"inputs","line":9,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"parseSegment","args":["aaaaaa"],"ok":0,"post":true,"from":{"source":"inputs","line":10,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"parseSegment","args":["zzzzzzz"],"ok":2147483647,"post":true,"from":{"source":"inputs","line":11,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"parseSegment","args":["archive.aa"],"ok":2147449171,"post":true,"from":{"source":"inputs","line":12,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"parseSegment","args":["\ud83d\ude00"],"ok":1493495,"post":true,"from":{"source":"inputs","line":13,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"parseSegment","args":["aß"],"ok":126,"post":true,"from":{"source":"inputs","line":14,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"parseSegment","args":["A"],"ok":-32,"post":true,"from":{"source":"inputs","line":15,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"parseSegment","args":["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"],"ok":0,"post":true,"from":{"source":"inputs","line":16,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"parseSegment","args":["0"],"ok":-49,"post":true,"from":{"source":"inputs","line":17,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"parseSegment","args":["é"],"ok":136,"post":true,"from":{"source":"inputs","line":18,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"parseSegment","args":["{a"],"ok":676,"post":true,"from":{"source":"inputs","line":19,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[-1,-1],"error":"-1","error_type":"NegativeArraySizeException","post":true,"from":{"source":"inputs","line":20,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[0,-1],"error":"-1","error_type":"NegativeArraySizeException","post":true,"from":{"source":"inputs","line":21,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[1,-1],"error":"value:1 is too large for suffixLength:-1(max:0)","error_type":"IllegalArgumentException","post":true,"from":{"source":"inputs","line":22,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[25,-1],"error":"value:25 is too large for suffixLength:-1(max:0)","error_type":"IllegalArgumentException","post":true,"from":{"source":"inputs","line":23,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[26,-1],"error":"value:26 is too large for suffixLength:-1(max:0)","error_type":"IllegalArgumentException","post":true,"from":{"source":"inputs","line":24,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[27,-1],"error":"value:27 is too large for suffixLength:-1(max:0)","error_type":"IllegalArgumentException","post":true,"from":{"source":"inputs","line":25,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[675,-1],"error":"value:675 is too large for suffixLength:-1(max:0)","error_type":"IllegalArgumentException","post":true,"from":{"source":"inputs","line":26,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[676,-1],"error":"value:676 is too large for suffixLength:-1(max:0)","error_type":"IllegalArgumentException","post":true,"from":{"source":"inputs","line":27,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[677,-1],"error":"value:677 is too large for suffixLength:-1(max:0)","error_type":"IllegalArgumentException","post":true,"from":{"source":"inputs","line":28,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[17575,-1],"error":"value:17575 is too large for suffixLength:-1(max:0)","error_type":"IllegalArgumentException","post":true,"from":{"source":"inputs","line":29,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[2147483647,-1],"error":"value:2147483647 is too large for suffixLength:-1(max:0)","error_type":"IllegalArgumentException","post":true,"from":{"source":"inputs","line":30,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[-2147483648,-1],"error":"-1","error_type":"NegativeArraySizeException","post":true,"from":{"source":"inputs","line":31,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[-1,0],"ok":"","post":true,"from":{"source":"inputs","line":32,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[0,0],"ok":"","post":true,"from":{"source":"inputs","line":33,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[1,0],"ok":"","post":true,"from":{"source":"inputs","line":34,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[25,0],"error":"value:25 is too large for suffixLength:0(max:1)","error_type":"IllegalArgumentException","post":true,"from":{"source":"inputs","line":35,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[26,0],"error":"value:26 is too large for suffixLength:0(max:1)","error_type":"IllegalArgumentException","post":true,"from":{"source":"inputs","line":36,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[27,0],"error":"value:27 is too large for suffixLength:0(max:1)","error_type":"IllegalArgumentException","post":true,"from":{"source":"inputs","line":37,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[675,0],"error":"value:675 is too large for suffixLength:0(max:1)","error_type":"IllegalArgumentException","post":true,"from":{"source":"inputs","line":38,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[676,0],"error":"value:676 is too large for suffixLength:0(max:1)","error_type":"IllegalArgumentException","post":true,"from":{"source":"inputs","line":39,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[677,0],"error":"value:677 is too large for suffixLength:0(max:1)","error_type":"IllegalArgumentException","post":true,"from":{"source":"inputs","line":40,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[17575,0],"error":"value:17575 is too large for suffixLength:0(max:1)","error_type":"IllegalArgumentException","post":true,"from":{"source":"inputs","line":41,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[2147483647,0],"error":"value:2147483647 is too large for suffixLength:0(max:1)","error_type":"IllegalArgumentException","post":true,"from":{"source":"inputs","line":42,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[-2147483648,0],"ok":"","post":true,"from":{"source":"inputs","line":43,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[-1,1],"ok":"`","post":true,"from":{"source":"inputs","line":44,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[0,1],"ok":"a","post":true,"from":{"source":"inputs","line":45,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[1,1],"ok":"b","post":true,"from":{"source":"inputs","line":46,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[25,1],"ok":"z","post":true,"from":{"source":"inputs","line":47,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[26,1],"ok":"{","post":true,"from":{"source":"inputs","line":48,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[27,1],"error":"value:27 is too large for suffixLength:1(max:26)","error_type":"IllegalArgumentException","post":true,"from":{"source":"inputs","line":49,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[675,1],"error":"value:675 is too large for suffixLength:1(max:26)","error_type":"IllegalArgumentException","post":true,"from":{"source":"inputs","line":50,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[676,1],"error":"value:676 is too large for suffixLength:1(max:26)","error_type":"IllegalArgumentException","post":true,"from":{"source":"inputs","line":51,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[677,1],"error":"value:677 is too large for suffixLength:1(max:26)","error_type":"IllegalArgumentException","post":true,"from":{"source":"inputs","line":52,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[17575,1],"error":"value:17575 is too large for suffixLength:1(max:26)","error_type":"IllegalArgumentException","post":true,"from":{"source":"inputs","line":53,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[2147483647,1],"error":"value:2147483647 is too large for suffixLength:1(max:26)","error_type":"IllegalArgumentException","post":true,"from":{"source":"inputs","line":54,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[-2147483648,1],"ok":"a","post":true,"from":{"source":"inputs","line":55,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[-1,2],"ok":"a`","post":true,"from":{"source":"inputs","line":56,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[0,2],"ok":"aa","post":true,"from":{"source":"inputs","line":57,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[1,2],"ok":"ab","post":true,"from":{"source":"inputs","line":58,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[25,2],"ok":"az","post":true,"from":{"source":"inputs","line":59,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[26,2],"ok":"ba","post":true,"from":{"source":"inputs","line":60,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[27,2],"ok":"bb","post":true,"from":{"source":"inputs","line":61,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[675,2],"ok":"zz","post":true,"from":{"source":"inputs","line":62,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[676,2],"ok":"{a","post":true,"from":{"source":"inputs","line":63,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[677,2],"error":"value:677 is too large for suffixLength:2(max:676)","error_type":"IllegalArgumentException","post":true,"from":{"source":"inputs","line":64,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[17575,2],"error":"value:17575 is too large for suffixLength:2(max:676)","error_type":"IllegalArgumentException","post":true,"from":{"source":"inputs","line":65,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[2147483647,2],"error":"value:2147483647 is too large for suffixLength:2(max:676)","error_type":"IllegalArgumentException","post":true,"from":{"source":"inputs","line":66,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[-2147483648,2],"ok":"놝I","post":true,"from":{"source":"inputs","line":67,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[-1,3],"ok":"aa`","post":true,"from":{"source":"inputs","line":68,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[0,3],"ok":"aaa","post":true,"from":{"source":"inputs","line":69,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[1,3],"ok":"aab","post":true,"from":{"source":"inputs","line":70,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[25,3],"ok":"aaz","post":true,"from":{"source":"inputs","line":71,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[26,3],"ok":"aba","post":true,"from":{"source":"inputs","line":72,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[27,3],"ok":"abb","post":true,"from":{"source":"inputs","line":73,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[675,3],"ok":"azz","post":true,"from":{"source":"inputs","line":74,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[676,3],"ok":"baa","post":true,"from":{"source":"inputs","line":75,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[677,3],"ok":"bab","post":true,"from":{"source":"inputs","line":76,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[17575,3],"ok":"zzz","post":true,"from":{"source":"inputs","line":77,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[2147483647,3],"error":"value:2147483647 is too large for suffixLength:3(max:17576)","error_type":"IllegalArgumentException","post":true,"from":{"source":"inputs","line":78,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[-2147483648,3],"ok":"蜳II","post":true,"from":{"source":"inputs","line":79,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[-1,4],"ok":"aaa`","post":true,"from":{"source":"inputs","line":80,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[0,4],"ok":"aaaa","post":true,"from":{"source":"inputs","line":81,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[1,4],"ok":"aaab","post":true,"from":{"source":"inputs","line":82,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[25,4],"ok":"aaaz","post":true,"from":{"source":"inputs","line":83,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[26,4],"ok":"aaba","post":true,"from":{"source":"inputs","line":84,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[27,4],"ok":"aabb","post":true,"from":{"source":"inputs","line":85,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[675,4],"ok":"aazz","post":true,"from":{"source":"inputs","line":86,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[676,4],"ok":"abaa","post":true,"from":{"source":"inputs","line":87,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[677,4],"ok":"abab","post":true,"from":{"source":"inputs","line":88,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[17575,4],"ok":"azzz","post":true,"from":{"source":"inputs","line":89,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[2147483647,4],"error":"value:2147483647 is too large for suffixLength:4(max:456976)","error_type":"IllegalArgumentException","post":true,"from":{"source":"inputs","line":90,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[-2147483648,4],"ok":"⌛OII","post":true,"from":{"source":"inputs","line":91,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[-1,6],"ok":"aaaaa`","post":true,"from":{"source":"inputs","line":92,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[0,6],"ok":"aaaaaa","post":true,"from":{"source":"inputs","line":93,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[1,6],"ok":"aaaaab","post":true,"from":{"source":"inputs","line":94,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[25,6],"ok":"aaaaaz","post":true,"from":{"source":"inputs","line":95,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[26,6],"ok":"aaaaba","post":true,"from":{"source":"inputs","line":96,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[27,6],"ok":"aaaabb","post":true,"from":{"source":"inputs","line":97,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[675,6],"ok":"aaaazz","post":true,"from":{"source":"inputs","line":98,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[676,6],"ok":"aaabaa","post":true,"from":{"source":"inputs","line":99,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[677,6],"ok":"aaabab","post":true,"from":{"source":"inputs","line":100,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[17575,6],"ok":"aaazzz","post":true,"from":{"source":"inputs","line":101,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[2147483647,6],"error":"value:2147483647 is too large for suffixLength:6(max:308915776)","error_type":"IllegalArgumentException","post":true,"from":{"source":"inputs","line":102,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[-2147483648,6],"ok":"ﾭNYOII","post":true,"from":{"source":"inputs","line":103,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[-1,7],"ok":"aaaaaa`","post":true,"from":{"source":"inputs","line":104,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[0,7],"ok":"aaaaaaa","post":true,"from":{"source":"inputs","line":105,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[1,7],"ok":"aaaaaab","post":true,"from":{"source":"inputs","line":106,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[25,7],"ok":"aaaaaaz","post":true,"from":{"source":"inputs","line":107,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[26,7],"ok":"aaaaaba","post":true,"from":{"source":"inputs","line":108,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[27,7],"ok":"aaaaabb","post":true,"from":{"source":"inputs","line":109,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[675,7],"ok":"aaaaazz","post":true,"from":{"source":"inputs","line":110,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[676,7],"ok":"aaaabaa","post":true,"from":{"source":"inputs","line":111,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[677,7],"ok":"aaaabab","post":true,"from":{"source":"inputs","line":112,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[17575,7],"ok":"aaaazzz","post":true,"from":{"source":"inputs","line":113,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[2147483647,7],"ok":"gytisyx","post":true,"from":{"source":"inputs","line":114,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[-2147483648,7],"ok":"[INYOII","post":true,"from":{"source":"inputs","line":115,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[-1,9],"ok":"aaaaaaaa`","post":true,"from":{"source":"inputs","line":116,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[0,9],"ok":"aaaaaaaaa","post":true,"from":{"source":"inputs","line":117,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[1,9],"ok":"aaaaaaaab","post":true,"from":{"source":"inputs","line":118,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[25,9],"ok":"aaaaaaaaz","post":true,"from":{"source":"inputs","line":119,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[26,9],"ok":"aaaaaaaba","post":true,"from":{"source":"inputs","line":120,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[27,9],"ok":"aaaaaaabb","post":true,"from":{"source":"inputs","line":121,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[675,9],"ok":"aaaaaaazz","post":true,"from":{"source":"inputs","line":122,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[676,9],"ok":"aaaaaabaa","post":true,"from":{"source":"inputs","line":123,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[677,9],"ok":"aaaaaabab","post":true,"from":{"source":"inputs","line":124,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[17575,9],"ok":"aaaaaazzz","post":true,"from":{"source":"inputs","line":125,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[2147483647,9],"ok":"baaaaaaaa","post":true,"from":{"source":"inputs","line":126,"file":"rust/ports/unixsplit/inputs.jsonl"}}
+{"fn":"buildSegment","args":[-2147483648,9],"ok":"`aaaaaaa`","post":true,"from":{"source":"inputs","line":127,"file":"rust/ports/unixsplit/inputs.jsonl"}}

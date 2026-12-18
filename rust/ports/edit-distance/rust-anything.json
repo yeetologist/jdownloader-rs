@@ -1,0 +1,97 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "../../../svn_browser/src/jd/utils",
+  "unit": "EditDistance.java",
+  "language": "java",
+  "kind": "ffi",
+  "crate_name": "edit-distance",
+  "exports": [
+    {
+      "name": "damerauLevenshteinDistance",
+      "file": "EditDistance.java",
+      "line": 28,
+      "params": [
+        {
+          "name": "l1",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        },
+        {
+          "name": "l2",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "int",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "int",
+      "prototype": "jd.utils.EditDistance.damerauLevenshteinDistance(String l1, String l2)"
+    },
+    {
+      "name": "getLevenshteinDifference",
+      "file": "EditDistance.java",
+      "line": 100,
+      "params": [
+        {
+          "name": "s",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        },
+        {
+          "name": "t",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "int",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "int",
+      "prototype": "jd.utils.EditDistance.getLevenshteinDifference(String s, String t)"
+    },
+    {
+      "name": "getLevenshteinDistance",
+      "file": "EditDistance.java",
+      "line": 119,
+      "params": [
+        {
+          "name": "s",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        },
+        {
+          "name": "t",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "int",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "int",
+      "prototype": "jd.utils.EditDistance.getLevenshteinDistance(String s, String t)"
+    }
+  ],
+  "classes": [],
+  "js_only": [],
+  "messages": true
+}

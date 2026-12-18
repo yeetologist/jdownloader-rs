@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>JDownloader Companion</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="popup">
+  <header class="header">
+    <h1>JDownloader Companion</h1>
+    <button id="btn-refresh" type="button" class="btn-small">Refresh</button>
+  </header>
+  <section class="card">
+    <div id="connection-status" class="badge">Checking host...</div>
+    <p id="capability-note" class="muted"></p>
+  </section>
+  <section id="pending-handoff" class="card card-warn" hidden>
+    <p id="pending-handoff-text"></p>
+    <div class="row">
+      <button id="btn-handoff-confirm" type="button">Hand off to JDownloader</button>
+      <button id="btn-handoff-decline" type="button" class="btn-secondary">Keep in Browser</button>
+    </div>
+  </section>
+  <section class="card">
+    <div class="row">
+      <button id="btn-collect-page" type="button">Collect Page Links</button>
+      <button id="btn-collect-selection" type="button">Collect Selection</button>
+    </div>
+  </section>
+  <section class="card">
+    <div class="row space-between">
+      <span>Daemon: <strong id="daemon-state">-</strong></span>
+      <span>LinkGrabber: <strong id="grabbed-count">0</strong></span>
+      <button id="btn-stop-daemon" type="button" class="btn-small" disabled>Stop Daemon</button>
+    </div>
+    <ul id="jobs-list" class="list"></ul>
+  </section>
+  <section class="card">
+    <label class="row">
+      <input id="toggle-handoff" type="checkbox" />
+      <span>Enable opt-in browser download handoff</span>
+    </label>
+    <p id="handoff-note" class="muted"></p>
+  </section>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

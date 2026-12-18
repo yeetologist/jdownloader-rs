@@ -1,0 +1,46 @@
+{
+  "unit": "WebView2UrlFilter.java",
+  "files": 1,
+  "fingerprint": "26a0a452f7a5b60b",
+  "file_sha256": {
+    "WebView2UrlFilter.java": "60c6d833663c9952d35a58721e6222222228183a2cc2f3ffb22f2e965fc88ac3"
+  },
+  "closure": 2,
+  "loosened": {
+    "float_tolerance": null,
+    "ignore_key_order": false,
+    "messages": true,
+    "no_messages": false
+  },
+  "time_zone": {
+    "TZ": null,
+    "localtime": "Asia/Jakarta"
+  },
+  "locale": {
+    "LC_ALL": null,
+    "LC_CTYPE": null,
+    "LC_MESSAGES": null,
+    "LANG": "en_US.UTF-8"
+  },
+  "cases": 270,
+  "cases_hash": "97dc0ca60445ba5a",
+  "generated": 270,
+  "dropped": 0,
+  "inapplicable": 0,
+  "explored": [],
+  "sources": true,
+  "runtime": {
+    "program": "java",
+    "version": "openjdk version \"21.0.13.0.2\" 2026-10-22"
+  },
+  "invocation": {
+    "args": [
+      "record",
+      "rust/ports/webviewhosts",
+      "--messages",
+      "--inputs",
+      "rust/ports/webviewhosts/inputs.jsonl"
+    ],
+    "cwd": "../../.."
+  }
+}

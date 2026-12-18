@@ -1,0 +1,12 @@
+{
+ "defaultdownloadfolder"        : "/synthetic/jd-root/downloads",
+ "maxsimultanedownloads"        : 4,
+ "maxsimultanedownloadsperhost" : 2,
+ "maxdownloadsperhostenabled"   : true,
+ "maxchunksperfile"             : 4,
+ "downloadspeedlimit"           : 5242880,
+ "downloadspeedlimitenabled"    : true,
+ "hashcheckenabled"             : true,
+ "autostartdownloadoption"      : "ALWAYS",
+ "iffileexistsaction"           : "ASK_FOR_EACH_FILE"
+}

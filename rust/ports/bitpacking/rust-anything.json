@@ -1,0 +1,323 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "../../../svn_utils/src/org/appwork/utils",
+  "unit": "LongUtils.java",
+  "language": "java",
+  "kind": "ffi",
+  "crate_name": "bitpacking",
+  "exports": [
+    {
+      "name": "getHighInt",
+      "file": "LongUtils.java",
+      "line": 48,
+      "params": [
+        {
+          "name": "packed",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "long"
+        }
+      ],
+      "returns": "int",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "int",
+      "prototype": "org.appwork.utils.LongUtils.getHighInt(long packed)"
+    },
+    {
+      "name": "getLowInt",
+      "file": "LongUtils.java",
+      "line": 52,
+      "params": [
+        {
+          "name": "packed",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "long"
+        }
+      ],
+      "returns": "int",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "int",
+      "prototype": "org.appwork.utils.LongUtils.getLowInt(long packed)"
+    },
+    {
+      "name": "getHighFloat",
+      "file": "LongUtils.java",
+      "line": 62,
+      "params": [
+        {
+          "name": "packed",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "long"
+        }
+      ],
+      "returns": "number",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "float",
+      "prototype": "org.appwork.utils.LongUtils.getHighFloat(long packed)"
+    },
+    {
+      "name": "getLowFloat",
+      "file": "LongUtils.java",
+      "line": 66,
+      "params": [
+        {
+          "name": "packed",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "long"
+        }
+      ],
+      "returns": "number",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "float",
+      "prototype": "org.appwork.utils.LongUtils.getLowFloat(long packed)"
+    },
+    {
+      "name": "packBytes",
+      "file": "LongUtils.java",
+      "line": 70,
+      "params": [
+        {
+          "name": "bytes",
+          "ts_type": "int[]",
+          "optional": false,
+          "rest": false,
+          "native_type": "byte[]"
+        }
+      ],
+      "returns": "int",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "long",
+      "prototype": "org.appwork.utils.LongUtils.packBytes(byte[] bytes)"
+    },
+    {
+      "name": "unpackBytes",
+      "file": "LongUtils.java",
+      "line": 81,
+      "params": [
+        {
+          "name": "packed",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "long"
+        }
+      ],
+      "returns": "int[]",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "byte[]",
+      "prototype": "org.appwork.utils.LongUtils.unpackBytes(long packed)"
+    },
+    {
+      "name": "getByte",
+      "file": "LongUtils.java",
+      "line": 96,
+      "params": [
+        {
+          "name": "packed",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "long"
+        },
+        {
+          "name": "index",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        }
+      ],
+      "returns": "int",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "byte",
+      "prototype": "org.appwork.utils.LongUtils.getByte(long packed, int index)"
+    },
+    {
+      "name": "setByte",
+      "file": "LongUtils.java",
+      "line": 102,
+      "params": [
+        {
+          "name": "packed",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "long"
+        },
+        {
+          "name": "index",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        },
+        {
+          "name": "value",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "byte"
+        }
+      ],
+      "returns": "int",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "long",
+      "prototype": "org.appwork.utils.LongUtils.setByte(long packed, int index, byte value)"
+    },
+    {
+      "name": "unpackShorts",
+      "file": "LongUtils.java",
+      "line": 120,
+      "params": [
+        {
+          "name": "packed",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "long"
+        }
+      ],
+      "returns": "int[]",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "short[]",
+      "prototype": "org.appwork.utils.LongUtils.unpackShorts(long packed)"
+    },
+    {
+      "name": "getShort",
+      "file": "LongUtils.java",
+      "line": 124,
+      "params": [
+        {
+          "name": "packed",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "long"
+        },
+        {
+          "name": "index",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        }
+      ],
+      "returns": "int",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "short",
+      "prototype": "org.appwork.utils.LongUtils.getShort(long packed, int index)"
+    },
+    {
+      "name": "setShort",
+      "file": "LongUtils.java",
+      "line": 130,
+      "params": [
+        {
+          "name": "packed",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "long"
+        },
+        {
+          "name": "index",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        },
+        {
+          "name": "value",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "short"
+        }
+      ],
+      "returns": "int",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "long",
+      "prototype": "org.appwork.utils.LongUtils.setShort(long packed, int index, short value)"
+    }
+  ],
+  "classes": [],
+  "js_only": [
+    {
+      "name": "pack",
+      "file": "LongUtils.java",
+      "line": 44,
+      "reason": "overloaded: one name, several signatures"
+    },
+    {
+      "name": "packShorts",
+      "file": "LongUtils.java",
+      "line": 109,
+      "reason": "overloaded: one name, several signatures"
+    },
+    {
+      "name": "packChars",
+      "file": "LongUtils.java",
+      "line": 143,
+      "reason": "overloaded: one name, several signatures"
+    },
+    {
+      "name": "unpackChars",
+      "file": "LongUtils.java",
+      "line": 154,
+      "reason": "uses `char`, a UTF-16 code unit"
+    },
+    {
+      "name": "getChar",
+      "file": "LongUtils.java",
+      "line": 158,
+      "reason": "uses `char`, a UTF-16 code unit"
+    },
+    {
+      "name": "setChar",
+      "file": "LongUtils.java",
+      "line": 164,
+      "reason": "uses `char`, a UTF-16 code unit"
+    }
+  ],
+  "messages": true
+}

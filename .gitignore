@@ -1,1 +1,8 @@
 .svn/
+
+/rust/**/target/
+/rust/**/.rust-anything/
+/rust/data-record/
+/rust/requests.jsonl
+.jd-state/
+rust/browser-extension/dist/

@@ -1,0 +1,68 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "../../../svn_utils/src/org/appwork/utils/encoding",
+  "unit": "HTMLEncoding.java",
+  "language": "java",
+  "kind": "ffi",
+  "crate_name": "htmlescape",
+  "exports": [
+    {
+      "name": "escapeTitle",
+      "file": "HTMLEncoding.java",
+      "line": 320,
+      "params": [
+        {
+          "name": "input",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "String",
+      "prototype": "org.appwork.utils.encoding.HTMLEncoding.escapeTitle(String input)"
+    },
+    {
+      "name": "escapeAttribute",
+      "file": "HTMLEncoding.java",
+      "line": 328,
+      "params": [
+        {
+          "name": "input",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "String",
+      "prototype": "org.appwork.utils.encoding.HTMLEncoding.escapeAttribute(String input)"
+    }
+  ],
+  "classes": [],
+  "js_only": [
+    {
+      "name": "escapeText",
+      "file": "HTMLEncoding.java",
+      "line": 332,
+      "reason": "overloaded: one name, several signatures"
+    },
+    {
+      "name": "unescape",
+      "file": "HTMLEncoding.java",
+      "line": 376,
+      "reason": "overloaded: one name, several signatures"
+    }
+  ],
+  "messages": true
+}

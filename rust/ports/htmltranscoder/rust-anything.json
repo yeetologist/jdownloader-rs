@@ -1,0 +1,77 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "../../../svn_utils/src/org/appwork/utils/encoding",
+  "unit": "HTMLTranscoder.java",
+  "language": "java",
+  "kind": "ffi",
+  "crate_name": "htmltranscoder",
+  "exports": [
+    {
+      "name": "encode",
+      "file": "HTMLTranscoder.java",
+      "line": 108,
+      "params": [
+        {
+          "name": "text",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "String",
+      "prototype": "org.appwork.utils.encoding.HTMLTranscoder.encode(String text)"
+    },
+    {
+      "name": "encodeSimple",
+      "file": "HTMLTranscoder.java",
+      "line": 136,
+      "params": [
+        {
+          "name": "text",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "String",
+      "prototype": "org.appwork.utils.encoding.HTMLTranscoder.encodeSimple(String text)"
+    },
+    {
+      "name": "main",
+      "file": "HTMLTranscoder.java",
+      "line": 161,
+      "params": [
+        {
+          "name": "args",
+          "ts_type": "string[]",
+          "optional": false,
+          "rest": false,
+          "native_type": "String[]"
+        }
+      ],
+      "returns": "void",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "prints": true,
+      "native_return": "void",
+      "prototype": "org.appwork.utils.encoding.HTMLTranscoder.main(String[] args)"
+    }
+  ],
+  "classes": [],
+  "js_only": [],
+  "messages": true
+}

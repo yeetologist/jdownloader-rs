@@ -1,0 +1,1463 @@
+use crate::{
+    Error,
+    activation::Live,
+    collection,
+    commands::{self, Args, Command, Source},
+    reserve, transfer,
+};
+use jd_download::{
+    bulk,
+    catalog::{Catalog, Job, State},
+    checkpoint::JobId,
+    direct::Inbox,
+    grab,
+    integrity::Digest,
+    live_queue::GlobalControl,
+    monitor::{self, Monitor},
+    packages::{Package, Packages},
+    parallel::{self, Task},
+    reconcile,
+    scheduler::HostKey,
+    signals::{self, Signal},
+    throttle::{self, Limits},
+};
+use jd_form::cancel::CancelToken;
+use std::{
+    collections::HashMap,
+    env,
+    fs::{self, File, TryLockError},
+    io::{self, Read},
+    path::{Path, PathBuf},
+};
+use url::Url;
+
+type Result<T = ()> = std::result::Result<T, Error>;
+
+fn directory(path: &Path) -> Result<PathBuf> {
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.recursive(true).create(path)?;
+    if !path.symlink_metadata()?.is_dir() {
+        return Err(Error::Path);
+    }
+    let canonical = path.canonicalize()?;
+    #[cfg(windows)]
+    if let Some(std::path::Component::Prefix(prefix)) = canonical.components().next()
+        && matches!(prefix.kind(), std::path::Prefix::VerbatimDisk(_))
+    {
+        let plain = PathBuf::from(
+            canonical
+                .to_str()
+                .ok_or(Error::Path)?
+                .trim_start_matches(r"\\?\"),
+        );
+        if plain.canonicalize()? != canonical {
+            return Err(Error::Path);
+        }
+        return Ok(plain);
+    }
+    Ok(canonical)
+}
+
+fn control(command: &Command) -> Option<(u64, Signal)> {
+    match command {
+        Command::Pause(id) => Some((*id, Signal::Pause)),
+        Command::Cancel(id) => Some((*id, Signal::Cancel)),
+        _ => None,
+    }
+}
+
+pub async fn run(args: Args) -> Result {
+    match &args.command {
+        Command::Extract {
+            source,
+            dest,
+            options,
+        } => {
+            report_extraction(&jd_download::archive::extract_with(source, dest, options)?);
+            return Ok(());
+        }
+        Command::Temporary(path) => return crate::temporary(path),
+        Command::Rules(rule_args) => {
+            let root = directory(&args.root)?;
+            return crate::automation::run(&root, rule_args);
+        }
+        _ => (),
+    }
+    let root = directory(&args.root)?;
+    match &args.command {
+        Command::Daemon => return crate::daemon::run(&root).await,
+        Command::DaemonStatus => crate::daemon::status(&root, false)?,
+        Command::DaemonStop => crate::daemon::status(&root, true)?,
+        Command::Serve { port, start } => return serve(&root, *port, *start).await,
+        Command::Status => print!("{}", monitor::status(&root)?),
+        Command::Events => print!("{}", monitor::events(&root)?),
+        Command::Logs(job) => crate::diagnostics::print(&root, *job)?,
+        Command::Limit { job, rate } => throttle::set(&root, job.map(JobId), *rate)?,
+        Command::Schedule(sub) => return crate::schedule_watch_cli::run_schedule(&root, sub).await,
+        Command::Watch(sub) => return crate::schedule_watch_cli::run_watch(&root, sub).await,
+        _ => return locked(&root, args.command).await,
+    }
+    Ok(())
+}
+
+async fn serve(root: &Path, port: u16, start: bool) -> Result {
+    use jd_download::local;
+    let token = CancelToken::default();
+    if !start {
+        return Ok(local::serve(root, port, &token)?);
+    }
+    let listener = local::bind(port)?;
+    let command = commands::start(&mut std::iter::empty())?;
+    let stop = token.clone();
+    let path = root.to_owned();
+    let server =
+        std::thread::Builder::new().spawn(move || local::serve_bound(&path, &listener, &stop))?;
+    let result = locked(root, command).await;
+    token.cancel();
+    server
+        .join()
+        .map_err(|_| io::Error::other("server stopped"))??;
+    result
+}
+
+async fn links(root: &Path) -> Result<Vec<Url>> {
+    Ok(Inbox::open(&root.join("links.db")).await?.list().await?)
+}
+
+fn link(urls: &[Url], id: u64) -> Result<&Url> {
+    let index = usize::try_from(id.checked_sub(1).ok_or(commands::Error::Id)?)
+        .map_err(|_| commands::Error::Id)?;
+    urls.get(index)
+        .ok_or_else(|| io::Error::other("unknown link").into())
+}
+
+pub(crate) async fn locked(root: &Path, command: Command) -> Result {
+    locked_with(root, command, None).await
+}
+
+fn exclusive(command: &Command) -> bool {
+    matches!(
+        command,
+        Command::Start { .. } | Command::Mirror(_) | Command::Serve { .. } | Command::Forget(_)
+    )
+}
+
+fn shared(command: &Command) -> bool {
+    matches!(
+        command,
+        Command::RemotePage(_)
+            | Command::Grab { .. }
+            | Command::Links(_)
+            | Command::Filtered
+            | Command::RestoreFiltered(_)
+            | Command::ClearFiltered
+            | Command::RemoveLinks(_)
+            | Command::Check(_)
+            | Command::Package { .. }
+            | Command::Packages
+            | Command::Edit { .. }
+            | Command::RemovePackage(_)
+            | Command::Unbind(_)
+    )
+}
+
+pub(crate) async fn locked_with(root: &Path, command: Command, global: Control) -> Result {
+    if shared(&command) {
+        return inbox(root, command).await;
+    }
+    let lock = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(root.join("queue.lock"))?;
+    let held = match lock.try_lock() {
+        Ok(()) => true,
+        Err(TryLockError::Error(e)) => return Err(e.into()),
+        Err(TryLockError::WouldBlock) if exclusive(&command) => return Err(Error::QueueBusy),
+        Err(TryLockError::WouldBlock) => false,
+    };
+    if let Command::Mirror(raw) = command {
+        let cmd = crate::mirrors::parse(&mut raw.into_iter())?;
+        return crate::mirrors::execute(root, cmd).await;
+    }
+    dispatch(root, command, global, held).await
+}
+
+async fn inbox(root: &Path, command: Command) -> Result {
+    match command {
+        Command::RemotePage(url) => {
+            if jd_download::gofile::is_share(&url) {
+                return collect(root, shared_folder(&url)?).await;
+            }
+            if jd_download::pixeldrain::is_expandable(&url) {
+                return collect(
+                    root,
+                    pixeldrain_items(&url, jd_download::pixeldrain::Selection::Selected)?,
+                )
+                .await;
+            }
+            if jd_download::pixeldrain::is_entry(&url) {
+                let canon = jd_download::pixeldrain::canonical(&url).unwrap_or(url);
+                return collect(root, vec![canon.into()]).await;
+            }
+            if jd_download::filester::is_folder(&url) {
+                return collect(root, filester_items(&url)?).await;
+            }
+            if jd_download::filester::is_file(&url) {
+                let canon = jd_download::filester::canonical(&url).unwrap_or(url);
+                return collect(root, vec![canon.into()]).await;
+            }
+            if grab::is_file_page(&url) {
+                return collect(root, vec![resolve_page(url)?.stored.into()]).await;
+            }
+            collect(root, plain(album_links(&url)?)).await
+        }
+        Command::Grab {
+            input,
+            base,
+            expand,
+            selected,
+        } => grab_file(root, &input, base.as_ref(), expand, selected).await,
+        Command::Links(selection) => {
+            let urls = links(root).await?;
+            let ids = match selection {
+                Some(spec) => bulk::select(&urls, &spec)?,
+                None => (1..=u64::try_from(urls.len()).map_err(|_| Error::Usage)?).collect(),
+            };
+            for id in ids {
+                println!("{id} {}", link(&urls, id)?);
+            }
+            Ok(())
+        }
+        command @ (Command::Filtered | Command::RestoreFiltered(_) | Command::ClearFiltered) => {
+            filtered(root, command).await
+        }
+        Command::RemoveLinks(spec) => {
+            let inbox = Inbox::open(&root.join("links.db")).await?;
+            let ids = bulk::select(&inbox.list().await?, &spec)?;
+            bulk::remove(&inbox, &ids).await?;
+            println!("Removed {} links", ids.len());
+            Ok(())
+        }
+        Command::Check(id) => {
+            let urls = links(root).await?;
+            let url = resolve_page(link(&urls, id)?.clone())?;
+            let info = match url.dynamic {
+                Some(file) => jd_download::metadata::check_bunkr(&file)?,
+                None => jd_download::metadata::check(&url.stored)?,
+            };
+            println!("{id} {info}");
+            Ok(())
+        }
+        command => packages(root, command).await,
+    }
+}
+
+async fn packages(root: &Path, command: Command) -> Result {
+    let store = Packages::open(&root.join("packages.db")).await?;
+    match command {
+        Command::Edit {
+            name,
+            rename,
+            folder,
+            priority,
+        } => {
+            let mut p = store
+                .list()
+                .await?
+                .into_iter()
+                .find(|p| p.name == name)
+                .ok_or(jd_download::packages::Error::Missing)?;
+            if let Some(folder) = folder {
+                p.folder = directory(&folder)?;
+                if p.folder.starts_with(root) {
+                    return Err(Error::Path);
+                }
+            }
+            if let Some(rename) = rename {
+                p.name = rename;
+            }
+            if let Some(priority) = priority {
+                p.priority = priority;
+            }
+            store.edit(&name, &p).await?;
+        }
+        Command::RemovePackage(name) => store.remove(&name).await?,
+        Command::Unbind(id) => store.unbind(JobId(id)).await?,
+        Command::Package {
+            name,
+            folder,
+            priority,
+        } => {
+            let folder = directory(&folder)?;
+            if folder.starts_with(root) {
+                return Err(Error::Path);
+            }
+            store
+                .add(&Package {
+                    name,
+                    folder,
+                    priority,
+                })
+                .await?;
+        }
+        Command::Packages => {
+            for p in store.list().await? {
+                println!("{} {} {}", p.priority, p.name, p.folder.display());
+            }
+        }
+        _ => return Err(Error::Usage),
+    }
+    Ok(())
+}
+
+async fn recover_jobs(root: &Path, catalog: &Catalog, monitor: &Monitor) -> Result<Vec<Job>> {
+    let mut jobs = catalog.list().await?;
+    for job in &mut jobs {
+        let dir = directory(&root.join(job.id.0.to_string()))?;
+        let previous = job.state;
+        recover(catalog, job, &dir).await?;
+        if previous == State::Running && job.state != State::Running {
+            crate::diagnostics::outcome(root, job.id, job.state, None);
+        }
+        if previous != job.state {
+            snapshot(monitor, job.id, job.state, &job.output);
+        }
+    }
+    Ok(jobs)
+}
+
+async fn dispatch(root: &Path, command: Command, global: Control, held: bool) -> Result {
+    let catalog = Catalog::open(&root.join("catalog.db")).await?;
+    match command {
+        Command::History => return crate::history::list(&catalog).await,
+        Command::Forget(id) => return crate::history::forget(root, &catalog, JobId(id)).await,
+        _ => (),
+    }
+    if !held {
+        return alongside(root, &catalog, command).await;
+    }
+    let monitor = Monitor::open(root)?;
+    let jobs = recover_jobs(root, &catalog, &monitor).await?;
+    match command {
+        Command::Add {
+            source,
+            output,
+            digest,
+            package,
+        } => {
+            let job = enqueue(root, &catalog, source, output, digest, package).await?;
+            snapshot(&monitor, job.id, job.state, &job.output);
+            println!("{} Queued {}", job.id.0, job.output.display());
+        }
+        Command::Promote { selection, package } => {
+            let urls = links(root).await?;
+            let ids = bulk::select(&urls, &selection)?;
+            let mut first_failure = None;
+            for id in ids {
+                let source = Source::Link(id);
+                match enqueue(root, &catalog, source, None, None, package.clone()).await {
+                    Ok(job) => {
+                        snapshot(&monitor, job.id, job.state, &job.output);
+                        println!("{} Queued {}", job.id.0, job.output.display());
+                    }
+                    Err(error) => {
+                        first_failure.get_or_insert_with(|| error.desktop_code());
+                        eprintln!("link {id}: {error}");
+                    }
+                }
+            }
+            if let Some(code) = first_failure {
+                return Err(Error::Promotion(code));
+            }
+        }
+        Command::List => {
+            for job in jobs {
+                println!("{} {:?} {}", job.id.0, job.state, job.output.display());
+            }
+        }
+        command @ Command::Start { .. } => {
+            begin(root, &catalog, jobs, monitor, command, global).await?;
+        }
+        command => {
+            let (id, to) = match command {
+                Command::Pause(id) => (id, State::Paused),
+                Command::Cancel(id) => (id, State::Cancelled),
+                Command::Resume(id) => (id, State::Queued),
+                _ => return Err(Error::Usage),
+            };
+            let job = jobs
+                .iter()
+                .find(|j| j.id.0 == id)
+                .ok_or_else(|| io::Error::other("unknown job"))?;
+            catalog.transition(job.id, job.state, to).await?;
+            cleanup(&root.join(id.to_string()), to)?;
+            snapshot(&monitor, job.id, to, &job.output);
+            println!("{id} {to:?}");
+        }
+    }
+    Ok(())
+}
+
+async fn alongside(root: &Path, catalog: &Catalog, command: Command) -> Result {
+    match command {
+        Command::Add {
+            source,
+            output,
+            digest,
+            package,
+        } => {
+            let job = enqueue(root, catalog, source, output, digest, package).await?;
+            println!("{} Queued {}", job.id.0, job.output.display());
+        }
+        Command::Promote { selection, package } => {
+            let urls = links(root).await?;
+            let ids = bulk::select(&urls, &selection)?;
+            let mut first_failure = None;
+            for id in ids {
+                match enqueue(root, catalog, Source::Link(id), None, None, package.clone()).await {
+                    Ok(job) => println!("{} Queued {}", job.id.0, job.output.display()),
+                    Err(error) => {
+                        first_failure.get_or_insert_with(|| error.desktop_code());
+                        eprintln!("link {id}: {error}");
+                    }
+                }
+            }
+            if let Some(code) = first_failure {
+                return Err(Error::Promotion(code));
+            }
+        }
+        Command::List => {
+            for job in catalog.list().await? {
+                println!("{} {:?} {}", job.id.0, job.state, job.output.display());
+            }
+        }
+        command => return control_alongside(root, catalog, &command).await,
+    }
+    Ok(())
+}
+
+async fn control_alongside(root: &Path, catalog: &Catalog, command: &Command) -> Result {
+    let (id, to) = match *command {
+        Command::Pause(id) => (id, State::Paused),
+        Command::Cancel(id) => (id, State::Cancelled),
+        Command::Resume(id) => (id, State::Queued),
+        _ => return Err(Error::QueueBusy),
+    };
+    let job = catalog
+        .list()
+        .await?
+        .into_iter()
+        .find(|j| j.id.0 == id)
+        .ok_or_else(|| io::Error::other("unknown job"))?;
+    let Some((id, signal)) = control(command) else {
+        if job.state == State::Running {
+            return Err(Error::QueueBusy);
+        }
+        catalog.transition(job.id, job.state, to).await?;
+        signals::clear(&root.join(id.to_string()))?;
+        println!("{id} {to:?}");
+        return Ok(());
+    };
+    signals::send(&root.join(id.to_string()), signal)?;
+    if job.state != State::Running && catalog.transition(job.id, job.state, to).await.is_ok() {
+        cleanup(&root.join(id.to_string()), to)?;
+    }
+    println!("{id} {signal:?} requested");
+    Ok(())
+}
+
+async fn begin(
+    root: &Path,
+    catalog: &Catalog,
+    jobs: Vec<Job>,
+    monitor: Monitor,
+    command: Command,
+    global: Control,
+) -> Result {
+    let Command::Start {
+        jobs: limit,
+        per_host,
+        connections,
+        extract,
+        timeouts,
+        retry,
+    } = command
+    else {
+        return Err(Error::Usage);
+    };
+    let has_mirrors = root.join("mirrors.db").exists();
+    if !has_mirrors && !jobs.iter().any(|job| job.state == State::Queued) {
+        return Ok(());
+    }
+    let plan = Plan::load(root, catalog, limit, global).await?;
+    let runtime = transfer::Runtime {
+        limits: Limits::open(root)?,
+        monitor,
+        connections,
+        extract,
+        timeouts,
+        retry,
+    };
+    let mirrored = if root.join("mirrors.db").exists() {
+        crate::mirrors::run_groups(root, &runtime).await
+    } else {
+        Ok(())
+    };
+    let outcome = if jobs.iter().any(|job| job.state == State::Queued) {
+        start(root, catalog, jobs, limit, per_host, &runtime, &plan)
+    } else {
+        Ok(())
+    };
+    plan.settle(catalog).await?;
+    plan.automate(root, catalog).await?;
+    mirrored?;
+    outcome?;
+    Ok(())
+}
+
+fn requested(dir: &Path) -> io::Result<Option<State>> {
+    Ok(signals::pending(dir)?.map(|s| match s {
+        Signal::Pause => State::Paused,
+        Signal::Cancel => State::Cancelled,
+    }))
+}
+
+fn cleanup(dir: &Path, state: State) -> io::Result<()> {
+    if matches!(state, State::Completed | State::Cancelled) {
+        jd_download::segments::cleanup(dir)?;
+        if let (Some(root), Some(id)) = (dir.parent(), dir.file_name().and_then(|n| n.to_str())) {
+            let staging = root.join("media-staging").join(format!("media-job-{id}"));
+            if staging.exists() {
+                let _ = fs::remove_dir_all(staging);
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn recover(catalog: &Catalog, job: &mut Job, dir: &Path) -> Result {
+    let signal = requested(dir)?;
+    let to = match job.state {
+        State::Running => {
+            match reconcile::inspect(dir, &job.output, job.digest, &CancelToken::default()) {
+                Ok(true) => State::Completed,
+                Ok(false) => signal.unwrap_or(State::Queued),
+                Err(_) => State::Failed,
+            }
+        }
+        State::Queued | State::Paused => signal.unwrap_or(job.state),
+        _ => job.state,
+    };
+    if to != job.state {
+        catalog.transition(job.id, job.state, to).await?;
+        job.state = to;
+    }
+    cleanup(dir, to)?;
+    if signal.is_some() {
+        signals::clear(dir)?;
+    }
+    Ok(())
+}
+
+struct Hosts(std::sync::Mutex<HashMap<String, HostKey>>);
+
+impl Hosts {
+    fn tasks(&self, jobs: Vec<Job>) -> Result<Vec<Task<Job>>> {
+        let mut hosts = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut tasks = Vec::new();
+        for job in jobs.into_iter().filter(|j| j.state == State::Queued) {
+            let url = Url::parse(&job.url).map_err(|_| Error::Url)?;
+            let name = url
+                .host_str()
+                .ok_or(Error::Url)?
+                .trim_end_matches('.')
+                .to_owned();
+            let key = HostKey(hosts.len() as u64);
+            let host = *hosts.entry(name).or_insert(key);
+            tasks.push(Task {
+                job: job.id,
+                host,
+                value: job,
+            });
+        }
+        Ok(tasks)
+    }
+}
+
+const REFILL: std::time::Duration = std::time::Duration::from_millis(500);
+
+fn refill(
+    catalog: &Catalog,
+    plan: &Plan,
+    hosts: &Hosts,
+    known: &dyn Fn(JobId) -> bool,
+) -> Vec<Task<Job>> {
+    let Ok(Ok(jobs)) = blocking(catalog.list()) else {
+        return Vec::new();
+    };
+    let skipped = plan.skipped();
+    let fresh: Vec<Job> = jobs
+        .into_iter()
+        .filter(|job| job.state == State::Queued && !known(job.id) && !skipped.contains(&job.id))
+        .collect();
+    if fresh.is_empty() || blocking(plan.refresh(catalog)).is_err() {
+        return Vec::new();
+    }
+    hosts.tasks(fresh).unwrap_or_default()
+}
+
+fn start(
+    root: &Path,
+    catalog: &Catalog,
+    jobs: Vec<Job>,
+    limit: usize,
+    per_host: usize,
+    runtime: &transfer::Runtime,
+    plan: &Plan,
+) -> Result {
+    let mut jobs = jobs;
+    plan.live.arrange(&mut jobs);
+    let hosts = Hosts(std::sync::Mutex::default());
+    let tasks = hosts.tasks(jobs)?;
+    let feed = parallel::Feed {
+        global: limit,
+        per_host,
+        tick: REFILL,
+        linger: std::time::Duration::ZERO,
+    };
+    let done = std::sync::atomic::AtomicBool::new(false);
+    let results = std::thread::scope(|scope| {
+        scope.spawn(|| drain_while_running(root, catalog, plan, &done));
+        let runner = scope.spawn(|| {
+            parallel::run_feed(
+                tasks,
+                &feed,
+                |id| plan.live.priority(id, &plan.bindings()),
+                |known| refill(catalog, plan, &hosts, known),
+                |job, token| activate(root, catalog, runtime, plan, &job, &token),
+            )
+        });
+        let results = runner
+            .join()
+            .unwrap_or(Err(parallel::Error::WorkerPanicked));
+        done.store(true, std::sync::atomic::Ordering::Relaxed);
+        results
+    })?;
+    let mut failed = false;
+    let mut extraction_error = None;
+    for (id, finished) in results {
+        let (state, outcome) = match finished {
+            Finished::Skipped => continue,
+            Finished::Done(state, outcome) => (state, outcome),
+            Finished::Catalog(error) => return Err(error),
+        };
+        if let Err(e) = &outcome
+            && state == State::Failed
+        {
+            failed = true;
+            eprintln!("job {}: {e}", id.0);
+        }
+        println!("{} {state:?}", id.0);
+        if runtime.extract
+            && let Ok(path) = outcome
+            && let Some(error) = extract_download(id, &path)
+        {
+            extraction_error = Some(error);
+        }
+    }
+    if failed {
+        return Err(Error::Failed);
+    }
+    if let Some(error) = extraction_error {
+        return Err(error.into());
+    }
+    Ok(())
+}
+
+enum Finished {
+    Skipped,
+    Done(State, Result<PathBuf>),
+    Catalog(Error),
+}
+
+fn blocking<T>(work: impl std::future::Future<Output = T>) -> io::Result<T> {
+    Ok(tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()?
+        .block_on(work))
+}
+
+pub(crate) type Control = Option<std::sync::Arc<std::sync::Mutex<GlobalControl>>>;
+
+type Media = HashMap<JobId, jd_download::catalog::MediaJobRecord>;
+
+pub(crate) struct Plan {
+    bindings: std::sync::Mutex<HashMap<JobId, Package>>,
+    packages: Packages,
+    live: Live,
+    media: std::sync::Mutex<Media>,
+    gates: std::sync::Arc<crate::media::MediaExecutionGates>,
+    slots: usize,
+    ran: std::sync::Mutex<Vec<(Job, State)>>,
+    skipped: std::sync::Mutex<std::collections::HashSet<JobId>>,
+}
+
+impl Plan {
+    fn bindings(&self) -> HashMap<JobId, Package> {
+        self.bindings
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    fn media(&self, job: JobId) -> Option<jd_download::catalog::MediaJobRecord> {
+        self.media
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&job)
+            .cloned()
+    }
+
+    fn skipped(&self) -> std::collections::HashSet<JobId> {
+        self.skipped
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    fn skip(&self, job: JobId) {
+        self.skipped
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(job);
+    }
+
+    async fn refresh(&self, catalog: &Catalog) -> Result {
+        let bindings = self.packages.assignments().await?;
+        let media: Media = catalog
+            .list_media()
+            .await?
+            .into_iter()
+            .map(|r| (r.job, r))
+            .collect();
+        *self
+            .bindings
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = bindings;
+        *self
+            .media
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = media;
+        Ok(())
+    }
+
+    async fn automate(&self, root: &Path, catalog: &Catalog) -> Result {
+        let ran = std::mem::take(
+            &mut *self
+                .ran
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+        let jobs: Vec<Job> = ran.iter().map(|(job, _)| job.clone()).collect();
+        let outcomes: Vec<(JobId, State)> =
+            ran.iter().map(|(job, state)| (job.id, *state)).collect();
+        let bindings = self.bindings();
+        crate::automation::dispatch_queue_batch(root, catalog, &jobs, &bindings, &outcomes).await
+    }
+
+    async fn settle(&self, catalog: &Catalog) -> Result {
+        self.live.finish(&self.live.attempted()).await?;
+        let jobs = catalog.list().await?;
+        self.live.settle(&jobs, &self.bindings()).await
+    }
+
+    async fn load(root: &Path, catalog: &Catalog, slots: usize, control: Control) -> Result<Self> {
+        let packages = Packages::open(&root.join("packages.db")).await?;
+        let bindings = packages.assignments().await?;
+        let live = Live::load(root, control).await?;
+        live.drain(root, catalog, &packages, slots).await?;
+        if live.is_set() && live.mark_reached(&catalog.list().await?, &bindings) {
+            live.clear_mark().await?;
+        }
+        Ok(Self {
+            bindings: std::sync::Mutex::new(bindings),
+            packages,
+            live,
+            media: std::sync::Mutex::new(
+                catalog
+                    .list_media()
+                    .await?
+                    .into_iter()
+                    .map(|r| (r.job, r))
+                    .collect(),
+            ),
+            gates: std::sync::Arc::default(),
+            slots,
+            ran: std::sync::Mutex::default(),
+            skipped: std::sync::Mutex::default(),
+        })
+    }
+}
+
+fn activate(
+    root: &Path,
+    catalog: &Catalog,
+    runtime: &transfer::Runtime,
+    plan: &Plan,
+    job: &Job,
+    token: &CancelToken,
+) -> Finished {
+    let current = || {
+        blocking(catalog.list())
+            .ok()
+            .and_then(std::result::Result::ok)
+    };
+    if !plan.live.admit(job.id, current, &plan.bindings()) {
+        plan.skip(job.id);
+        return Finished::Skipped;
+    }
+    match blocking(catalog.transition(job.id, State::Queued, State::Running)) {
+        Ok(Ok(())) => (),
+        Ok(Err(_)) => return Finished::Skipped,
+        Err(error) => return Finished::Catalog(error.into()),
+    }
+    let dir = root.join(job.id.0.to_string());
+    let result = if let Some(media) = plan.media(job.id) {
+        let env = crate::media::MediaRunEnv {
+            root,
+            dir: &dir,
+            monitor: &runtime.monitor,
+            active_slots: plan.slots,
+            gates: &plan.gates,
+        };
+        crate::media::execute_media_job(&env, job, &media, token)
+    } else {
+        runtime
+            .execute(job, &dir, token)
+            .map(|()| job.output.clone())
+    };
+    let state = match (&result, requested(&dir)) {
+        (Ok(_), _) => State::Completed,
+        (Err(_), Ok(Some(to))) => to,
+        (Err(_), _) => State::Failed,
+    };
+    if let Err(error) = finish(root, catalog, job, state, result.as_ref().err()) {
+        return Finished::Catalog(error);
+    }
+    snapshot(
+        &runtime.monitor,
+        job.id,
+        state,
+        result.as_ref().map_or(&job.output, |p| p),
+    );
+    plan.ran
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .push((job.clone(), state));
+    Finished::Done(state, result)
+}
+
+fn drain_while_running(
+    root: &Path,
+    catalog: &Catalog,
+    plan: &Plan,
+    done: &std::sync::atomic::AtomicBool,
+) {
+    let tick = std::time::Duration::from_millis(250);
+    let mut waited = std::time::Duration::ZERO;
+    while !done.load(std::sync::atomic::Ordering::Relaxed) {
+        std::thread::sleep(tick);
+        waited += tick;
+        if waited >= std::time::Duration::from_secs(1) {
+            waited = std::time::Duration::ZERO;
+            if let Err(error) = blocking(plan.live.drain(root, catalog, &plan.packages, plan.slots))
+                .map_err(Error::from)
+                .and_then(|r| r)
+            {
+                eprintln!("live queue: {error}");
+            }
+        }
+    }
+}
+
+fn finish(
+    root: &Path,
+    catalog: &Catalog,
+    job: &Job,
+    state: State,
+    error: Option<&Error>,
+) -> Result {
+    let dir = root.join(job.id.0.to_string());
+    blocking(catalog.transition(job.id, State::Running, state))??;
+    crate::diagnostics::outcome(root, job.id, state, error);
+    cleanup(&dir, state)?;
+    signals::clear(&dir)?;
+    Ok(())
+}
+
+fn report_extraction(outcome: &jd_download::archive::Outcome) {
+    match outcome {
+        jd_download::archive::Outcome::Extracted { dest, removed } => {
+            println!("Extracted {}", dest.display());
+            for path in removed {
+                println!("Removed {}", path.display());
+            }
+        }
+        jd_download::archive::Outcome::Skipped(dest) => {
+            println!("Skipped existing {}", dest.display());
+        }
+    }
+}
+
+fn extract_download(id: JobId, path: &Path) -> Option<jd_download::archive::Error> {
+    if jd_download::archive::is_multipart(path) && !jd_download::archive::is_first_volume(path) {
+        eprintln!(
+            "job {}: extraction skipped: not the first volume of a supported split archive",
+            id.0
+        );
+        return None;
+    }
+    if !jd_download::archive::is_supported(path) {
+        return None;
+    }
+    match jd_download::archive::extract_auto(path) {
+        Ok(dest) => {
+            println!("{} Extracted {}", id.0, dest.display());
+            None
+        }
+        Err(jd_download::archive::Error::MissingVolume) => {
+            eprintln!(
+                "job {}: extraction deferred: remaining volumes not present",
+                id.0
+            );
+            None
+        }
+        Err(error) => {
+            eprintln!("job {}: extraction failed: {error}", id.0);
+            Some(error)
+        }
+    }
+}
+
+fn snapshot(monitor: &Monitor, id: JobId, state: State, output: &Path) {
+    let total = (state == State::Completed)
+        .then(|| output.metadata().ok().map(|m| m.len()))
+        .flatten();
+    if let Err(e) = monitor.update(id, state, total.unwrap_or_default(), total) {
+        eprintln!("job {}: snapshot failed: {e}", id.0);
+    }
+}
+
+fn fetch_page(url: &Url) -> Result<String> {
+    let response = jd_download::session::Session::new()
+        .and_then(|mut session| session.get(url.as_str(), &http::HeaderMap::new()))
+        .map_err(Error::PageRequest)?;
+    if response.status() != http::StatusCode::OK {
+        return Err(Error::Status(response.status()));
+    }
+    if !response
+        .headers()
+        .get(http::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| {
+            v.split(';')
+                .next()
+                .is_some_and(|mime| mime.trim().eq_ignore_ascii_case("text/html"))
+        })
+    {
+        return Err(io::Error::other("expected a Bunkr HTML page").into());
+    }
+    let mut text = String::new();
+    response
+        .into_body()
+        .take((1 << 20) + 1)
+        .read_to_string(&mut text)?;
+    page_state(&text)?;
+    Ok(text)
+}
+
+fn page_state(text: &str) -> Result {
+    let lower = text.to_ascii_lowercase();
+    if lower.contains("under maintenance") || lower.contains("ongoing server maintenance") {
+        return Err(io::Error::other(jd_download::bunkr::Failure::Maintenance).into());
+    }
+    if lower.contains("down_disabled") {
+        return Err(io::Error::other(jd_download::bunkr::Failure::Disabled).into());
+    }
+    Ok(())
+}
+
+fn page_links(url: &Url, text: &str) -> Result<Vec<Url>> {
+    if grab::is_file_page(url) {
+        Ok(vec![grab::bunkr_media(text, url)?])
+    } else {
+        Ok(grab::album(text, url)?)
+    }
+}
+
+fn album_links(url: &Url) -> Result<Vec<Url>> {
+    let first = fetch_page(url)?;
+    if grab::is_album(url)
+        && let Some(advanced) = grab::advanced(url)
+    {
+        return page_links(url, &fetch_page(&advanced)?);
+    }
+    page_links(url, &first)
+}
+
+pub struct Resolved {
+    stored: Url,
+    dynamic: Option<jd_download::bunkr::File>,
+    filename: Option<String>,
+    digest: Option<Digest>,
+}
+
+impl Resolved {
+    pub fn request(&self) -> Result<Url> {
+        match &self.dynamic {
+            Some(file) => Ok(file.sign()?),
+            None => Ok(self.stored.clone()),
+        }
+    }
+}
+
+pub fn resolve_page(url: Url) -> Result<Resolved> {
+    let direct = |stored| Resolved {
+        stored,
+        dynamic: None,
+        filename: None,
+        digest: None,
+    };
+    jd_download::gofile::is_entry(&url)?;
+    if jd_download::pixeldrain::is_expandable(&url) {
+        return Err(jd_download::pixeldrain::Error::Page.into());
+    }
+    if jd_download::pixeldrain::is_entry(&url) {
+        let file = jd_download::pixeldrain::File::resolve(&url)?;
+        return Ok(Resolved {
+            stored: jd_download::pixeldrain::canonical(&url).unwrap_or(url),
+            dynamic: None,
+            filename: file.name().map(str::to_owned),
+            digest: file.sha256().and_then(|s| s.parse().ok()),
+        });
+    }
+    if jd_download::filester::is_folder(&url) {
+        return Err(jd_download::filester::Error::Page.into());
+    }
+    if jd_download::filester::is_file(&url) {
+        let file = jd_download::filester::File::resolve(&url)?;
+        return Ok(Resolved {
+            stored: jd_download::filester::canonical(&url).unwrap_or(url),
+            dynamic: None,
+            filename: file.name().map(str::to_owned),
+            digest: file.sha256().and_then(|s| s.parse().ok()),
+        });
+    }
+    let url = grab::canonical(&url).unwrap_or(url);
+    if grab::is_album(&url) {
+        return Err(io::Error::other("album page: use grab ALBUM_URL").into());
+    }
+    if grab::is_file_page(&url) {
+        let html = fetch_page(&url)?;
+        return match grab::bunkr_media(&html, &url) {
+            Err(grab::Error::NoMedia) => {
+                let next = grab::bunkr_intermediate(&html, &url)?;
+                let html = fetch_page(&next)?;
+                match grab::bunkr_media(&html, &next) {
+                    Err(grab::Error::DynamicOnly) => Ok(Resolved {
+                        stored: url,
+                        dynamic: Some(jd_download::bunkr::File::resolve(&html, &next)?),
+                        filename: None,
+                        digest: None,
+                    }),
+                    result => Ok(direct(result?)),
+                }
+            }
+            result => Ok(direct(result?)),
+        };
+    }
+    Ok(direct(url))
+}
+
+fn header_name(url: &Url) -> Option<PathBuf> {
+    if grab::is_file_page(url)
+        || jd_download::gofile::is_entry(url).unwrap_or(true)
+        || jd_download::pixeldrain::is_entry(url)
+        || jd_download::filester::is_file(url)
+    {
+        return None;
+    }
+    jd_download::metadata::check(url)
+        .ok()
+        .and_then(|m| m.filename().map(PathBuf::from))
+}
+
+fn stored_page(url: &Url) -> Option<Url> {
+    grab::canonical(url).filter(grab::is_file_page)
+}
+
+async fn grab_file(
+    root: &Path,
+    input: &Path,
+    base: Option<&Url>,
+    expand: bool,
+    selected: bool,
+) -> Result {
+    let source: Box<dyn Read> = if input == Path::new("-") {
+        Box::new(io::stdin())
+    } else {
+        Box::new(File::open(input)?)
+    };
+    let mut text = String::new();
+    source.take((1 << 20) + 1).read_to_string(&mut text)?;
+    let urls = match base {
+        Some(url) if grab::is_album(url) || grab::is_file_page(url) => page_links(url, &text)?,
+        _ => grab::extract(&text, base)?,
+    };
+    if !expand {
+        return collect(root, plain(urls)).await;
+    }
+    let selection = if selected {
+        jd_download::pixeldrain::Selection::Selected
+    } else {
+        jd_download::pixeldrain::Selection::All
+    };
+    let gathered = crate::unified::gather(urls, |kind, url| match kind {
+        crate::unified::Kind::GoFileShare => shared_folder(url),
+        crate::unified::Kind::PixeldrainList
+        | crate::unified::Kind::PixeldrainAltAlbum
+        | crate::unified::Kind::PixeldrainDir => pixeldrain_items(url, selection),
+        crate::unified::Kind::FilesterFolder => filester_items(url),
+        _ => Ok(plain(album_links(url)?)),
+    });
+    println!("{}", gathered.summary);
+    collect(root, gathered.urls).await?;
+    gathered.failure.map_or(Ok(()), Err)
+}
+
+pub(crate) struct Collected {
+    url: Url,
+    folder: Option<String>,
+}
+
+impl From<Url> for Collected {
+    fn from(url: Url) -> Self {
+        Self { url, folder: None }
+    }
+}
+
+impl crate::unified::Item for Collected {
+    fn url(&self) -> &Url {
+        &self.url
+    }
+}
+
+fn plain(urls: Vec<Url>) -> Vec<Collected> {
+    urls.into_iter().map(Collected::from).collect()
+}
+
+fn shared_folder(url: &Url) -> Result<Vec<Collected>> {
+    Ok(jd_download::gofile::collect(url)?
+        .into_iter()
+        .map(|entry| Collected {
+            folder: (!entry.folder.is_empty()).then(|| entry.folder.join("/")),
+            url: entry.stored,
+        })
+        .collect())
+}
+
+fn pixeldrain_items(
+    url: &Url,
+    selection: jd_download::pixeldrain::Selection,
+) -> Result<Vec<Collected>> {
+    Ok(jd_download::pixeldrain::collect(url, selection)?
+        .into_iter()
+        .map(|entry| Collected {
+            folder: (!entry.folder.is_empty()).then(|| entry.folder.join("/")),
+            url: entry.stored,
+        })
+        .collect())
+}
+
+fn filester_items(url: &Url) -> Result<Vec<Collected>> {
+    Ok(jd_download::filester::collect(url)?
+        .into_iter()
+        .map(|entry| Collected {
+            folder: (!entry.folder.is_empty()).then(|| entry.folder.join("/")),
+            url: entry.stored,
+        })
+        .collect())
+}
+
+async fn collect(root: &Path, items: Vec<Collected>) -> Result {
+    let registry = commands::registry()?;
+    let rules = collection::Rules::load(root).await?;
+    let mut filtered = collection::filtered(root)?;
+    let before = filtered.len();
+    let inbox = Inbox::open(&root.join("links.db")).await?;
+    let mut count = 0;
+    for item in items {
+        let resolved_url = if jd_download::pixeldrain::is_alt_album(&item.url)
+            || jd_download::pixeldrain::has_selected_item(&item.url)
+        {
+            item.url.clone()
+        } else {
+            registry.resolve(&item.url, &CancelToken::default())?.url
+        };
+        let plan = jd_download::plugin::Plan {
+            url: resolved_url,
+            filename: None,
+        };
+        match rules.filter(&plan.url)? {
+            collection::Verdict::Allowed => (),
+            collection::Verdict::Filtered(entry) => {
+                if !filtered.contains(&entry) {
+                    filtered.push(entry);
+                }
+                continue;
+            }
+            collection::Verdict::Rejected(reason) => {
+                eprintln!("rejected {}: {reason}", plan.url);
+                continue;
+            }
+        }
+        count += usize::from(inbox.insert_in(&plan.url, item.folder.as_deref()).await?);
+    }
+    println!("Collected {count} new links");
+    if filtered.len() != before {
+        collection::save_filtered(root, &filtered)?;
+        println!("Filtered {} links", filtered.len() - before);
+    }
+    Ok(())
+}
+
+async fn filtered(root: &Path, command: Command) -> Result {
+    let mut entries = collection::filtered(root)?;
+    match command {
+        Command::RestoreFiltered(spec) => {
+            let urls = entries
+                .iter()
+                .map(|entry| Url::parse(&entry.url).map_err(|_| Error::Url))
+                .collect::<Result<Vec<_>>>()?;
+            let ids = bulk::select(&urls, &spec)?;
+            let inbox = Inbox::open(&root.join("links.db")).await?;
+            let mut restored = 0;
+            for id in &ids {
+                restored += usize::from(inbox.insert(link(&urls, *id)?).await?);
+            }
+            let mut index = 0u64;
+            entries.retain(|_| {
+                index += 1;
+                !ids.contains(&index)
+            });
+            collection::save_filtered(root, &entries)?;
+            println!("Restored {restored} links");
+        }
+        Command::ClearFiltered => {
+            collection::save_filtered(root, &[])?;
+            println!("Cleared {} filtered links", entries.len());
+        }
+        _ => {
+            for (id, entry) in entries.iter().enumerate() {
+                println!("{} {} {}", id + 1, entry.url, entry.rule_name);
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn enqueue(
+    root: &Path,
+    catalog: &Catalog,
+    source: Source,
+    output: Option<PathBuf>,
+    digest: Option<Digest>,
+    package: Option<String>,
+) -> Result<Job> {
+    let explicit = output.is_some();
+    let (url, folder) = match source {
+        Source::Url(url) => (url, None),
+        Source::Link(id) => {
+            let inbox = Inbox::open(&root.join("links.db")).await?;
+            let index = usize::try_from(id.saturating_sub(1)).map_err(|_| commands::Error::Id)?;
+            let folder = inbox.folders().await?.get(index).cloned().flatten();
+            (link(&inbox.list().await?, id)?.clone(), folder)
+        }
+    };
+    let placement = if explicit || package.is_some() {
+        None
+    } else {
+        Some(collection::Rules::load(root).await?.place(&url)?)
+    };
+    let (package, folder, renamed) = placed(root, placement.as_ref(), package, folder).await?;
+    let page = stored_page(&url);
+    let url = resolve_page(url)?;
+    let plan = commands::registry()?.resolve(&url.stored, &CancelToken::default())?;
+    let digest = digest.or(url.digest);
+    let mut output = output
+        .or(renamed)
+        .or_else(|| url.filename.clone().map(PathBuf::from))
+        .or_else(|| url.dynamic.as_ref().map(|file| PathBuf::from(file.name())))
+        .or_else(|| plan.filename.map(PathBuf::from))
+        .or_else(|| jd_download::bunkr::name(&url.stored).map(PathBuf::from))
+        .or_else(|| header_name(&url.stored))
+        .ok_or(commands::Error::Filename)?;
+    let folder = folder.filter(|_| !explicit).unwrap_or_default();
+    let url = page.unwrap_or(plan.url);
+    let priority = placement.as_ref().map_or(0, |p| p.priority);
+    let binding = if let Some(name) = package {
+        if output.file_name() != Some(output.as_os_str()) {
+            return Err(Error::Path);
+        }
+        let packages = Packages::open(&root.join("packages.db")).await?;
+        let package = packages
+            .list()
+            .await?
+            .into_iter()
+            .find(|p| p.name == name)
+            .ok_or(jd_download::packages::Error::Missing)?;
+        output = package.folder.join(&folder).join(output);
+        Some((packages, name))
+    } else {
+        output = folder.join(output);
+        None
+    };
+    if !folder.as_os_str().is_empty()
+        && let Some(parent) = output.parent()
+    {
+        fs::create_dir_all(env::current_dir()?.join(parent))?;
+    }
+    let slot = reserve(&output)?;
+    if slot.path().starts_with(root.canonicalize()?) {
+        return Err(Error::Path);
+    }
+    let job = catalog.add(url.as_str(), slot.path(), digest).await?;
+    directory(&root.join(job.id.0.to_string()))?;
+    if let Some((packages, name)) = binding
+        && let Err(error) = packages.bind(job.id, &name).await
+    {
+        catalog
+            .transition(job.id, job.state, State::Cancelled)
+            .await?;
+        return Err(error.into());
+    }
+    if priority != 0 {
+        let store = jd_download::live_queue::LiveQueueStore::open(&root.join("live_queue.db"))
+            .await
+            .map_err(io::Error::other)?;
+        let name = package_name(root, job.id)
+            .await?
+            .unwrap_or_else(|| crate::activation::VARIOUS.to_owned());
+        store
+            .ensure_job(
+                job.id,
+                &name,
+                jd_download::live_queue::Priority::from_signed(priority),
+            )
+            .await
+            .map_err(io::Error::other)?;
+    }
+    Ok(job)
+}
+
+async fn package_name(root: &Path, job: JobId) -> Result<Option<String>> {
+    Ok(Packages::open(&root.join("packages.db"))
+        .await?
+        .assignments()
+        .await?
+        .remove(&job)
+        .map(|p| p.name))
+}
+
+async fn placed(
+    root: &Path,
+    placement: Option<&collection::Placement>,
+    package: Option<String>,
+    folder: Option<PathBuf>,
+) -> Result<(Option<String>, Option<PathBuf>, Option<PathBuf>)> {
+    let Some(placement) = placement else {
+        return Ok((package, folder, None));
+    };
+    let renamed = placement
+        .filename
+        .clone()
+        .filter(|name| name.file_name() == Some(name.as_os_str()));
+    let Some(name) = placement.package.clone() else {
+        let folder = match (&placement.folder, folder) {
+            (Some(base), Some(sub)) => Some(base.join(sub)),
+            (Some(base), None) => Some(base.clone()),
+            (None, sub) => sub,
+        };
+        return Ok((None, folder, renamed));
+    };
+    let packages = Packages::open(&root.join("packages.db")).await?;
+    let exists = packages.list().await?.iter().any(|p| p.name == name);
+    if !exists {
+        let Some(base) = placement.folder.clone().filter(|f| f.is_absolute()) else {
+            eprintln!("packagizer: package {name} does not exist and has no absolute folder");
+            return Ok((None, folder, renamed));
+        };
+        packages
+            .add(&Package {
+                name: name.clone(),
+                folder: base,
+                priority: 0,
+            })
+            .await?;
+    }
+    Ok((Some(name), folder, renamed))
+}
+
+#[cfg(test)]
+mod bunkr_page_tests {
+    use super::*;
+
+    #[test]
+    fn file_pages_keep_their_identity_for_restart() {
+        for raw in [
+            "https://bunkr.si/f/demo",
+            "https://bunkr.cr/v/demo/",
+            "https://bunkr.ac/i/demo",
+        ] {
+            let url = Url::parse(raw).unwrap();
+            let page = stored_page(&url);
+            assert!(page.as_ref().is_some_and(grab::is_file_page), "{raw}");
+            let target = page.unwrap();
+            assert_eq!(target.host_str(), Some("bunkr.cr"));
+        }
+        for raw in [
+            "https://c1.bunkr.si/storage/demo.mp4",
+            "https://example.test/f/demo",
+            "https://bunkr.cr/a/album",
+        ] {
+            assert_eq!(stored_page(&Url::parse(raw).unwrap()), None, "{raw}");
+        }
+    }
+
+    #[test]
+    fn page_state_reports_maintenance_and_disabled() {
+        assert!(page_state("<a id=download-btn data-id=4>ok</a>").is_ok());
+        for (page, failure) in [
+            (
+                "<h1>Ongoing server maintenance</h1>",
+                jd_download::bunkr::Failure::Maintenance,
+            ),
+            (
+                "<div class='down_disabled'></div>",
+                jd_download::bunkr::Failure::Disabled,
+            ),
+        ] {
+            let error = page_state(page).err().map(|e| e.to_string());
+            assert!(error.is_some_and(|e| e.contains(&failure.to_string())));
+        }
+    }
+}

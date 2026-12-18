@@ -1,0 +1,43 @@
+# JDownloader Rust feature roadmap
+
+Track usable workflows here. [Formal migration](PROGRESS.md) measures Java package and export coverage, not application readiness. See [port map](PORT_MAP.md), [handoff](HANDOFF.md) and [Java-first audit](evidence/java-first-audit.md) for evidence and limitations. Do not convert feature counts into a percentage.
+
+Status: **Planned** = approved, not started; **In progress** = active implementation; **Partial** = some workflows work; **Implemented** = native tests pass; **Java verified** = specified behavior matched Java; **End-to-end verified** = named application workflow passed; **Deferred** = intentionally later; **Blocked** = name the dependency. Record tested paths, commit and evidence when advancing a row. A branch milestone does not imply integration.
+
+## Current work
+
+| Workflow | Status | Owner branch and acceptance criteria |
+| --- | --- | --- |
+| Native direct HTTP, GoFile and Bunkr | Partial | `rust-migration`: preserve working transfers, fix [publication and provider gaps](evidence/java-first-audit.md). |
+| Native Pixeldrain (incl. `pixeldrain.eu.cc`) and Filester | Java verified | `feature/pixeldrain-filester`: public files, lists/albums (`Grab selected` vs `Grab all`), filesystem/nested folders, SHA-256 verification, bounded live smoke; see [evidence](evidence/pixeldrain-filester.md). |
+| Java-first remediation | In progress | `rust-migration`: essential and high-value items fixed or measured through `75f086d4`; T1/T2 performance defaults and B3/T6/G6/B4 remainders await decisions. See [status](evidence/java-first-audit.md#remediation-status). |
+| Media | In progress | Integrated on `integration/unified`. `feature/media-yt-dlp-ffmpeg`: `567d0565` CLI checkpoint. Desktop preview → format selection → persistent download → merge → verify → publish → history. Exercise interrupted processing. |
+| Smart collection | Partial | Integrated on `integration/unified`: rules applied by the CLI, clipboard polling, synthetic tests only. `feature/daily-collection`: optional clipboard monitoring, mixed links, duplicate suppression, bounded asynchronous analysis and provider-aware grouping. Manual paste and offline collection stay available. |
+| Packagizer and LinkGrabber | Partial | Integrated on `integration/unified`: by-URL deny filters and promotion Packagizer; no by-file pass. `feature/daily-collection`: ordered Java rule passes, recoverable filtering, safe actions, rule preview/editor, persistent edits, hierarchical selection and optional confirmation. |
+| Live queue and controls | Partial | Integrated on `integration/unified`: activation honours live order, priority, stop marks and daemon controls. `feature/daily-queue`: live editing and ordering, priority, global pause, graceful stop, force start, stop marks, retry vs reset. Reuse the existing daemon; coordinate with audit Q1–Q5. |
+| Unified desktop | Partial | Integrated on `integration/unified`: toolbar, tables, properties, shortcuts, filtered links, clipboard, automation rules and legacy import in one desktop over the shared CLI; no mirror, schedule or Folder Watch UI. Coordinator integrates shared CLI, toolbar, tables, properties, shortcuts, context menus, live bandwidth and concurrency controls after branch checks. |
+| Mirror selection | Implemented | Integrated on `integration/unified` (`feature/mirrors`): CLI and daemon only; mirror groups run before ordinary jobs; no desktop UI. Prove equivalent content before fallback; never assume identity from a filename or reuse unsafe partial data. |
+
+### Daily Driver acceptance
+
+Use synthetic clipboard events, isolated application data, generated media and local servers. No personal clipboard or Java state. Compare Java decisions before implementation. Verify that the user can:
+
+1. Collect mixed links, suppress duplicates, inspect matches, restore filtered items and edit package destinations without triggering unwanted downloads.
+2. Promote selected entries while other jobs run, reorder, reprioritize, pause, adjust limits, set a stop mark and add more work without restarting the queue.
+3. Restart, recover pending work and settings, verify files and review history through the desktop without a terminal.
+
+Measure 100 pasted links, 1,000 imported links, 10,000 displayed entries, 50 active rules, repeated clipboard events, live edits and restart. Report baselines and regressions, not invented targets. Keep shared entry-point integration with the coordinator. No automatic merges.
+
+## Approved follow-up work
+
+| Milestone | Status | Boundary |
+| --- | --- | --- |
+| Browser companion | Implemented | Integrated on `integration/unified` (`feature/browser-bridge`): media intent queues through the media pipeline; offline Node and framed host tests only, no browser registration or live session. Brave/Chromium then Firefox; shared extension, Native Messaging, user-initiated collection, popup and optional handoff only after acknowledged acceptance. No credential collection. |
+| Click’n’Load | Deferred | Optional validated local submission after the browser bridge; no arbitrary script execution. |
+| Timed scheduler and Folder Watch | Implemented | Integrated on `integration/unified` (`feature/schedule-watch`): daemon-side; scheduled stop pauses resumably and shares live controls; Folder Watch imports pass deny filters; CLI only. Daemon schedules, timezone and missed-run handling; stable, deduplicated text/URL/JSON and compatible `.crawljob` imports. |
+| Event automation | Implemented | Integrated on `integration/unified` (`feature/event-actions`): runs after each batch; pause uses the live queue; desktop rule editor; power and conversion actions inert. Typed triggers, conditions and approved actions. Loop prevention; power actions require explicit consent, successful completion and a cancellable countdown. |
+| Self-hosted web management | Deferred | Local-only first; require a separate security review, authentication, permissions and encryption before remote exposure. Do not expose the diagnostic listener. |
+| Java data import | Implemented | Integrated on `integration/unified` (`feature/legacy-import`): imported rules drive live collection until rolled back; desktop wizard. Preview copies of lists, packages, preferences and compatible rules; validate, deduplicate and support rollback. No credentials or unverified partial reuse. |
+| Cross-platform release | Partial | Integrated on `integration/unified` (`feature/release-platforms`): Linux x86_64 standard and media bundles reproducible and smoke-tested locally; other targets unverified. Verify Linux, Windows and macOS bundles, sustained resource use and recovery on actual target runners. |
+
+Defer unrelated host plugins, obsolete Java behavior, unrestricted scripting, CAPTCHA integrations, reconnect automation, premium accounts and proxy rotation. Prefer existing native providers and approved media tools.

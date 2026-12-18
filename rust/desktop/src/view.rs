@@ -33,8 +33,8 @@ impl App {
         .align_y(Center)
         .wrap();
         let body = match m.tab {
-            Tab::Downloads => self.downloads(),
-            Tab::Links => column![self.inbox(), self.media_grabber()]
+            Tab::Downloads => panel(self.downloads()),
+            Tab::Links => column![panel(self.inbox()), panel(self.media_grabber())]
                 .spacing(12)
                 .into(),
             Tab::Packages => self.packages(),
@@ -78,6 +78,13 @@ impl App {
             .push(responsive(move |size| footer(m, &totals, size.width < 1040.)).height(Shrink))
             .into()
     }
+}
+
+fn panel(content: Element<'_, Message>) -> Element<'_, Message> {
+    iced::widget::stack![content]
+        .push_under(Space::new())
+        .clip(true)
+        .into()
 }
 
 fn brand() -> Element<'static, Message> {

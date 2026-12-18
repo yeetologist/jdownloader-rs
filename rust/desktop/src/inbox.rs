@@ -2,6 +2,7 @@ mod check;
 pub(crate) mod clipboard;
 pub(crate) mod filtered;
 mod naming;
+mod rows;
 pub(crate) mod rules;
 mod sift;
 
@@ -37,6 +38,8 @@ pub(crate) enum SubView {
 #[derive(Default)]
 pub(crate) struct State {
     view: SubView,
+    catalog: std::cell::OnceCell<sift::Catalog>,
+    heights: std::cell::RefCell<rows::Heights>,
     grouped: bool,
     collapsed: BTreeSet<String>,
     pub(crate) clipboard: ClipboardState,
@@ -97,7 +100,13 @@ pub(crate) enum Operation {
 }
 
 impl State {
-    pub fn sync_filtered(&mut self, items: &[(crate::model::Link, String)]) {
+    fn catalog(&self, links: &[Link]) -> &sift::Catalog {
+        self.catalog.get_or_init(|| sift::Catalog::new(links))
+    }
+
+    pub fn sync_links(&mut self, items: &[(crate::model::Link, String)]) {
+        self.catalog.take();
+        self.heights.take();
         self.filtered.sync(items);
     }
 
@@ -189,9 +198,9 @@ impl State {
                 self.select(BTreeSet::new());
             }
             Msg::SelectDuplicates => {
-                let dups = sift::duplicates(&m.data.links);
+                let dups = &self.catalog(&m.data.links).duplicates;
                 self.select(
-                    self.shown(&m.data.links, &dups)
+                    self.shown(&m.data.links, dups)
                         .filter(|id| dups.contains_key(id))
                         .collect(),
                 );
@@ -206,8 +215,8 @@ impl State {
                 self.select(ids);
             }
             Msg::SelectShown => {
-                let dups = sift::duplicates(&m.data.links);
-                self.select(self.shown(&m.data.links, &dups).collect());
+                let dups = &self.catalog(&m.data.links).duplicates;
+                self.select(self.shown(&m.data.links, dups).collect());
             }
             Msg::Deselect => self.select(BTreeSet::new()),
             Msg::Output(value) if self.single().is_some() => self.output = value,
@@ -252,13 +261,16 @@ impl State {
         links: &'a [Link],
         dups: &'a BTreeMap<u64, sift::Duplicate>,
     ) -> impl Iterator<Item = u64> + 'a {
-        links.iter().filter(|l| self.matches(l, dups)).map(|l| l.id)
+        let query = self.search.trim().to_ascii_lowercase();
+        links
+            .iter()
+            .filter(move |l| self.matches(l, dups, &query))
+            .map(|l| l.id)
     }
 
-    fn matches(&self, link: &Link, dups: &BTreeMap<u64, sift::Duplicate>) -> bool {
-        let query = self.search.trim().to_ascii_lowercase();
+    fn matches(&self, link: &Link, dups: &BTreeMap<u64, sift::Duplicate>, query: &str) -> bool {
         let status = self.checks.results.get(&link.name);
-        (query.is_empty() || link.name.to_ascii_lowercase().contains(&query))
+        (query.is_empty() || link.name.to_ascii_lowercase().contains(query))
             && self
                 .host
                 .as_deref()
@@ -554,7 +566,7 @@ impl App {
                             .filter(|id| !known.contains(id))
                             .collect();
                         m.data = data;
-                        state.sync_filtered(&m.data.filtered);
+                        state.sync_links(&m.data.filtered);
                         if !fresh.is_empty() {
                             state.notify_collected(fresh.len());
                             state.clipboard.arm_countdown(fresh);
@@ -770,39 +782,18 @@ impl App {
         if let Some(info) = &state.preview {
             body = body.push(text(info).size(14));
         }
-        let dups = sift::duplicates(&m.data.links);
-        let matching_links: Vec<&Link> = m
+        let catalog = state.catalog(&m.data.links);
+        let query = state.search.trim().to_ascii_lowercase();
+        let matching_links: Vec<_> = m
             .data
             .links
             .iter()
-            .filter(|link| state.matches(link, &dups))
+            .filter(|link| state.matches(link, &catalog.duplicates, &query))
             .collect();
         let shown = matching_links.len();
-        let mut links = column![].spacing(6).padding([0, 12]);
-        if state.grouped {
-            for (pkg, items) in filtered::group_by_package(&matching_links) {
-                let collapsed = state.collapsed.contains(&pkg);
-                let marker = if collapsed { "+" } else { "-" };
-                let toggle_pkg = pkg.clone();
-                links = links.push(
-                    button(text(format!("{marker}  {pkg}  ({})", items.len())).size(15))
-                        .style(button::secondary)
-                        .on_press(Message::Inbox(Msg::TogglePackageCollapse(toggle_pkg))),
-                );
-                if !collapsed {
-                    for link in items {
-                        links = links.push(card(m, state, link, dups.get(&link.id)));
-                    }
-                }
-            }
-        } else {
-            for link in matching_links {
-                links = links.push(card(m, state, link, dups.get(&link.id)));
-            }
-        }
         body = body
             .push(self.inbox_toolbar(shown))
-            .push(self.inbox_filters(&dups));
+            .push(self.inbox_filters(catalog));
         if let Some(summary) = state.checks.summary() {
             let mut line = row![text(summary).size(14).width(Fill)].align_y(Center);
             if state.checks.running() {
@@ -822,6 +813,7 @@ impl App {
             };
             return body.push(container(text(hint)).center(Fill)).into();
         }
+        let links = rows::list(m, state, catalog, matching_links);
         body = body.push(scrollable(links).height(Fill));
         if !state.selected.is_empty() {
             body = body.push(self.selection_actions());
@@ -829,13 +821,14 @@ impl App {
         body.into()
     }
 
-    fn inbox_filters(&self, dups: &BTreeMap<u64, sift::Duplicate>) -> Element<'_, Message> {
+    fn inbox_filters<'a>(&'a self, catalog: &'a sift::Catalog) -> Element<'a, Message> {
+        let dups = &catalog.duplicates;
         let m = &self.model;
         let state = &self.inbox;
         let idle = m.idle();
         let host = state.host.clone().unwrap_or_else(|| ALL_HOSTS.to_owned());
         row![
-            pick_list(sift::hosts(&m.data.links), Some(host), |h| Message::Inbox(
+            pick_list(catalog.hosts.as_slice(), Some(host), |h| Message::Inbox(
                 Msg::Host(h)
             ))
             .padding(6),

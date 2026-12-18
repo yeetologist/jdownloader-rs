@@ -297,7 +297,7 @@ impl App {
                         if model.running {
                             keep_progress(&mut model.data.jobs, progress);
                         }
-                        self.inbox.sync_filtered(&model.data.filtered);
+                        self.inbox.sync_links(&model.data.filtered);
                         self.table.reconcile(model);
                     }
                     Err(error) => model.error = Some(error),

@@ -6,7 +6,7 @@ license = "GPL-3.0-or-later"
 publish = false
 
 [dependencies]
-iced = { version = "0.14", default-features = false, features = ["tiny-skia", "tokio", "x11", "wayland"] }
+iced = { version = "0.14", default-features = false, features = ["tiny-skia", "advanced", "tokio", "x11", "wayland"] }
 thiserror = "2"
 fs4 = { version = "1", default-features = false, features = ["sync"] }
 tokio = { version = "1", features = ["process", "io-util"] }
@@ -47,3 +47,9 @@ missing_panics_doc = "allow"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 ksni = "0.3"
+
+[profile.dev.package.tiny-skia]
+opt-level = 3
+
+[profile.dev.package.iced_tiny_skia]
+opt-level = 3

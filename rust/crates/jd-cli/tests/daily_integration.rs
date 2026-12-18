@@ -287,3 +287,79 @@ fn verified_mirror_falls_back_over_a_range_capable_server() -> io::Result<()> {
     assert_eq!(fs::read(root.join("m.bin"))?, body);
     Ok(())
 }
+
+#[test]
+fn folder_watch_processes_links_individually_and_sanitizes_rejections() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    state(root)?;
+    let watch = root.join("watch");
+    let dest = root.join("dest");
+    fs::create_dir_all(&watch)?;
+    fs::create_dir_all(&dest)?;
+    let watch_arg = watch.to_string_lossy().into_owned();
+    let dest_arg = dest.to_string_lossy().into_owned();
+    run(
+        root,
+        &[
+            "watch",
+            "add",
+            &watch_arg,
+            "--destination",
+            &dest_arg,
+            "--stability",
+            "0",
+        ],
+    )?;
+    fs::write(
+        watch.join("mixed.urls"),
+        concat!(
+            "http://127.0.0.1:9/ok1.bin\n",
+            "http://127.0.0.1:9/secret.bin?token=supersecret123#fragsecret456\n",
+            "https://pixeldrain.com/l/PfYpEZVA?embed#item=0\n",
+            "https://pixeldrain.eu.cc/#album=PfYpEZVA&item=1\n",
+            "https://pixeldrain.eu.cc/api/file/Abc12345\n",
+            "http://127.0.0.1:9/ok2.bin\n"
+        ),
+    )?;
+    let scan = json(&run(root, &["watch", "scan", "--root", "1", "--json"])?)?;
+    assert_eq!(scan["imported"], 1, "{scan}");
+    assert_eq!(scan["rejected"], 0, "{scan}");
+    let links = run(root, &["links"])?;
+    assert!(links.contains("http://127.0.0.1:9/ok1.bin"), "{links}");
+    assert!(links.contains("http://127.0.0.1:9/ok2.bin"), "{links}");
+    assert!(
+        links.contains("https://pixeldrain.com/l/PfYpEZVA?embed#item=0"),
+        "{links}"
+    );
+    assert!(
+        links.contains("https://pixeldrain.eu.cc/#album=PfYpEZVA&item=1"),
+        "{links}"
+    );
+    assert!(
+        links.contains("https://pixeldrain.com/u/Abc12345"),
+        "{links}"
+    );
+    assert!(!links.contains("secret.bin"), "{links}");
+
+    let history = run(root, &["watch", "status", "--json"])?;
+    assert!(history.contains("rejected 1"), "{history}");
+    assert!(
+        history.contains("http://127.0.0.1:9/secret.bin"),
+        "{history}"
+    );
+    assert!(!history.contains("supersecret123"), "{history}");
+    assert!(!history.contains("fragsecret456"), "{history}");
+
+    fs::write(
+        watch.join("only-bad.urls"),
+        "http://127.0.0.1:9/onlybad.bin?api_key=leaked999#hidden888\n",
+    )?;
+    let scan2 = json(&run(root, &["watch", "scan", "--root", "1", "--json"])?)?;
+    assert_eq!(scan2["imported"], 0, "{scan2}");
+    assert_eq!(scan2["rejected"], 1, "{scan2}");
+    let history2 = run(root, &["watch", "status", "--json"])?;
+    assert!(!history2.contains("leaked999"), "{history2}");
+    assert!(!history2.contains("hidden888"), "{history2}");
+    Ok(())
+}

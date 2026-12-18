@@ -246,6 +246,7 @@ async fn insert_row(
 fn inbox_allowed(url: &Url) -> bool {
     Direct.matches(url)
         || crate::pixeldrain::is_alt_album(url)
+        || crate::pixeldrain::is_list(url)
         || crate::pixeldrain::has_selected_item(url)
 }
 

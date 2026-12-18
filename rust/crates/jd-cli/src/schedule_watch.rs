@@ -399,6 +399,93 @@ impl CatalogImporter {
     }
 }
 
+#[derive(Default)]
+struct WatchCounts {
+    imported: usize,
+    duplicates: usize,
+    filtered: usize,
+    rejected: usize,
+    notes: Vec<String>,
+}
+
+impl WatchCounts {
+    fn reject(&mut self, url: &Url, reason: &str) {
+        self.rejected += 1;
+        if self.notes.len() < 10 {
+            self.notes
+                .push(format!("{} ({reason})", sanitize_watch_url(url)));
+        }
+    }
+
+    fn finish(self, prefix: String) -> Result<ImportOutcome, String> {
+        let diagnostics = if self.rejected == 0 {
+            prefix
+        } else {
+            let detail = self.notes.join("; ");
+            let extra = self.rejected.saturating_sub(self.notes.len());
+            if extra > 0 {
+                format!(
+                    "{prefix}, rejected {} unsupported link(s): {detail} (+{extra} more)",
+                    self.rejected
+                )
+            } else {
+                format!(
+                    "{prefix}, rejected {} unsupported link(s): {detail}",
+                    self.rejected
+                )
+            }
+        };
+        if self.imported == 0 && self.duplicates == 0 && self.filtered == 0 && self.rejected > 0 {
+            return Err(diagnostics);
+        }
+        Ok(ImportOutcome {
+            imported_count: self.imported,
+            skipped_duplicates: self.duplicates,
+            diagnostics,
+        })
+    }
+}
+
+fn sanitize_watch_url(url: &Url) -> String {
+    let mut out = format!("{}://", url.scheme());
+    if let Some(host) = url.host_str() {
+        out.push_str(host);
+    }
+    if let Some(port) = url.port() {
+        out.push(':');
+        out.push_str(&port.to_string());
+    }
+    out.push_str(url.path());
+    out
+}
+
+fn canonical_watch_url(url: Url) -> Url {
+    if jd_download::pixeldrain::is_entry(&url) {
+        jd_download::pixeldrain::canonical(&url).unwrap_or(url)
+    } else {
+        url
+    }
+}
+
+fn apply_watch_filter(
+    rules: &crate::collection::Rules,
+    url: &Url,
+    filtered: &mut Vec<crate::collection::Filtered>,
+    counts: &mut WatchCounts,
+) -> Result<bool, String> {
+    match rules.filter(url).map_err(|e| e.to_string())? {
+        crate::collection::Verdict::Allowed => Ok(true),
+        crate::collection::Verdict::Filtered(entry) => {
+            if !filtered.contains(&entry) {
+                filtered.push(entry);
+            }
+            counts.filtered += 1;
+            Ok(false)
+        }
+        crate::collection::Verdict::Rejected(_) => Ok(false),
+    }
+}
+
 impl CatalogImporter {
     async fn import_to_linkgrabber(
         &self,
@@ -417,87 +504,108 @@ impl CatalogImporter {
         let watch_store = WatchStore::open(&self.root.join("folderwatch.db"))
             .await
             .map_err(|e| e.to_string())?;
-        let mut staged_count = 0_usize;
-        let mut skipped_duplicates = 0_usize;
-        let mut filtered_count = 0_usize;
+        let mut counts = WatchCounts::default();
 
         for job in jobs {
-            let dest = job
-                .download_folder
-                .as_deref()
-                .or(watch_root.destination_dir.as_deref());
-            let priority = job.priority.map(JobPriority::as_i32);
             for raw_url in &job.urls {
-                let Ok(url) = Url::parse(raw_url) else {
+                let Ok(parsed) = Url::parse(raw_url) else {
+                    counts.rejected += 1;
                     continue;
                 };
-                match rules.filter(&url).map_err(|e| e.to_string())? {
-                    crate::collection::Verdict::Allowed => (),
-                    crate::collection::Verdict::Filtered(entry) => {
-                        if !filtered.contains(&entry) {
-                            filtered.push(entry);
-                        }
-                        filtered_count += 1;
-                        continue;
-                    }
-                    crate::collection::Verdict::Rejected(_) => continue,
+                let url = canonical_watch_url(parsed);
+                if !apply_watch_filter(rules, &url, filtered, &mut counts)? {
+                    continue;
                 }
                 match crate::collection_cli::classify(&seen, &url) {
                     crate::collection_cli::Classified::InInbox => {
-                        skipped_duplicates += 1;
+                        counts.duplicates += 1;
                         continue;
                     }
                     crate::collection_cli::Classified::Duplicate(entry) => {
                         if !filtered.iter().any(|f| f.url == entry.url) {
                             filtered.push(entry);
                         }
-                        skipped_duplicates += 1;
+                        counts.duplicates += 1;
                         continue;
                     }
                     crate::collection_cli::Classified::Fresh(_) => (),
                 }
-                seen.insert(jd_download::collection::identity::Record {
-                    place: jd_download::collection::identity::Place::Inbox,
-                    reference: 0,
-                    state: None,
-                    evidence: jd_download::collection::identity::Evidence {
-                        url: Some(url.clone()),
-                        ..Default::default()
-                    },
-                });
-                match inbox.insert(&url).await {
-                    Ok(true) => {
-                        staged_count += 1;
-                        if dest.is_some() || job.package_name.is_some() || priority.is_some() {
-                            watch_store
-                                .record_staged_destination(
-                                    url.as_str(),
-                                    watch_root.id,
-                                    dest,
-                                    job.package_name.as_deref(),
-                                    priority,
-                                    chrono::Utc::now(),
-                                )
-                                .await
-                                .map_err(|e| e.to_string())?;
-                        }
-                    }
-                    Ok(false) => {
-                        skipped_duplicates += 1;
-                    }
-                    Err(err) => return Err(err.to_string()),
-                }
+                stage_watch_url(
+                    &inbox,
+                    &watch_store,
+                    &mut seen,
+                    watch_root,
+                    job,
+                    &url,
+                    &mut counts,
+                )
+                .await?;
             }
         }
-        Ok(ImportOutcome {
-            imported_count: staged_count,
-            skipped_duplicates,
-            diagnostics: format!(
-                "staged {staged_count} link(s) in LinkGrabber, skipped {skipped_duplicates} duplicate(s), filtered {filtered_count}"
-            ),
-        })
+        let prefix = format!(
+            "staged {} link(s) in LinkGrabber, skipped {} duplicate(s), filtered {}",
+            counts.imported, counts.duplicates, counts.filtered
+        );
+        counts.finish(prefix)
     }
+}
 
+async fn stage_watch_url(
+    inbox: &Inbox,
+    watch_store: &WatchStore,
+    seen: &mut jd_download::collection::identity::Index,
+    watch_root: &WatchRoot,
+    job: &ImportJob,
+    url: &Url,
+    counts: &mut WatchCounts,
+) -> Result<(), String> {
+    let dest = job
+        .download_folder
+        .as_deref()
+        .or(watch_root.destination_dir.as_deref());
+    let priority = job.priority.map(JobPriority::as_i32);
+    let root_id = watch_root.id;
+    let package_name = job.package_name.as_deref();
+    match inbox.insert(url).await {
+        Ok(true) => {
+            counts.imported += 1;
+            seen.insert(jd_download::collection::identity::Record {
+                place: jd_download::collection::identity::Place::Inbox,
+                reference: 0,
+                state: None,
+                evidence: jd_download::collection::identity::Evidence {
+                    url: Some(url.clone()),
+                    ..Default::default()
+                },
+            });
+            if dest.is_some() || package_name.is_some() || priority.is_some() {
+                watch_store
+                    .record_staged_destination(
+                        url.as_str(),
+                        root_id,
+                        dest,
+                        package_name,
+                        priority,
+                        chrono::Utc::now(),
+                    )
+                    .await
+                    .map_err(|e| e.to_string())?;
+            }
+            Ok(())
+        }
+        Ok(false) => {
+            counts.duplicates += 1;
+            Ok(())
+        }
+        Err(jd_download::direct::InboxError::InvalidUrl) => {
+            counts.reject(url, "unsupported query or fragment");
+            Ok(())
+        }
+        Err(err) => Err(err.to_string()),
+    }
+}
+
+impl CatalogImporter {
     async fn import_direct_queue(
         &mut self,
         watch_root: &WatchRoot,
@@ -513,48 +621,26 @@ impl CatalogImporter {
         let packages = Packages::open(&self.root.join("packages.db"))
             .await
             .map_err(|e| e.to_string())?;
-        let mut imported_count = 0_usize;
-        let mut skipped_duplicates = 0_usize;
+        let mut counts = WatchCounts::default();
 
         for job in jobs {
-            let base_dir = job
-                .download_folder
-                .as_deref()
-                .or(watch_root.destination_dir.as_deref())
-                .unwrap_or(&default_dir);
-            fs::create_dir_all(base_dir).map_err(|e| e.to_string())?;
-            let mut target_dir = base_dir.canonicalize().map_err(|e| e.to_string())?;
-
-            if let Some(pkg_name) = &job.package_name {
-                let priority = job.priority.map_or(0, JobPriority::as_i32);
-                let pkg_folder = if job.download_folder.is_some() {
-                    target_dir.clone()
-                } else {
-                    target_dir.join(pkg_name)
-                };
-                target_dir = self
-                    .ensure_package(&packages, pkg_name, &pkg_folder, priority)
-                    .await?;
-            }
-
+            let target_dir = self
+                .resolve_direct_dir(&packages, watch_root, job, &default_dir)
+                .await?;
             let start_paused = job.enabled == TriState::False || job.auto_start == TriState::False;
             let single_url = job.urls.len() == 1;
 
             for raw_url in &job.urls {
-                if let Ok(url) = Url::parse(raw_url) {
-                    match rules.filter(&url).map_err(|e| e.to_string())? {
-                        crate::collection::Verdict::Allowed => (),
-                        crate::collection::Verdict::Filtered(entry) => {
-                            if !filtered.contains(&entry) {
-                                filtered.push(entry);
-                            }
-                            continue;
-                        }
-                        crate::collection::Verdict::Rejected(_) => continue,
-                    }
+                let Ok(parsed) = Url::parse(raw_url) else {
+                    counts.rejected += 1;
+                    continue;
+                };
+                let url = canonical_watch_url(parsed);
+                if !apply_watch_filter(rules, &url, filtered, &mut counts)? {
+                    continue;
                 }
                 let leaf = derive_leaf(
-                    raw_url,
+                    url.as_str(),
                     if single_url {
                         job.filename.as_deref()
                     } else {
@@ -562,9 +648,9 @@ impl CatalogImporter {
                     },
                 );
                 let output = target_dir.join(leaf);
-                match catalog.add(raw_url, &output, None).await {
+                match catalog.add(url.as_str(), &output, None).await {
                     Ok(added) => {
-                        imported_count += 1;
+                        counts.imported += 1;
                         self.queued_direct = true;
                         if let Some(pkg_name) = &job.package_name {
                             packages
@@ -578,20 +664,47 @@ impl CatalogImporter {
                                 .await;
                         }
                     }
-                    Err(jd_download::catalog::Error::Duplicate) => {
-                        skipped_duplicates += 1;
+                    Err(jd_download::catalog::Error::Duplicate) => counts.duplicates += 1,
+                    Err(jd_download::catalog::Error::InvalidUrl) => {
+                        counts.reject(&url, "unsupported URL for direct queue");
                     }
                     Err(err) => return Err(err.to_string()),
                 }
             }
         }
-        Ok(ImportOutcome {
-            imported_count,
-            skipped_duplicates,
-            diagnostics: format!(
-                "imported {imported_count} job(s), skipped {skipped_duplicates} duplicate(s)"
-            ),
-        })
+        let prefix = format!(
+            "imported {} job(s), skipped {} duplicate(s)",
+            counts.imported, counts.duplicates
+        );
+        counts.finish(prefix)
+    }
+
+    async fn resolve_direct_dir(
+        &self,
+        packages: &Packages,
+        watch_root: &WatchRoot,
+        job: &ImportJob,
+        default_dir: &Path,
+    ) -> Result<PathBuf, String> {
+        let base_dir = job
+            .download_folder
+            .as_deref()
+            .or(watch_root.destination_dir.as_deref())
+            .unwrap_or(default_dir);
+        fs::create_dir_all(base_dir).map_err(|e| e.to_string())?;
+        let target_dir = base_dir.canonicalize().map_err(|e| e.to_string())?;
+        if let Some(pkg_name) = &job.package_name {
+            let priority = job.priority.map_or(0, JobPriority::as_i32);
+            let pkg_folder = if job.download_folder.is_some() {
+                target_dir.clone()
+            } else {
+                target_dir.join(pkg_name)
+            };
+            return self
+                .ensure_package(packages, pkg_name, &pkg_folder, priority)
+                .await;
+        }
+        Ok(target_dir)
     }
 }
 

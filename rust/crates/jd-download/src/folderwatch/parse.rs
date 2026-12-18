@@ -42,17 +42,52 @@ pub fn parse_content(format: FileFormat, content: &str, max_entries: usize) -> R
     Ok(parsed)
 }
 
+fn sanitize_raw_url(raw: &str) -> String {
+    if let Ok(parsed) = Url::parse(raw) {
+        let mut out = format!("{}://", parsed.scheme());
+        if let Some(host) = parsed.host_str() {
+            out.push_str(host);
+        }
+        if let Some(port) = parsed.port() {
+            out.push(':');
+            out.push_str(&port.to_string());
+        }
+        out.push_str(parsed.path());
+        return out;
+    }
+    let no_frag = raw.split('#').next().unwrap_or(raw);
+    let no_query = no_frag.split('?').next().unwrap_or(no_frag);
+    let stripped = if let Some((scheme, rest)) = no_query.split_once("://") {
+        let tail = match rest.split_once('/') {
+            Some((auth, path)) => {
+                let host = auth.rsplit_once('@').map_or(auth, |(_, h)| h);
+                format!("{host}/{path}")
+            }
+            None => rest.rsplit_once('@').map_or(rest, |(_, h)| h).to_owned(),
+        };
+        format!("{scheme}://{tail}")
+    } else {
+        no_query.to_owned()
+    };
+    stripped
+        .chars()
+        .filter(char::is_ascii_graphic)
+        .take(96)
+        .collect()
+}
+
 fn validate_http_url(raw: &str) -> Result<String> {
     let trimmed = raw.trim();
-    let parsed =
-        Url::parse(trimmed).map_err(|_| Error::ParseFailed(format!("invalid URL: {trimmed}")))?;
+    let parsed = Url::parse(trimmed)
+        .map_err(|_| Error::ParseFailed(format!("invalid URL: {}", sanitize_raw_url(trimmed))))?;
     if !matches!(parsed.scheme(), "http" | "https")
         || !parsed.username().is_empty()
         || parsed.password().is_some()
         || parsed.host_str().is_none()
     {
         return Err(Error::ParseFailed(format!(
-            "unsupported or credentialed URL: {trimmed}"
+            "unsupported or credentialed URL: {}",
+            sanitize_raw_url(trimmed)
         )));
     }
     Ok(parsed.to_string())

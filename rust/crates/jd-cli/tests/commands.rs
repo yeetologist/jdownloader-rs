@@ -384,3 +384,21 @@ fn parses_rules_subcommand() -> Result<(), Error> {
     }
     Ok(())
 }
+
+#[test]
+fn start_defers_only_when_requested_once() -> Result<(), Error> {
+    assert!(matches!(
+        parsed(&["start"])?.command,
+        Command::Start { defer: false, .. }
+    ));
+    assert!(matches!(
+        parsed(&["start", "--defer", "--jobs", "2"])?.command,
+        Command::Start {
+            defer: true,
+            jobs: 2,
+            ..
+        }
+    ));
+    assert!(parsed(&["start", "--defer", "--defer"]).is_err());
+    Ok(())
+}

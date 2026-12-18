@@ -116,6 +116,7 @@ impl Catalog {
         match apply(&tx).await {
             Ok(value) => {
                 tx.commit().await?;
+                conn.compact().await;
                 Ok(value)
             }
             Err(error) => {

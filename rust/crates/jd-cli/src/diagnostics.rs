@@ -32,10 +32,13 @@ pub enum Category {
     Link,
     Interrupted,
     Cancelled,
+    Captcha,
+    Password,
+    Account,
     Unknown,
 }
 
-const CATEGORIES: [(Category, &str, &str); 15] = [
+const CATEGORIES: [(Category, &str, &str); 18] = [
     (Category::None, "none", "No action needed"),
     (
         Category::Network,
@@ -101,6 +104,21 @@ const CATEGORIES: [(Category, &str, &str); 15] = [
         Category::Cancelled,
         "cancelled",
         "Stopped on request; resume to continue",
+    ),
+    (
+        Category::Captcha,
+        "captcha",
+        "The site requires a CAPTCHA; open the link in a browser, then resume later",
+    ),
+    (
+        Category::Password,
+        "password",
+        "The share is password protected; set the password, then resume",
+    ),
+    (
+        Category::Account,
+        "account",
+        "The site requires an account or premium access for this file",
     ),
     (
         Category::Unknown,
@@ -230,7 +248,9 @@ impl Failure {
             Error::Get(kind) => Self::new(Category::Network, format!("io-{kind:?}")),
             Error::PageRequest(e) | Error::Io(e) => Self::io(e),
             Error::GoFile(
-                jd_download::gofile::Error::Request | jd_download::gofile::Error::RateLimited,
+                jd_download::gofile::Error::Request
+                | jd_download::gofile::Error::RateLimited
+                | jd_download::gofile::Error::Throttled(_),
             )
             | Error::Pixeldrain(
                 jd_download::pixeldrain::Error::Request
@@ -242,6 +262,21 @@ impl Failure {
                 | jd_download::filester::Error::RateLimited
                 | jd_download::filester::Error::Unavailable,
             ) => Self::new(Category::Network, "-"),
+            Error::Pixeldrain(jd_download::pixeldrain::Error::CaptchaRequired) => {
+                Self::new(Category::Captcha, "-")
+            }
+            Error::GoFile(jd_download::gofile::Error::Password)
+            | Error::Filester(jd_download::filester::Error::Password) => {
+                Self::new(Category::Password, "-")
+            }
+            Error::GoFile(jd_download::gofile::Error::Restricted) => {
+                Self::new(Category::Account, "-")
+            }
+            Error::GoFile(jd_download::gofile::Error::Missing)
+            | Error::Pixeldrain(jd_download::pixeldrain::Error::Missing)
+            | Error::Filester(jd_download::filester::Error::Missing) => {
+                Self::new(Category::NotFound, "removed")
+            }
             Error::GoFile(_)
             | Error::Pixeldrain(_)
             | Error::Filester(_)
@@ -252,6 +287,11 @@ impl Failure {
             }
             Error::Destination(destination::Error::Occupied { .. }) => {
                 Self::new(Category::Destination, "occupied")
+            }
+            Error::Exists(_) => Self::new(Category::Destination, "exists"),
+            Error::Skipped(_) => Self::new(Category::Destination, "skipped"),
+            Error::Destination(destination::Error::Replaced(_)) => {
+                Self::new(Category::Destination, "replaced")
             }
             Error::Destination(_) => Self::new(Category::Storage, "-"),
             Error::Integrity(e) => Self::integrity(e),
@@ -592,6 +632,46 @@ mod tests {
             assert_eq!(name.parse(), Ok(category));
             assert_eq!(category.to_string(), name);
             assert!(!action.contains('\t'));
+        }
+    }
+
+    #[test]
+    fn typed_provider_states_are_actionable() {
+        use jd_download::{filester, gofile, pixeldrain};
+        for (error, category, detail) in [
+            (
+                Error::Pixeldrain(pixeldrain::Error::CaptchaRequired),
+                Category::Captcha,
+                "-",
+            ),
+            (
+                Error::GoFile(gofile::Error::Password),
+                Category::Password,
+                "-",
+            ),
+            (
+                Error::Filester(filester::Error::Password),
+                Category::Password,
+                "-",
+            ),
+            (
+                Error::GoFile(gofile::Error::Restricted),
+                Category::Account,
+                "-",
+            ),
+            (
+                Error::Pixeldrain(pixeldrain::Error::Missing),
+                Category::NotFound,
+                "removed",
+            ),
+            (Error::GoFile(gofile::Error::Flagged), Category::Link, "-"),
+        ] {
+            let failure = Failure::classify(&error);
+            assert_eq!(
+                (failure.category, failure.detail.as_str()),
+                (category, detail)
+            );
+            assert_ne!(failure.category.action(), "");
         }
     }
 }

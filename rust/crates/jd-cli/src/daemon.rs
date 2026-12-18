@@ -1,4 +1,7 @@
-use crate::{Error, commands, queued};
+use crate::{
+    Error, commands, queued,
+    session::{self, Session},
+};
 use jd_download::{
     catalog::Catalog,
     live_queue::{
@@ -99,10 +102,37 @@ pub async fn drain_live_commands(
     Ok((report, stop_mark))
 }
 
-pub async fn run(root: &Path) -> Result<(), Error> {
+fn restore(root: &Path, shared: &Mutex<GlobalControl>) -> Result<Session, Error> {
+    let mut global = shared.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(saved) = session::load(root)? {
+        global.speed = saved.speed;
+        if saved.paused {
+            jd_download::throttle::set(
+                root,
+                None,
+                saved.speed.effective_limit(GlobalMode::Running),
+            )?;
+        }
+    }
+    let current = Session::of(&global);
+    session::save(root, current)?;
+    Ok(current)
+}
+
+pub async fn run(root: &Path, auto: bool) -> Result<(), Error> {
     defaults(root)?;
     let control = control(root)?;
-    let _instance = claim(root)?.ok_or(Error::DaemonRunning)?;
+    let Some(_instance) = claim(root)? else {
+        if auto {
+            println!("running");
+            return Ok(());
+        }
+        return Err(Error::DaemonRunning);
+    };
+    if auto && !session::load(root)?.is_some_and(|s| s.running) {
+        println!("stopped");
+        return Ok(());
+    }
     control.set_len(0)?;
     control.unlock()?;
     let boot_id = format!(
@@ -112,10 +142,12 @@ pub async fn run(root: &Path) -> Result<(), Error> {
     );
     let mut previous = None;
     let mut checked = Instant::now();
+    let mut wake: Option<Instant> = None;
     let shared = Arc::new(Mutex::new(GlobalControl {
         mode: GlobalMode::Running,
         ..GlobalControl::default()
     }));
+    let mut saved = restore(root, &shared)?;
     while control.metadata()?.len() == 0 {
         let step = crate::schedule_watch::step(root, &jd_download::schedule::SystemClock, &boot_id)
             .await?;
@@ -139,28 +171,41 @@ pub async fn run(root: &Path) -> Result<(), Error> {
             stamp(&root.join("catalog.db-wal"))?,
             stamp(&root.join("mirrors.db"))?,
             stamp(&root.join("mirrors.db-wal"))?,
+            stamp(&root.join(jd_download::waits::FILE))?,
+            stamp(&root.join(jd_download::conflicts::FILE))?,
+            stamp(&root.join(jd_download::conflicts::POLICY_FILE))?,
         );
         if dispatch_allowed
             && (revision.0.is_some() || revision.2.is_some())
             && (step.start_requested
                 || previous != Some(revision)
+                || wake.is_some_and(|at| Instant::now() >= at)
                 || checked.elapsed() >= Duration::from_secs(30))
         {
-            let command = defaults(root)?;
+            let mut command = defaults(root)?;
+            if let commands::Command::Start { defer, .. } = &mut command {
+                *defer = true;
+            }
             match queued::locked_with(root, command, Some(Arc::clone(&shared))).await {
                 Ok(()) | Err(Error::Failed) => {
                     previous = Some(revision);
                     checked = Instant::now();
+                    wake = crate::engine::next_due(root)?.map(|due| checked + due);
                 }
                 Err(Error::QueueBusy) => (),
                 Err(error) => return Err(error),
             }
         }
+        let current = Session::of(&shared.lock().unwrap_or_else(PoisonError::into_inner));
+        if current != saved {
+            session::save(root, current)?;
+            saved = current;
+        }
         if control.metadata()?.len() == 0 {
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
     }
-    Ok(())
+    session::save(root, saved.closed())
 }
 
 #[derive(serde::Deserialize)]

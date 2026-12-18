@@ -4,6 +4,8 @@ mod collection;
 mod commands;
 mod daemon;
 mod diagnostics;
+mod engine;
+mod existing;
 mod history;
 mod legacy_import;
 mod live_queue;
@@ -12,6 +14,7 @@ mod mirrors;
 mod queued;
 mod schedule_watch;
 mod schedule_watch_cli;
+mod session;
 mod transfer;
 mod unified;
 use http::{HeaderMap, Response, StatusCode, header};
@@ -83,10 +86,20 @@ enum Error {
         "invalid desktop-settings.json; repair the saved queue defaults before starting the daemon"
     )]
     DaemonSettings,
+    #[error("invalid engine-session.json; remove it to reset the background session")]
+    DaemonSession,
     #[error("queue busy")]
     QueueBusy,
     #[error("one or more downloads failed")]
     Failed,
+    #[error("{} already exists and was kept; decide with `jd-cli conflicts`", .0.display())]
+    Exists(PathBuf),
+    #[error("{} already exists and was kept; skipped by the existing-file policy", .0.display())]
+    Skipped(PathBuf),
+    #[error("conflict: {0}")]
+    Conflict(&'static str),
+    #[error(transparent)]
+    Conflicts(#[from] jd_download::conflicts::Error),
     #[error("expected an HTTP or HTTPS URL without credentials")]
     Url,
     #[error("expected a file path with a UTF-8 filename")]
@@ -193,6 +206,19 @@ fn reserve(path: &Path) -> Result<Reservation, Error> {
     Ok(root.reserve(name, Collision::Fail)?)
 }
 
+fn reserve_replacing(
+    path: &Path,
+    confirmed: jd_download::conflicts::Identity,
+) -> Result<Reservation, Error> {
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or(Error::Path)?;
+    let parent = path.parent().ok_or(Error::Path)?;
+    let root = Root::approve_trusted(env::current_dir()?.join(parent))?;
+    Ok(root.reserve_replacing(name, confirmed)?)
+}
+
 fn length(response: &Response<impl Read>) -> Result<u64, Error> {
     if response.status() != StatusCode::OK {
         return Err(Error::Status(response.status()));
@@ -297,6 +323,23 @@ fn run() -> Result<(), Error> {
             .build()?
             .block_on(media::run_command(&root, cmd));
     }
+    if let Some((state, request)) = existing::parse_command(&raw_args)? {
+        let root = match state {
+            Some(dir) => dir,
+            None => env::current_dir()?.join(".jd-state"),
+        };
+        return tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(existing::run_command(&root, request));
+    }
+    if let Some((state, request)) = engine::parse_command(&raw_args)? {
+        let root = match state {
+            Some(dir) => dir,
+            None => env::current_dir()?.join(".jd-state"),
+        };
+        return engine::run_command(&root, request);
+    }
     let mut queue_iter = raw_args.clone().into_iter();
     if let Some((state, cmd)) = live_queue::parse_command(&mut queue_iter)? {
         let root = match state {
@@ -359,7 +402,7 @@ impl Error {
             Self::GoFile(GoFile::Password) => 34,
             Self::GoFile(GoFile::Empty) => 35,
             Self::GoFile(GoFile::Missing) => 36,
-            Self::GoFile(GoFile::RateLimited) => 37,
+            Self::GoFile(GoFile::RateLimited | GoFile::Throttled(_)) => 37,
             Self::GoFile(GoFile::Limit) => 38,
             Self::GoFile(GoFile::Page) => 39,
             Self::GoFile(GoFile::Flagged) => 40,

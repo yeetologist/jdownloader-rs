@@ -1,4 +1,4 @@
-use crate::{Error, commands::Meter, length, reserve};
+use crate::{Error, commands::Meter, length, reserve, reserve_replacing};
 use http::{HeaderMap, header};
 use jd_download::{
     backoff, bunkr,
@@ -9,7 +9,6 @@ use jd_download::{
     integrity::{Digest, HashWriter},
     monitor::Monitor,
     probe::{self, Probe, Response},
-    publish::{self, Collision},
     rangeget, reconcile,
     retry::Policy,
     segments,
@@ -37,6 +36,8 @@ pub struct Runtime {
     pub extract: bool,
     pub timeouts: Timeouts,
     pub retry: Policy,
+    pub defer: bool,
+    pub hints: crate::engine::Hints,
 }
 
 struct Transfer<'a> {
@@ -165,11 +166,24 @@ impl Target {
 
 impl Runtime {
     pub fn execute(&self, job: &Job, dir: &Path, token: &CancelToken) -> Result {
+        self.execute_replacing(job, dir, token, None)
+    }
+
+    pub fn execute_replacing(
+        &self,
+        job: &Job,
+        dir: &Path,
+        token: &CancelToken,
+        replace: Option<jd_download::conflicts::Identity>,
+    ) -> Result {
         let _watch = signals::watch(dir, token.clone())?;
-        if reconcile::inspect(dir, &job.output, job.digest, token)? {
+        if replace.is_none() && reconcile::inspect(dir, &job.output, job.digest, token)? {
             return Ok(());
         }
-        let slot = reserve(&job.output)?;
+        let slot = match replace {
+            Some(confirmed) => reserve_replacing(&job.output, confirmed)?,
+            None => reserve(&job.output)?,
+        };
         if slot.path() != job.output {
             return Err(Error::Path);
         }
@@ -293,6 +307,15 @@ impl Transfer<'_> {
         let response = backoff::get_with(self.runtime.retry, self.token, || {
             self.target.get(&mut self.session, headers)
         })?;
+        if !response.status().is_success()
+            && let jd_download::retry::RetryAfter::Delay(delay) =
+                jd_download::retry::RetryAfter::parse(
+                    response.headers(),
+                    std::time::SystemTime::now(),
+                )
+        {
+            self.runtime.hints.record(self.job.id, delay);
+        }
         Ok(self.limited(response))
     }
 
@@ -512,8 +535,7 @@ impl Transfer<'_> {
         let stage = stage.finish()?;
         let sealed = stage.seal(total).map_err(destination::Error::Stage)?;
         self.record(total, digest)?;
-        publish::publish(sealed, slot.name(), Collision::Fail)
-            .map_err(|failure| destination::Error::Publish(failure.kind))?;
+        slot.publish(sealed)?;
         Ok(())
     }
 
@@ -934,6 +956,8 @@ mod tests {
             monitor: Monitor::open(&root).unwrap(),
             connections: 1,
             extract: false,
+            defer: false,
+            hints: crate::engine::Hints::default(),
             timeouts: Timeouts::default(),
             retry: Policy::default(),
         };

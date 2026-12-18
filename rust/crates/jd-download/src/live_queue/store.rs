@@ -4,11 +4,14 @@ use super::{
 };
 use crate::checkpoint::JobId;
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs::File,
+    ops::{Deref, DerefMut},
     path::{Path, PathBuf},
+    sync::{Arc, LazyLock, Mutex, PoisonError},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
+use tokio::sync::{Mutex as Gate, OwnedMutexGuard};
 use turso::{Builder, Connection, Database, transaction::TransactionBehavior};
 
 const PKG_ORDER: &str = "CREATE TABLE IF NOT EXISTS package_order (\
@@ -41,30 +44,99 @@ const QUEUE_EVENTS: &str = "CREATE TABLE IF NOT EXISTS queue_events (\
 
 const KEY_STOP_MARK: &str = "stop_mark";
 
+type Gates = Mutex<HashMap<PathBuf, Arc<Gate<()>>>>;
+
+static GATES: LazyLock<Gates> = LazyLock::new(Gates::default);
+
+fn gate(name: &str) -> Arc<Gate<()>> {
+    let mut gates = GATES.lock().unwrap_or_else(PoisonError::into_inner);
+    Arc::clone(gates.entry(PathBuf::from(name)).or_default())
+}
+
+fn checked(path: &Path) -> Result<&str> {
+    let name = path.to_str().ok_or(Error::InvalidPath)?;
+    if name.is_empty() || name == ":memory:" || name.starts_with("file:") || name.contains('\0') {
+        return Err(Error::InvalidPath);
+    }
+    Ok(name)
+}
+
+#[derive(Clone)]
+enum Access {
+    Shared(Arc<str>),
+    Held {
+        name: Arc<str>,
+        db: Database,
+        _lock: Arc<(File, OwnedMutexGuard<()>)>,
+    },
+}
+
+const WAL_LIMIT: u64 = 1 << 20;
+
 #[derive(Clone)]
 pub struct LiveQueueStore {
-    db: Database,
+    access: Access,
+}
+
+struct Session {
+    conn: Connection,
+    _db: Option<Database>,
+    _lock: Option<(File, OwnedMutexGuard<()>)>,
+}
+
+impl Deref for Session {
+    type Target = Connection;
+
+    fn deref(&self) -> &Connection {
+        &self.conn
+    }
+}
+
+impl DerefMut for Session {
+    fn deref_mut(&mut self) -> &mut Connection {
+        &mut self.conn
+    }
+}
+
+async fn acquire(name: &str) -> Result<(File, OwnedMutexGuard<()>)> {
+    let held = gate(name).lock_owned().await;
+    let file = lock_file(&PathBuf::from(format!("{name}.lock")))?;
+    Ok((file, held))
+}
+
+fn session(db: &Database) -> Result<Connection> {
+    let conn = db.connect()?;
+    conn.busy_timeout(Duration::from_secs(2))?;
+    Ok(conn)
 }
 
 impl LiveQueueStore {
     pub async fn open(path: &Path) -> Result<Self> {
-        let name = path.to_str().ok_or(Error::InvalidPath)?;
-        if name.is_empty() || name == ":memory:" || name.starts_with("file:") || name.contains('\0')
-        {
-            return Err(Error::InvalidPath);
-        }
-        let lock_path = PathBuf::from(format!("{name}.lock"));
-        let _guard = lock_file(&lock_path)?;
-        let db = Builder::new_local(name).build().await?;
-        let store = Self { db };
+        let name = checked(path)?;
+        let store = Self {
+            access: Access::Shared(Arc::from(name)),
+        };
         store.write_locked(initialize).await?;
         Ok(store)
     }
 
-    fn connect(&self) -> Result<Connection> {
-        let conn = self.db.connect()?;
-        conn.busy_timeout(Duration::from_secs(2))?;
-        Ok(conn)
+    async fn connect(&self) -> Result<Session> {
+        match &self.access {
+            Access::Held { db, .. } => Ok(Session {
+                conn: session(db)?,
+                _db: None,
+                _lock: None,
+            }),
+            Access::Shared(name) => {
+                let lock = acquire(name).await?;
+                let db = Builder::new_local(name).build().await?;
+                Ok(Session {
+                    conn: session(&db)?,
+                    _db: Some(db),
+                    _lock: Some(lock),
+                })
+            }
+        }
     }
 
     async fn write<T>(&self, apply: impl AsyncFnOnce(&Connection) -> Result<T>) -> Result<T> {
@@ -75,19 +147,31 @@ impl LiveQueueStore {
         &self,
         apply: impl AsyncFnOnce(&Connection) -> Result<T>,
     ) -> Result<T> {
-        let mut conn = self.connect()?;
+        let mut conn = self.connect().await?;
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .await?;
         match apply(&tx).await {
             Ok(value) => {
                 tx.commit().await?;
+                self.compact(&conn).await;
                 Ok(value)
             }
             Err(error) => {
                 tx.finish().await?;
                 Err(error)
             }
+        }
+    }
+
+    async fn compact(&self, conn: &Connection) {
+        let (Access::Shared(name) | Access::Held { name, .. }) = &self.access;
+        let wal = PathBuf::from(format!("{name}-wal"));
+        if !std::fs::metadata(&wal).is_ok_and(|m| m.len() > WAL_LIMIT) {
+            return;
+        }
+        if let Ok(mut rows) = conn.query("PRAGMA wal_checkpoint(TRUNCATE)", ()).await {
+            while let Ok(Some(_)) = rows.next().await {}
         }
     }
 
@@ -115,7 +199,7 @@ impl LiveQueueStore {
     }
 
     pub async fn list_packages(&self) -> Result<Vec<PackageOrderEntry>> {
-        let conn = self.connect()?;
+        let conn = self.connect().await?;
         let mut rows = conn
             .query(
                 "SELECT name, position FROM package_order ORDER BY position ASC, name ASC",
@@ -133,7 +217,7 @@ impl LiveQueueStore {
     }
 
     pub async fn list_jobs(&self) -> Result<Vec<JobOrderEntry>> {
-        let conn = self.connect()?;
+        let conn = self.connect().await?;
         let mut rows = conn
             .query(
                 "SELECT j.job, j.package, j.position, j.priority, j.enabled, j.skipped \
@@ -147,7 +231,7 @@ impl LiveQueueStore {
     }
 
     pub async fn list_package_jobs(&self, package: &str) -> Result<Vec<JobOrderEntry>> {
-        let conn = self.connect()?;
+        let conn = self.connect().await?;
         let mut rows = conn
             .query(
                 "SELECT job, package, position, priority, enabled, skipped \
@@ -392,7 +476,7 @@ impl LiveQueueStore {
     }
 
     pub async fn stop_mark(&self) -> Result<StopMark> {
-        let conn = self.connect()?;
+        let conn = self.connect().await?;
         load_stop_mark_tx(&conn).await
     }
 
@@ -415,7 +499,7 @@ impl LiveQueueStore {
     }
 
     pub async fn get_state_value(&self, key: &str) -> Result<Option<String>> {
-        let conn = self.connect()?;
+        let conn = self.connect().await?;
         let mut rows = conn
             .query("SELECT value FROM queue_state WHERE key = ?", [key])
             .await?;
@@ -426,30 +510,23 @@ impl LiveQueueStore {
     }
 
     pub async fn open_exclusive(path: &Path) -> Result<(Self, File)> {
-        let name = path.to_str().ok_or(Error::InvalidPath)?;
-        if name.is_empty() || name == ":memory:" || name.starts_with("file:") || name.contains('\0')
-        {
-            return Err(Error::InvalidPath);
-        }
-        let lock_path = PathBuf::from(format!("{name}.lock"));
-        let guard = lock_file(&lock_path)?;
+        let name = checked(path)?;
+        let (file, held) = acquire(name).await?;
+        let guard = file.try_clone()?;
         let db = Builder::new_local(name).build().await?;
-        let store = Self { db };
+        let store = Self {
+            access: Access::Held {
+                name: Arc::from(name),
+                db,
+                _lock: Arc::new((file, held)),
+            },
+        };
         store.write_locked(initialize).await?;
         Ok((store, guard))
     }
 
     pub async fn submit(path: &Path, command: &QueueCommand) -> Result<i64> {
-        let name = path.to_str().ok_or(Error::InvalidPath)?;
-        if name.is_empty() || name == ":memory:" || name.starts_with("file:") || name.contains('\0')
-        {
-            return Err(Error::InvalidPath);
-        }
-        let lock_path = PathBuf::from(format!("{name}.lock"));
-        let _guard = lock_file(&lock_path)?;
-        let db = Builder::new_local(name).build().await?;
-        let store = Self { db };
-        store.write_locked(initialize).await?;
+        let store = Self::open(path).await?;
         let payload = serde_json::to_string(command).map_err(|_| Error::Serialization)?;
         let kind = command.kind_name();
         let now = now_ms();
@@ -494,7 +571,7 @@ impl LiveQueueStore {
 
     pub async fn pending_commands(&self, limit: usize) -> Result<Vec<StoredCommand>> {
         let limit = i64::try_from(limit).map_err(|_| Error::Corrupt)?;
-        let conn = self.connect()?;
+        let conn = self.connect().await?;
         let mut rows = conn
             .query(
                 "SELECT seq, payload, state, error, created_ms, applied_ms \
@@ -568,7 +645,7 @@ impl LiveQueueStore {
 
     pub async fn events_since(&self, after_seq: i64, limit: usize) -> Result<Vec<StoredEvent>> {
         let limit = i64::try_from(limit).map_err(|_| Error::Corrupt)?;
-        let conn = self.connect()?;
+        let conn = self.connect().await?;
         let mut rows = conn
             .query(
                 "SELECT seq, command_seq, kind, payload, created_ms \

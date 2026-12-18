@@ -96,6 +96,7 @@ impl Packages {
             return Err(error);
         }
         tx.commit().await?;
+        conn.compact().await;
         Ok(())
     }
 

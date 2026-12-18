@@ -29,6 +29,7 @@ pub enum Error {
     Missing,
     Request,
     RateLimited,
+    Throttled(Duration),
     Limit,
     Page,
     Flagged,
@@ -36,6 +37,13 @@ pub enum Error {
 
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if let Self::Throttled(wait) = self {
+            return write!(
+                f,
+                "GoFile rate limit reached; the server asks to wait {}s",
+                wait.as_secs()
+            );
+        }
         f.write_str(match self {
             Self::Invalid => "Invalid or oversized GoFile response",
             Self::Restricted => "GoFile requires an account or premium access",
@@ -43,7 +51,7 @@ impl std::fmt::Display for Error {
             Self::Empty => "No downloadable files in this GoFile folder",
             Self::Missing => "GoFile file or folder unavailable",
             Self::Request => "GoFile request failed",
-            Self::RateLimited => "GoFile rate limit reached; retry later",
+            Self::RateLimited | Self::Throttled(_) => "GoFile rate limit reached; retry later",
             Self::Limit => "GoFile folder tree exceeds depth, folder or file bounds",
             Self::Page => "Use grab https://gofile.io/d/CODE before queueing",
             Self::Flagged => "GoFile flagged this file as malicious; download refused",
@@ -358,6 +366,9 @@ impl<A: Api> Context<'_, A> {
                 Err(Fault::Fatal(e)) => return Err(e),
                 Err(Fault::Busy(hint)) => {
                     attempt += 1;
+                    if let Some(wait) = hint.filter(|w| attempt >= API_ATTEMPTS || *w > MAX_WAIT) {
+                        return Err(Error::Throttled(wait));
+                    }
                     if attempt >= API_ATTEMPTS {
                         return Err(Error::RateLimited);
                     }
@@ -949,6 +960,42 @@ mod tests {
         assert_eq!(result.err(), Some(Error::RateLimited));
         assert_eq!(*api.waits.borrow(), vec![API_WAIT; 5]);
         assert!(api.contents.borrow().is_empty());
+    }
+
+    #[test]
+    fn server_deadlines_beyond_the_in_request_cap_are_returned_not_shortened() {
+        let limited = |secs: &'static str| {
+            let mut response = raw(429, "text/plain", "");
+            response
+                .headers_mut()
+                .insert(header::RETRY_AFTER, HeaderValue::from_static(secs));
+            response
+        };
+        let guest = Guest::new();
+        let api = fake(vec![limited("600")]);
+        let result = Context {
+            api: &api,
+            guest: &guest,
+            password: None,
+        }
+        .contents("Demo");
+        assert_eq!(
+            result.err(),
+            Some(Error::Throttled(Duration::from_mins(10)))
+        );
+        assert!(api.waits.borrow().is_empty());
+        let api = fake((0..API_ATTEMPTS).map(|_| limited("3")).collect());
+        let result = Context {
+            api: &api,
+            guest: &guest,
+            password: None,
+        }
+        .contents("Demo");
+        assert_eq!(result.err(), Some(Error::Throttled(Duration::from_secs(3))));
+        assert_eq!(
+            api.waits.borrow().len(),
+            usize::try_from(API_ATTEMPTS - 1).unwrap_or(0)
+        );
     }
 
     #[test]

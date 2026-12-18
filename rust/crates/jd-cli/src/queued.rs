@@ -90,7 +90,8 @@ pub async fn run(args: Args) -> Result {
     }
     let root = directory(&args.root)?;
     match &args.command {
-        Command::Daemon => return crate::daemon::run(&root).await,
+        Command::Daemon => return crate::daemon::run(&root, false).await,
+        Command::DaemonAuto => return crate::daemon::run(&root, true).await,
         Command::DaemonStatus => crate::daemon::status(&root, false)?,
         Command::DaemonStop => crate::daemon::status(&root, true)?,
         Command::Serve { port, start } => return serve(&root, *port, *start).await,
@@ -395,6 +396,10 @@ async fn dispatch(root: &Path, command: Command, global: Control, held: bool) ->
                 .iter()
                 .find(|j| j.id.0 == id)
                 .ok_or_else(|| io::Error::other("unknown job"))?;
+            if to == State::Queued && crate::engine::release(root, job.id, job.state)? {
+                println!("{id} {to:?}");
+                return Ok(());
+            }
             catalog.transition(job.id, job.state, to).await?;
             cleanup(&root.join(id.to_string()), to)?;
             snapshot(&monitor, job.id, to, &job.output);
@@ -455,6 +460,10 @@ async fn control_alongside(root: &Path, catalog: &Catalog, command: &Command) ->
         .into_iter()
         .find(|j| j.id.0 == id)
         .ok_or_else(|| io::Error::other("unknown job"))?;
+    if to == State::Queued && crate::engine::release(root, job.id, job.state)? {
+        println!("{id} {to:?}");
+        return Ok(());
+    }
     let Some((id, signal)) = control(command) else {
         if job.state == State::Running {
             return Err(Error::QueueBusy);
@@ -485,6 +494,7 @@ async fn begin(
         per_host,
         connections,
         extract,
+        defer,
         timeouts,
         retry,
     } = command
@@ -503,6 +513,8 @@ async fn begin(
         extract,
         timeouts,
         retry,
+        defer,
+        hints: crate::engine::Hints::default(),
     };
     let mirrored = if root.join("mirrors.db").exists() {
         crate::mirrors::run_groups(root, &runtime).await
@@ -615,6 +627,13 @@ fn refill(
     hosts.tasks(fresh).unwrap_or_default()
 }
 
+const HARD_CONNECTIONS: usize = 256;
+
+fn forced_extra(max_forced: u16, limit: usize, connections: usize) -> usize {
+    let ceiling = HARD_CONNECTIONS / connections.max(1);
+    usize::from(max_forced).min(ceiling.saturating_sub(limit))
+}
+
 fn start(
     root: &Path,
     catalog: &Catalog,
@@ -634,13 +653,31 @@ fn start(
         tick: REFILL,
         linger: std::time::Duration::ZERO,
     };
+    let is_forced = |id| plan.live.is_forced(id);
+    let forced = parallel::Forced {
+        extra: forced_extra(
+            crate::existing::policy(root)?.max_forced,
+            limit,
+            runtime.connections,
+        ),
+        is_forced: &is_forced,
+    };
+    let feed = parallel::Feed {
+        per_host: if per_host >= limit {
+            per_host.saturating_add(forced.extra)
+        } else {
+            per_host
+        },
+        ..feed
+    };
     let done = std::sync::atomic::AtomicBool::new(false);
     let results = std::thread::scope(|scope| {
         scope.spawn(|| drain_while_running(root, catalog, plan, &done));
         let runner = scope.spawn(|| {
-            parallel::run_feed(
+            parallel::run_forced(
                 tasks,
                 &feed,
+                &forced,
                 |id| plan.live.priority(id, &plan.bindings()),
                 |known| refill(catalog, plan, &hosts, known),
                 |job, token| activate(root, catalog, runtime, plan, &job, &token),
@@ -657,6 +694,14 @@ fn start(
     for (id, finished) in results {
         let (state, outcome) = match finished {
             Finished::Skipped => continue,
+            Finished::Waiting(wait) => {
+                println!("{}", crate::engine::line(id, &wait));
+                continue;
+            }
+            Finished::Conflict(conflict) => {
+                println!("{}", crate::existing::line(&conflict));
+                continue;
+            }
             Finished::Done(state, outcome) => (state, outcome),
             Finished::Catalog(error) => return Err(error),
         };
@@ -685,6 +730,8 @@ fn start(
 
 enum Finished {
     Skipped,
+    Conflict(jd_download::conflicts::Conflict),
+    Waiting(jd_download::waits::Wait),
     Done(State, Result<PathBuf>),
     Catalog(Error),
 }
@@ -825,32 +872,127 @@ fn activate(
         plan.skip(job.id);
         return Finished::Skipped;
     }
+    match crate::engine::blocked(root, job.id, &job.url) {
+        Ok(Some(wait)) => {
+            plan.skip(job.id);
+            return Finished::Waiting(wait);
+        }
+        Ok(None) => (),
+        Err(error) => {
+            plan.skip(job.id);
+            return Finished::Catalog(error);
+        }
+    }
+    let mut job = job.clone();
+    let dir = root.join(job.id.0.to_string());
+    let prepared = if plan.media(job.id).is_some() {
+        Ok(crate::existing::Prepared::Proceed(None))
+    } else {
+        blocking(crate::existing::prepare(
+            root, catalog, &mut job, &dir, token,
+        ))
+        .map_err(Error::from)
+        .and_then(|r| r)
+    };
+    let prepared = match prepared {
+        Ok(crate::existing::Prepared::Blocked(conflict)) if runtime.defer => {
+            plan.skip(job.id);
+            return Finished::Conflict(conflict);
+        }
+        Ok(prepared) => prepared,
+        Err(error) => {
+            plan.skip(job.id);
+            return Finished::Catalog(error);
+        }
+    };
     match blocking(catalog.transition(job.id, State::Queued, State::Running)) {
         Ok(Ok(())) => (),
         Ok(Err(_)) => return Finished::Skipped,
         Err(error) => return Finished::Catalog(error.into()),
     }
-    let dir = root.join(job.id.0.to_string());
-    let result = if let Some(media) = plan.media(job.id) {
+    let result = run_prepared(root, runtime, plan, &job, &dir, token, prepared);
+    conclude(root, catalog, runtime, plan, &job, &dir, result)
+}
+
+fn run_prepared(
+    root: &Path,
+    runtime: &transfer::Runtime,
+    plan: &Plan,
+    job: &Job,
+    dir: &Path,
+    token: &CancelToken,
+    prepared: crate::existing::Prepared,
+) -> Result<PathBuf> {
+    use crate::existing::Prepared;
+    let replace = match prepared {
+        Prepared::Proceed(replace) => replace,
+        Prepared::Reused(path) => return Ok(path),
+        Prepared::Skipped(path) => return Err(Error::Skipped(path)),
+        Prepared::Blocked(conflict) => return Err(Error::Exists(conflict.path)),
+    };
+    if let Some(media) = plan.media(job.id) {
         let env = crate::media::MediaRunEnv {
             root,
-            dir: &dir,
+            dir,
             monitor: &runtime.monitor,
             active_slots: plan.slots,
             gates: &plan.gates,
         };
-        crate::media::execute_media_job(&env, job, &media, token)
-    } else {
-        runtime
-            .execute(job, &dir, token)
-            .map(|()| job.output.clone())
-    };
-    let state = match (&result, requested(&dir)) {
+        return crate::media::execute_media_job(&env, job, &media, token);
+    }
+    let result = runtime
+        .execute_replacing(job, dir, token, replace)
+        .map(|()| job.output.clone());
+    if let Err(error) = &result
+        && let Err(record) = crate::existing::after_failure(root, job, error)
+    {
+        eprintln!("job {}: {record}", job.id.0);
+    }
+    result
+}
+
+fn conclude(
+    root: &Path,
+    catalog: &Catalog,
+    runtime: &transfer::Runtime,
+    plan: &Plan,
+    job: &Job,
+    dir: &Path,
+    result: Result<PathBuf>,
+) -> Finished {
+    let state = match (&result, requested(dir)) {
         (Ok(_), _) => State::Completed,
         (Err(_), Ok(Some(to))) => to,
         (Err(_), _) => State::Failed,
     };
+    let hint = crate::engine::take_hint(&runtime.hints, job.id);
+    let deferred = match (&result, state) {
+        (Err(error), State::Failed) if runtime.defer => {
+            crate::engine::deferral(&job.url, error, hint)
+        }
+        _ => None,
+    };
+    let state = if deferred.is_some() {
+        State::Queued
+    } else {
+        state
+    };
     if let Err(error) = finish(root, catalog, job, state, result.as_ref().err()) {
+        return Finished::Catalog(error);
+    }
+    if state == State::Completed
+        && let Err(error) = crate::existing::clear(root, job.id)
+    {
+        return Finished::Catalog(error);
+    }
+    let waited = match (deferred, &result) {
+        (Some(deferral), Err(error)) => {
+            let detail = crate::diagnostics::Failure::classify(error).detail;
+            crate::engine::defer(root, job.id, &job.url, deferral, &detail).map(|_| ())
+        }
+        _ => crate::engine::settle(root, job.id),
+    };
+    if let Err(error) = waited {
         return Finished::Catalog(error);
     }
     snapshot(
@@ -1420,6 +1562,15 @@ async fn placed(
 #[cfg(test)]
 mod bunkr_page_tests {
     use super::*;
+
+    #[test]
+    fn forced_allowance_stays_within_the_connection_budget() {
+        assert_eq!(super::forced_extra(5, 3, 1), 5);
+        assert_eq!(super::forced_extra(40, 250, 1), 6);
+        assert_eq!(super::forced_extra(5, 256, 1), 0);
+        assert_eq!(super::forced_extra(5, 16, 16), 0);
+        assert_eq!(super::forced_extra(40, 10, 16), 6);
+    }
 
     #[test]
     fn file_pages_keep_their_identity_for_restart() {

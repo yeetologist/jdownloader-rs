@@ -122,8 +122,7 @@ fn countdowns_survive_restart_and_clock_regression_is_bounded() -> TestResult {
     let reloaded = Waits::load(root)?;
     let left = reloaded
         .blocking(9, "h.test", waits::now_ms())
-        .map(|w| w.remaining(waits::now_ms()))
-        .unwrap_or_default();
+        .map_or(Duration::ZERO, |w| w.remaining(waits::now_ms()));
     assert!(left > Duration::from_secs(890) && left <= Duration::from_mins(15));
     let mut shifted = reloaded;
     shifted.prune(entry.since_ms - 3_600_000);

@@ -289,8 +289,7 @@ impl App {
                     .mirrors
                     .group_job_inputs
                     .remove(&group_id)
-                    .map(|s| s.trim().to_owned())
-                    .unwrap_or_default();
+                    .map_or_else(String::new, |s| s.trim().to_owned());
                 if job.is_empty() {
                     self.mirrors.error = Some("Enter a job ID to group".to_owned());
                 } else {
@@ -310,8 +309,7 @@ impl App {
                     .mirrors
                     .ungroup_outputs
                     .remove(&job_id)
-                    .map(|s| s.trim().to_owned())
-                    .unwrap_or_default();
+                    .map_or_else(String::new, |s| s.trim().to_owned());
                 if out.is_empty() {
                     self.mirrors.error =
                         Some("Enter a dedicated output path before ungrouping".to_owned());

@@ -293,8 +293,7 @@ impl App {
         }
         let name = std::path::Path::new(&row.source)
             .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
+            .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
         row![
             text(format!("#{id}")).width(48),
             text(name).width(Fill),
@@ -332,8 +331,7 @@ impl App {
         if let Some((id, value, scope)) = &state.prompt {
             let name = state
                 .row(*id)
-                .map(|row| row.source.clone())
-                .unwrap_or_default();
+                .map_or_else(String::new, |row| row.source.clone());
             body = body.push(
                 container(
                     column![

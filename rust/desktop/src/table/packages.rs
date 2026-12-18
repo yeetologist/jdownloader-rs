@@ -180,8 +180,7 @@ impl App {
                 let initial_folder = packages
                     .first()
                     .and_then(|name| index.meta.get(name))
-                    .map(|node| node.folder.display().to_string())
-                    .unwrap_or_default();
+                    .map_or_else(String::new, |node| node.folder.display().to_string());
                 self.table.pkg.destination = Some(BulkDestinationDraft {
                     packages,
                     folder: initial_folder,

@@ -289,8 +289,13 @@ def interrupt_and_resume(run, a, out):
     run.check("waiting job does not occupy a slot", jobs(run)["cool.bin"][1] == "Queued", jobs(run))
     with Handler.lock:
         Handler.cool["remaining"] = 0
-    run.out("resume", str(cool))
-    run.check("resume clears the job wait", not [w for w in json.loads(run.out("waits", "--json"))["waits"] if w["target"] == cool])
+    res = run.out("resume", str(cool))
+    after_resume = [w for w in json.loads(run.out("waits", "--json"))["waits"] if w["target"] == cool]
+    run.check("resume preserves binding server deadline without waiting full local cooldown",
+              ("Waiting server-deadline" in res and all(w["remaining_secs"] <= 4 for w in after_resume)) or not after_resume,
+              (res, after_resume))
+    run.wait("wait clears once binding server deadline passes",
+             lambda: not [w for w in json.loads(run.out("waits", "--json"))["waits"] if w["target"] == cool], 15)
     run.wait("restarted daemon completes queue", lambda: all(s == "Completed" for _, (i, s) in jobs(run).items()), 120)
     ranges = [r for h, m, p, r in Handler.log if p.endswith("/big.bin") and m == "GET" and r and not r.startswith("bytes=0-")]
     run.check("resume continued with a range request", ranges, Handler.log[-10:])

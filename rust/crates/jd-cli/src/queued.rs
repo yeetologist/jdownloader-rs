@@ -1134,8 +1134,7 @@ fn conclude(
         let package = plan
             .bindings()
             .get(&job.id)
-            .map(|package| package.name.clone())
-            .unwrap_or_default();
+            .map_or_else(String::new, |package| package.name.clone());
         crate::extraction::completed(root, path, &package, &job.url);
     }
     plan.ran

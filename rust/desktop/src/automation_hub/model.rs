@@ -191,13 +191,12 @@ impl ScheduleItem {
                     .trigger
                     .get("days")
                     .and_then(serde_json::Value::as_array)
-                    .map(|arr| {
+                    .map_or_else(String::new, |arr| {
                         arr.iter()
                             .filter_map(serde_json::Value::as_str)
                             .collect::<Vec<_>>()
                             .join(",")
-                    })
-                    .unwrap_or_default();
+                    });
                 format!("Weekly ({days}) {h:02}:{m:02}")
             }
             Some("interval") => {

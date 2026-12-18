@@ -295,8 +295,7 @@ impl App {
                     .hub
                     .dest_edits
                     .get(&id)
-                    .map(|s| s.trim().to_owned())
-                    .unwrap_or_default();
+                    .map_or_else(String::new, |s| s.trim().to_owned());
                 if dest.is_empty() {
                     self.hub.error =
                         Some("Enter a destination path or use Clear destination".to_owned());

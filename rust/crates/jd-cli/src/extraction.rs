@@ -281,8 +281,9 @@ fn print_report(root: &Path, summary: &Summary) {
         let detail = run::block(store.get(*id))
             .ok()
             .and_then(Result::ok)
-            .map(|entry| format!("{} ({})", entry.detail, entry.source.display()))
-            .unwrap_or_default();
+            .map_or_else(String::new, |entry| {
+                format!("{} ({})", entry.detail, entry.source.display())
+            });
         match status {
             Status::Failed | Status::Password => eprintln!("extraction {id} {status}: {detail}"),
             other => println!("extraction {id} {other}: {detail}"),

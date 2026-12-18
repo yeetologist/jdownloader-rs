@@ -327,8 +327,7 @@ impl Table {
             let prio = head
                 .priority
                 .filter(|&p| p != 0)
-                .map(|p| format!(" [{p:+}]"))
-                .unwrap_or_default();
+                .map_or_else(String::new, |p| format!(" [{p:+}]"));
             container(
                 text(format!("{label}{prio}"))
                     .size(14)

@@ -317,8 +317,9 @@ fn reuse_needs_a_trusted_identical_file() -> TestResult {
     let listed = conflicts(root)?;
     let mut details: Vec<&str> = listed["conflicts"]
         .as_array()
-        .map(|rows| rows.iter().filter_map(|r| r["detail"].as_str()).collect())
-        .unwrap_or_default();
+        .map_or_else(Vec::new, |rows| {
+            rows.iter().filter_map(|r| r["detail"].as_str()).collect()
+        });
     details.sort_unstable();
     assert_eq!(
         details,

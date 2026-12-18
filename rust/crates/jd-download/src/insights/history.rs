@@ -795,10 +795,10 @@ async fn load_package_map(packages: Option<&Packages>) -> HashMap<JobId, String>
     let Some(pkgs) = packages else {
         return HashMap::new();
     };
-    pkgs.assignments()
-        .await
-        .map(|m| m.into_iter().map(|(id, p)| (id, p.name)).collect())
-        .unwrap_or_default()
+    pkgs.assignments().await.map_or_else(
+        |_| HashMap::new(),
+        |m| m.into_iter().map(|(id, p)| (id, p.name)).collect(),
+    )
 }
 
 async fn maybe_truncate_wal(conn: &Connection, db_path: &Path) {

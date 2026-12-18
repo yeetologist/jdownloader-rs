@@ -12,6 +12,8 @@ pub enum Tab {
     Settings,
     Activity,
     Logs,
+    Automation,
+    Mirrors,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

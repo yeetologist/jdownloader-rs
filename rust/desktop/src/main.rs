@@ -1,5 +1,6 @@
 mod activity;
 mod automation;
+mod automation_hub;
 mod cli;
 mod desktop;
 mod folders;
@@ -11,6 +12,7 @@ mod legacy_import;
 mod live;
 mod logs;
 mod media;
+mod mirrors;
 mod model;
 mod monitor;
 mod settings;
@@ -65,6 +67,8 @@ struct App {
     logs: logs::Logs,
     media: media::State,
     automation: automation::AutomationEditorState,
+    hub: automation_hub::AutomationHub,
+    mirrors: mirrors::MirrorsState,
     legacy: legacy_import::Wizard,
     settings: settings::Settings,
     shell: shell::Shell,
@@ -83,6 +87,8 @@ enum Message {
     Inbox(inbox::Msg),
     Logs(logs::Msg),
     Automation(automation::Msg),
+    AutomationHub(automation_hub::Msg),
+    Mirrors(mirrors::Msg),
     Legacy(legacy_import::Msg),
     Media(media::Msg),
     Settings(settings::Msg),
@@ -120,6 +126,8 @@ impl App {
             logs: logs::Logs::default(),
             media: media::State::default(),
             automation: automation::AutomationEditorState::default(),
+            hub: automation_hub::AutomationHub::default(),
+            mirrors: mirrors::MirrorsState::default(),
             legacy: legacy_import::Wizard::default(),
             table: table::Table::default(),
             cli,
@@ -132,11 +140,13 @@ impl App {
         let load = app.refresh();
         let tools = app.update_media(media::Msg::CheckTools);
         let rules = app.load_automation();
+        let hub = app.load_automation_hub();
+        let mirrors = app.load_mirrors();
         let cli = app.cli.clone();
         let attach = Task::perform(async move { cli.poll().await }, |r| {
             Message::Activity(activity::Msg::Polled(r))
         });
-        (app, Task::batch([load, attach, tools, rules]))
+        (app, Task::batch([load, attach, tools, rules, hub, mirrors]))
     }
 
     fn subscription(&self) -> Subscription<Message> {
@@ -260,6 +270,8 @@ impl App {
             Message::Inbox(msg) => return self.update_inbox(msg),
             Message::Logs(msg) => return self.update_logs(msg),
             Message::Automation(msg) => return self.update_automation(msg),
+            Message::AutomationHub(msg) => return self.update_automation_hub(msg),
+            Message::Mirrors(msg) => return self.update_mirrors(msg),
             Message::Legacy(msg) => return self.update_legacy(msg),
             Message::Media(msg) => return self.update_media(msg),
             Message::Settings(msg) => return self.update_settings(msg),
@@ -274,6 +286,12 @@ impl App {
                 model.tab = tab;
                 if tab == Tab::Logs {
                     return self.update_logs(logs::Msg::Load);
+                }
+                if tab == Tab::Automation {
+                    return Task::batch([self.load_automation_hub(), self.load_automation()]);
+                }
+                if tab == Tab::Mirrors {
+                    return self.load_mirrors();
                 }
                 model.confirm_clear = false;
                 if tab == Tab::Activity && model.idle() {

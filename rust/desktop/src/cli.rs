@@ -446,6 +446,29 @@ impl Cli {
         self.call(&refs, None, Error::Control).await
     }
 
+    pub async fn run_raw(&self, args: &[String]) -> Result<String, String> {
+        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        let output = self
+            .process(&refs, false)
+            .output()
+            .await
+            .map_err(|_| Error::Launch.to_string())?;
+        if !output.status.success() {
+            let err = String::from_utf8_lossy(&output.stderr)
+                .chars()
+                .filter(|c| !c.is_control() || *c == ' ')
+                .take(240)
+                .collect::<String>();
+            let trimmed = err.trim().to_owned();
+            return Err(if trimmed.is_empty() {
+                Error::Control.to_string()
+            } else {
+                trimmed
+            });
+        }
+        String::from_utf8(output.stdout).map_err(|_| Error::Format.to_string())
+    }
+
     pub async fn queue_command(&self, args: &[String]) -> Result<String, Error> {
         let mut owned = Vec::with_capacity(args.len() + 1);
         owned.push("queue".to_owned());

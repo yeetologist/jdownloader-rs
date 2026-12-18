@@ -1,11 +1,13 @@
-use crate::checkpoint::JobId;
+use crate::{
+    checkpoint::JobId,
+    session_lock::{Handle, Session},
+};
 use std::{
     collections::HashMap,
     fmt, fs, io,
     path::{Component, Path, PathBuf},
-    time::Duration,
 };
-use turso::{Builder, Connection, Database, Row, transaction::TransactionBehavior};
+use turso::{Connection, Row, transaction::TransactionBehavior};
 
 const PACKAGES: &str = "CREATE TABLE packages (name TEXT NOT NULL, folder TEXT NOT NULL, \
     priority INTEGER NOT NULL) STRICT";
@@ -71,19 +73,21 @@ impl From<turso::Error> for Error {
 type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Clone)]
-pub struct Packages(Database);
+pub struct Packages(String);
 
 impl Packages {
     pub async fn open(path: &Path) -> Result<Self> {
-        let db = Builder::new_local(local_name(path)?).build().await?;
-        let packages = Self(db);
+        let packages = Self(local_name(path)?.to_owned());
         packages.write(initialize).await?;
         Ok(packages)
     }
 
+    async fn connect(&self) -> Result<Handle> {
+        Ok(Handle::new(Session::open(&self.0).await?)?)
+    }
+
     async fn write(&self, apply: impl AsyncFnOnce(&Connection) -> Result<()>) -> Result<()> {
-        let mut conn = self.0.connect()?;
-        conn.busy_timeout(Duration::from_secs(2))?;
+        let mut conn = self.connect().await?;
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .await?;
@@ -98,8 +102,8 @@ impl Packages {
     pub async fn add(&self, package: &Package) -> Result<()> {
         let folder = package.validate()?;
         let changed = self
-            .0
-            .connect()?
+            .connect()
+            .await?
             .execute(
                 "INSERT INTO packages (name, folder, priority) VALUES (?, ?, ?) \
                  ON CONFLICT(name) DO NOTHING",
@@ -167,7 +171,7 @@ impl Packages {
     }
 
     pub async fn list(&self) -> Result<Vec<Package>> {
-        let conn = self.0.connect()?;
+        let conn = self.connect().await?;
         let mut rows = conn
             .query(
                 "SELECT name, folder, priority FROM packages ORDER BY priority DESC, name ASC",
@@ -183,7 +187,7 @@ impl Packages {
 
     pub async fn bind(&self, id: JobId, name: &str) -> Result<()> {
         validate_name(name)?;
-        let changed = self.0.connect()?.execute(
+        let changed = self.connect().await?.execute(
             "INSERT INTO package_bindings (job, name) SELECT ?, name FROM packages WHERE name = ? \
              ON CONFLICT(job) DO UPDATE SET name = excluded.name",
             (id.0.cast_signed(), name),
@@ -211,7 +215,7 @@ impl Packages {
     }
 
     pub async fn assignments(&self) -> Result<HashMap<JobId, Package>> {
-        let conn = self.0.connect()?;
+        let conn = self.connect().await?;
         let mut rows = conn
             .query(
                 "SELECT p.name, p.folder, p.priority, b.job FROM package_bindings b \

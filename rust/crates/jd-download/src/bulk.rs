@@ -150,7 +150,7 @@ pub async fn remove(inbox: &Inbox, ids: &[u64]) -> Result<(), Error> {
     let mut positions = ids.to_vec();
     positions.sort_unstable();
     positions.dedup();
-    let mut conn = inbox.connect().map_err(Error::Inbox)?;
+    let mut conn = inbox.connect().await.map_err(Error::Inbox)?;
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .await?;

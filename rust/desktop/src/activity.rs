@@ -81,7 +81,11 @@ impl App {
                 }
             }
         }
-        if worker == Worker::Stopped && previous != Worker::Stopped && self.model.idle() {
+        if worker == Worker::Stopped
+            && previous != Worker::Stopped
+            && self.model.idle()
+            && !self.model.running
+        {
             self.model.notice = "Background queue stopped.";
             return self.refresh();
         }
@@ -183,6 +187,7 @@ impl App {
 
     fn can_forget(&self, id: u64) -> bool {
         self.model.idle()
+            && !self.model.running
             && self.activity.worker == Worker::Stopped
             && self
                 .model

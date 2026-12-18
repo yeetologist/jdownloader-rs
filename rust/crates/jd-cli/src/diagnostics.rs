@@ -231,8 +231,22 @@ impl Failure {
             Error::PageRequest(e) | Error::Io(e) => Self::io(e),
             Error::GoFile(
                 jd_download::gofile::Error::Request | jd_download::gofile::Error::RateLimited,
+            )
+            | Error::Pixeldrain(
+                jd_download::pixeldrain::Error::Request
+                | jd_download::pixeldrain::Error::RateLimited
+                | jd_download::pixeldrain::Error::Blocked,
+            )
+            | Error::Filester(
+                jd_download::filester::Error::Request
+                | jd_download::filester::Error::RateLimited
+                | jd_download::filester::Error::Unavailable,
             ) => Self::new(Category::Network, "-"),
-            Error::GoFile(_) | Error::Url | Error::Command(_) => Self::new(Category::Link, "-"),
+            Error::GoFile(_)
+            | Error::Pixeldrain(_)
+            | Error::Filester(_)
+            | Error::Url
+            | Error::Command(_) => Self::new(Category::Link, "-"),
             Error::Path | Error::Destination(destination::Error::InvalidName(_)) => {
                 Self::new(Category::Destination, "name")
             }

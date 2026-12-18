@@ -159,3 +159,99 @@ fn package_priority_precedes_host_rotation_and_preserves_ties() -> Result<(), Er
     );
     Ok(())
 }
+
+#[test]
+fn running_feed_admits_new_jobs_as_slots_open() -> Result<(), Error> {
+    use jd_download::parallel::{Feed, run_feed};
+    let extra = Mutex::new(Some(tasks(5, 1).split_off(2)));
+    let order = Mutex::new(Vec::new());
+    let feed = Feed {
+        global: 2,
+        per_host: 2,
+        tick: std::time::Duration::from_millis(5),
+        linger: std::time::Duration::ZERO,
+    };
+    let results = run_feed(
+        tasks(2, 1),
+        &feed,
+        |id| i32::try_from(id.0).unwrap_or_default(),
+        |known| {
+            let mut extra = extra
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut fresh = extra.take().unwrap_or_default();
+            fresh.retain(|task| !known(task.job));
+            fresh
+        },
+        |value, _| {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            order
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(value);
+            value
+        },
+    )?;
+    assert_eq!(results.len(), 5);
+    let mut seen = order
+        .into_inner()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    seen.sort_unstable();
+    assert_eq!(seen, [0, 1, 2, 3, 4]);
+    let rounds = Mutex::new(0);
+    let duplicate = run_feed(
+        tasks(2, 1),
+        &feed,
+        |_| 0,
+        |known| {
+            let mut rounds = rounds
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            *rounds += 1;
+            let mut fresh = if *rounds == 1 {
+                tasks(2, 1)
+            } else {
+                Vec::new()
+            };
+            fresh.retain(|task| !known(task.job));
+            fresh
+        },
+        |value, _| {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            value
+        },
+    )?;
+    assert_eq!(duplicate.len(), 2);
+    Ok(())
+}
+
+#[test]
+fn idle_feed_lingers_for_late_jobs() -> Result<(), Error> {
+    use jd_download::parallel::{Feed, run_feed};
+    let feed = Feed {
+        global: 1,
+        per_host: 1,
+        tick: std::time::Duration::from_millis(5),
+        linger: std::time::Duration::from_millis(200),
+    };
+    let started = std::time::Instant::now();
+    let late = Mutex::new(Some(tasks(2, 1).split_off(1)));
+    let results = run_feed(
+        Vec::new(),
+        &feed,
+        |_| 0,
+        |_| {
+            if started.elapsed() < std::time::Duration::from_millis(60) {
+                return Vec::new();
+            }
+            late.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take()
+                .unwrap_or_default()
+        },
+        |value, _| value,
+    )?;
+    assert_eq!(results, [(JobId(1), 1)]);
+    assert!(started.elapsed() >= std::time::Duration::from_millis(250));
+    Ok(())
+}

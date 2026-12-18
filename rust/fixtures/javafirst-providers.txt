@@ -1,0 +1,22 @@
+FilesterCases policy domains=filester.me,filester.si,filester.sh,filester.gg linkID=filester.me://Abc1234 resume=true chunks=-4 maxFree=2147483647
+FilesterCases info Abc1234 status=TRUE name=demo.bin size=2500 sha256=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+FilesterCases info Missing1 error=PluginException:null
+FilesterCases crawl https://filester.me/f/0123456789abcdef -> https://filester.me/d/FileOne1 name=one.bin size=100 path=My Folder & Files pkg=My Folder & Files|filester://folder/0123456789abcdef
+FilesterCases crawl https://filester.me/f/0123456789abcdef -> https://filester.me/f/fedcba9876543210 name=null size=-1 path=My Folder & Files pkg=-
+FilesterCases crawl https://filester.me/f/0123456789abcdef -> https://filester.me/d/FileTwo2 name=two.bin size=200 path=My Folder & Files pkg=My Folder & Files|filester://folder/0123456789abcdef
+FilesterCases crawl https://filester.me/f/1111111111111111 error=DecrypterRetryException:null
+FilesterCases crawl https://filester.me/f/2222222222222222 error=PluginException:null
+PixeldrainCases policy domains=pixeldrain.com,pixeldrain.net,pixeldra.in,pixeldrain.nl,pixeldrain.biz,pixeldrain.tech,pixeldrain.dev uLinkID=pixeldrain.com://File0001 fsLinkID=pixeldrain.com://Dir12345/one.bin uResume=true uChunks=1 fsChunks=0 maxFree=5
+PixeldrainCases info File0001 status=TRUE name=alpha.bin size=1024 sha256=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa captcha=false limited=false
+PixeldrainCases info FileCap1 status=TRUE name=cap.bin size=128 sha256=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa captcha=true limited=true
+PixeldrainCases info FileAbuse error=PluginException:null
+PixeldrainCases info FileMiss error=PluginException:null
+PixeldrainCases crawl https://pixeldrain.com/l/List1 -> https://pixeldrain.com/u/File0001 name=alpha.bin size=1024 sha256=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa path=null pkg=Sample Album content=https://pixeldrain.com/l/List1#item=0
+PixeldrainCases crawl https://pixeldrain.com/l/List1 -> https://pixeldrain.com/u/File0002 name=beta.bin size=2048 sha256=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb path=null pkg=Sample Album content=https://pixeldrain.com/l/List1#item=1
+PixeldrainCases crawl https://pixeldrain.com/l/List1#item=1 -> https://pixeldrain.com/u/File0002 name=beta.bin size=2048 sha256=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb path=null pkg=Sample Album content=https://pixeldrain.com/l/List1#item=1
+PixeldrainCases crawl https://pixeldrain.com/l/ListNoTitle -> https://pixeldrain.com/u/File0003 name=gamma.bin size=512 sha256=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa path=null pkg=ListNoTitle content=https://pixeldrain.com/l/ListNoTitle#item=0
+PixeldrainCases crawl https://pixeldrain.com/l/EmptyList error=DecrypterRetryException:null
+PixeldrainCases crawl https://pixeldrain.com/l/MissingList error=PluginException:null
+PixeldrainCases crawl https://pixeldrain.com/d/Dir12345 -> https://pixeldrain.com/api/filesystem/Dir12345/one.bin name=one.bin size=300 sha256=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa path=RootName pkg=RootName content=null
+PixeldrainCases crawl https://pixeldrain.com/d/Dir12345 -> https://pixeldrain.com/d/Dir12345/sub name=null size=-1 sha256=null path=null pkg=- content=null
+PixeldrainCases crawl https://pixeldrain.com/d/Dir12345/solo.bin -> https://pixeldrain.com/api/filesystem/Dir12345/solo.bin name=solo.bin size=400 sha256=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb path=RootName pkg=RootName content=null

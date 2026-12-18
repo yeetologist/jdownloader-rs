@@ -64,7 +64,9 @@ fn parse(value: &str, base: Option<&Url>) -> Option<Url> {
     {
         return None;
     }
-    url.set_fragment(None);
+    if !crate::pixeldrain::has_selected_item(&url) && !crate::pixeldrain::is_alt_album(&url) {
+        url.set_fragment(None);
+    }
     Some(url)
 }
 

@@ -242,15 +242,11 @@ impl App {
     }
 
     fn drop_file(&mut self, path: &Path) {
-        if !self.model.idle() {
-            self.shell.status = Some(Err(Error::Drop));
-            return;
-        }
-        let result =
-            ingest(path).and_then(|text| merge(&self.model.input, &text).ok_or(Error::Drop));
+        let result = ingest(path)
+            .and_then(|text| merge(&self.model.input, &text).ok_or(Error::Drop))
+            .and_then(|merged| self.model.set_input(merged).map_err(|_| Error::Drop));
         self.shell.status = Some(match result {
-            Ok(merged) => {
-                self.model.input = merged;
+            Ok(()) => {
                 self.model.error = None;
                 self.model.tab = Tab::Links;
                 let name = path
@@ -396,7 +392,13 @@ mod tests {
         let (mut app, _) = App::boot(cli.clone());
         let busy = dir.path().join("busy.txt");
         fs::write(&busy, "https://d.example/").unwrap();
+        app.model.running = true;
         let _ = app.shell_update(Msg::Dropped(busy));
+        assert!(matches!(app.shell.status, Some(Ok(_))));
+        assert!(app.model.editor.text().contains("d.example"));
+        let large = dir.path().join("large.txt");
+        fs::write(&large, "x".repeat(crate::model::INPUT_LIMIT)).unwrap();
+        let _ = app.shell_update(Msg::Dropped(large));
         assert_eq!(app.shell.status, Some(Err(Error::Drop)));
         app.model.work = crate::model::Work::Idle;
         let file = dir.path().join("in.html");

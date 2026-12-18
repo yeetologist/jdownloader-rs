@@ -71,6 +71,28 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 pub fn check(url: &Url) -> Result<Metadata, Error> {
+    if crate::pixeldrain::is_entry(url) {
+        let file = crate::pixeldrain::File::resolve(url).map_err(|_| Error::Fetch)?;
+        if !file.is_filesystem() {
+            return Ok(Metadata {
+                status: StatusCode::OK,
+                available: true,
+                length: file.size(),
+                content_type: None,
+                filename: file.name().filter(|n| safe_name(n)).map(str::to_owned),
+            });
+        }
+    }
+    if crate::filester::is_file(url) {
+        let file = crate::filester::File::resolve(url).map_err(|_| Error::Fetch)?;
+        return Ok(Metadata {
+            status: StatusCode::OK,
+            available: true,
+            length: file.size(),
+            content_type: None,
+            filename: file.name().filter(|n| safe_name(n)).map(str::to_owned),
+        });
+    }
     let plan = Direct
         .resolve(url, &CancelToken::default())
         .map_err(|_| Error::InvalidUrl)?;
@@ -90,6 +112,12 @@ fn inspect(url: &Url, filename: Option<String>) -> Result<Metadata, Error> {
     let response = if crate::gofile::is_entry(url).map_err(|_| Error::InvalidUrl)? {
         let file = crate::gofile::File::resolve(url).map_err(|_| Error::Fetch)?;
         Session::new().and_then(|session| session.get_gofile(&file, &headers))
+    } else if crate::pixeldrain::is_entry(url) {
+        let file = crate::pixeldrain::File::resolve(url).map_err(|_| Error::Fetch)?;
+        Session::new().and_then(|session| session.get_pixeldrain(&file, &headers))
+    } else if crate::filester::is_file(url) {
+        let file = crate::filester::File::resolve(url).map_err(|_| Error::Fetch)?;
+        Session::new().and_then(|session| session.get_filester(&file, &headers))
     } else {
         Session::new().and_then(|mut session| session.get(url.as_str(), &headers))
     };

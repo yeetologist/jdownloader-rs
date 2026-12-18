@@ -64,6 +64,48 @@ pub enum Error {
     GoFilePage,
     #[error("GoFile flagged this file as malicious. JDownloader refuses it by default.")]
     GoFileFlagged,
+    #[error("Pixeldrain did not respond successfully. Check your connection and retry.")]
+    PixeldrainRequest,
+    #[error("Pixeldrain returned unsupported or oversized file details.")]
+    PixeldrainInvalid,
+    #[error("This Pixeldrain file or list is unavailable or removed.")]
+    PixeldrainMissing,
+    #[error("This Pixeldrain list or folder is empty.")]
+    PixeldrainEmpty,
+    #[error("Pixeldrain rate or transfer limit reached. Wait before retrying.")]
+    PixeldrainRateLimited,
+    #[error("Pixeldrain requires CAPTCHA verification in a browser before downloading.")]
+    PixeldrainCaptcha,
+    #[error("This Pixeldrain folder exceeds the import limits. Try a smaller subfolder.")]
+    PixeldrainLimit,
+    #[error(
+        "Paste a Pixeldrain /l/, /d/ or album link into LinkGrabber and choose Grab all or Grab selected."
+    )]
+    PixeldrainPage,
+    #[error("The requested Pixeldrain album item index is out of range.")]
+    PixeldrainInvalidIndex,
+    #[error("Pixeldrain API is unreachable or blocked on supported domains.")]
+    PixeldrainBlocked,
+    #[error("Filester did not respond successfully. Check your connection and retry.")]
+    FilesterRequest,
+    #[error("Filester returned unsupported or oversized page details.")]
+    FilesterInvalid,
+    #[error("This Filester file or folder was not found.")]
+    FilesterMissing,
+    #[error(
+        "Filester password missing or incorrect. Set JD_FILESTER_PASSWORD and restart the app."
+    )]
+    FilesterPassword,
+    #[error("This Filester folder is empty.")]
+    FilesterEmpty,
+    #[error("Filester is limiting requests. Wait before retrying.")]
+    FilesterRateLimited,
+    #[error("Filester file download is temporarily unavailable. Retry later.")]
+    FilesterUnavailable,
+    #[error("This Filester folder exceeds the import limits. Try a smaller subfolder.")]
+    FilesterLimit,
+    #[error("Paste a Filester /f/ folder into LinkGrabber and choose Grab all.")]
+    FilesterPage,
     #[error(
         "No supported direct file link found on the Bunkr page. Try a direct file URL instead."
     )]
@@ -127,6 +169,25 @@ impl Error {
             Some(38) => Self::GoFileLimit,
             Some(39) => Self::GoFilePage,
             Some(40) => Self::GoFileFlagged,
+            Some(41) => Self::PixeldrainRequest,
+            Some(42) => Self::PixeldrainInvalid,
+            Some(43) => Self::PixeldrainMissing,
+            Some(44) => Self::PixeldrainEmpty,
+            Some(45) => Self::PixeldrainRateLimited,
+            Some(46) => Self::PixeldrainCaptcha,
+            Some(47) => Self::PixeldrainLimit,
+            Some(48) => Self::PixeldrainPage,
+            Some(49) => Self::PixeldrainInvalidIndex,
+            Some(50) => Self::PixeldrainBlocked,
+            Some(51) => Self::FilesterRequest,
+            Some(52) => Self::FilesterInvalid,
+            Some(53) => Self::FilesterMissing,
+            Some(54) => Self::FilesterPassword,
+            Some(55) => Self::FilesterEmpty,
+            Some(56) => Self::FilesterRateLimited,
+            Some(57) => Self::FilesterUnavailable,
+            Some(58) => Self::FilesterLimit,
+            Some(59) => Self::FilesterPage,
             _ => self,
         }
     }
@@ -422,6 +483,14 @@ impl Cli {
                         .await?
                 }
             },
+            Command::FetchSelected => {
+                self.call(
+                    &["grab", "-", "--expand", "--selected"],
+                    Some(&input),
+                    Error::Grab,
+                )
+                .await?
+            }
             Command::Promote(id) => self.promote(&["add-link", &id.to_string()]).await?,
             Command::PromoteAll => self.promote(&["add-links", "all"]).await?,
             Command::Clear => {
@@ -529,6 +598,32 @@ fn page(input: &str) -> Result<Url, Error> {
                     .bytes()
                     .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
         }),
+        Some(host)
+            if matches!(
+                host.strip_prefix("www.").unwrap_or(host),
+                "pixeldrain.com"
+                    | "pixeldrain.net"
+                    | "pixeldra.in"
+                    | "pixeldrain.nl"
+                    | "pixeldrain.biz"
+                    | "pixeldrain.tech"
+                    | "pixeldrain.dev"
+            ) =>
+        {
+            url.path().starts_with("/u/")
+                || url.path().starts_with("/l/")
+                || url.path().starts_with("/d/")
+                || url.path().starts_with("/api/file/")
+                || url.path().starts_with("/api/filesystem/")
+        }
+        Some(host)
+            if matches!(
+                host.strip_prefix("www.").unwrap_or(host),
+                "filester.me" | "filester.si" | "filester.sh" | "filester.gg"
+            ) =>
+        {
+            url.path().starts_with("/d/") || url.path().starts_with("/f/")
+        }
         _ => false,
     };
     if raw.chars().any(char::is_whitespace)
@@ -567,6 +662,25 @@ mod tests {
             assert_eq!(action.diagnostic(Some(38)), Error::GoFileLimit);
             assert_eq!(action.diagnostic(Some(39)), Error::GoFilePage);
             assert_eq!(action.diagnostic(Some(40)), Error::GoFileFlagged);
+            assert_eq!(action.diagnostic(Some(41)), Error::PixeldrainRequest);
+            assert_eq!(action.diagnostic(Some(42)), Error::PixeldrainInvalid);
+            assert_eq!(action.diagnostic(Some(43)), Error::PixeldrainMissing);
+            assert_eq!(action.diagnostic(Some(44)), Error::PixeldrainEmpty);
+            assert_eq!(action.diagnostic(Some(45)), Error::PixeldrainRateLimited);
+            assert_eq!(action.diagnostic(Some(46)), Error::PixeldrainCaptcha);
+            assert_eq!(action.diagnostic(Some(47)), Error::PixeldrainLimit);
+            assert_eq!(action.diagnostic(Some(48)), Error::PixeldrainPage);
+            assert_eq!(action.diagnostic(Some(49)), Error::PixeldrainInvalidIndex);
+            assert_eq!(action.diagnostic(Some(50)), Error::PixeldrainBlocked);
+            assert_eq!(action.diagnostic(Some(51)), Error::FilesterRequest);
+            assert_eq!(action.diagnostic(Some(52)), Error::FilesterInvalid);
+            assert_eq!(action.diagnostic(Some(53)), Error::FilesterMissing);
+            assert_eq!(action.diagnostic(Some(54)), Error::FilesterPassword);
+            assert_eq!(action.diagnostic(Some(55)), Error::FilesterEmpty);
+            assert_eq!(action.diagnostic(Some(56)), Error::FilesterRateLimited);
+            assert_eq!(action.diagnostic(Some(57)), Error::FilesterUnavailable);
+            assert_eq!(action.diagnostic(Some(58)), Error::FilesterLimit);
+            assert_eq!(action.diagnostic(Some(59)), Error::FilesterPage);
             assert_eq!(action.diagnostic(Some(1)), action);
             assert_eq!(action.diagnostic(None), action);
         }
@@ -670,6 +784,11 @@ mod tests {
         assert!(page("https://gofile.io.evil.test/d/Example").is_err());
         assert!(page("https://bunkr.cr/a/test").is_ok());
         assert!(page("https://bunkr.cr/f/test").is_ok());
+        assert!(page("https://pixeldrain.com/u/Abc12345").is_ok());
+        assert!(page("https://pixeldrain.net/l/List1234").is_ok());
+        assert!(page("https://pixeldrain.com/d/Dir12345").is_ok());
+        assert!(page("https://filester.me/d/Abc1234").is_ok());
+        assert!(page("https://filester.gg/f/0123456789abcdef").is_ok());
         for raw in [
             "file.html",
             "https://example.test/a/test",

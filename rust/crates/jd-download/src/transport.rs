@@ -312,6 +312,45 @@ impl Client {
                 .body(serde_json::json!({"id":id.to_string()}).to_string()),
         )
     }
+
+    pub(crate) fn post_form(
+        &self,
+        url: &str,
+        body: String,
+        cookie: Option<HeaderValue>,
+    ) -> io::Result<crate::probe::Response> {
+        let mut req = self
+            .0
+            .http
+            .post(url)
+            .header(
+                http::header::CONTENT_TYPE,
+                "application/x-www-form-urlencoded",
+            )
+            .body(body);
+        if let Some(cookie) = cookie {
+            req = req.header(http::header::COOKIE, cookie);
+        }
+        self.pooled(req)
+    }
+
+    pub(crate) fn post_json(
+        &self,
+        url: &str,
+        body: String,
+        cookie: Option<HeaderValue>,
+    ) -> io::Result<crate::probe::Response> {
+        let mut req = self
+            .0
+            .http
+            .post(url)
+            .header(http::header::CONTENT_TYPE, "application/json")
+            .body(body);
+        if let Some(cookie) = cookie {
+            req = req.header(http::header::COOKIE, cookie);
+        }
+        self.pooled(req)
+    }
 }
 
 async fn stream(

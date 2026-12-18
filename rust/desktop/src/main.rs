@@ -7,6 +7,8 @@ mod inbox;
 mod launch;
 mod layout;
 mod legacy_import;
+#[cfg(test)]
+mod live;
 mod logs;
 mod media;
 mod model;
@@ -70,6 +72,7 @@ struct App {
     model: Model,
     monitor: monitor::Monitor,
     closing: bool,
+    stale: bool,
 }
 
 #[derive(Clone)]
@@ -87,11 +90,13 @@ enum Message {
     Table(table::Msg),
     Select(Tab),
     Input(String),
+    Edit(iced::widget::text_editor::Action),
     Paste,
     Refresh,
     Loaded(Result<Data, Error>),
     Run(Command),
     Finished(Command, Result<(), Error>),
+    Collected(String, Result<(), Error>),
     Tick,
     Snapshot(Result<Vec<Job>, Error>),
     Close(window::Id),
@@ -121,6 +126,7 @@ impl App {
             model: Model::default(),
             monitor: monitor::Monitor::default(),
             closing: false,
+            stale: false,
         };
         app.table.widths = app.shell.layout.columns;
         let load = app.refresh();
@@ -172,8 +178,10 @@ impl App {
 
     fn refresh(&mut self) -> Task<Message> {
         if !self.model.idle() {
+            self.stale = true;
             return Task::none();
         }
+        self.stale = false;
         self.inbox.reset();
         self.model.work = Work::Loading;
         self.model.confirm_clear = false;
@@ -215,6 +223,34 @@ impl App {
         self.dispatch(message)
     }
 
+    fn input(&mut self, message: Message) -> Task<Message> {
+        let model = &mut self.model;
+        match message {
+            Message::Input(value) => {
+                self.inbox.dismiss();
+                model.confirm_clear = false;
+                model.error = model.set_input(value).err();
+            }
+            Message::Edit(action) => {
+                if action.is_edit() {
+                    self.inbox.dismiss();
+                    model.confirm_clear = false;
+                }
+                model.error = model.edit(action).err();
+            }
+            Message::Paste => {
+                return iced::clipboard::read().map(|value| {
+                    let text = std::sync::Arc::new(value.unwrap_or_default());
+                    Message::Edit(iced::widget::text_editor::Action::Edit(
+                        iced::widget::text_editor::Edit::Paste(text),
+                    ))
+                });
+            }
+            _ => (),
+        }
+        Task::none()
+    }
+
     fn dispatch(&mut self, message: Message) -> Task<Message> {
         let model = &mut self.model;
         match message {
@@ -244,20 +280,8 @@ impl App {
                     return self.activity_update(activity::Msg::Check);
                 }
             }
-            Message::Input(value) if model.idle() => {
-                self.inbox.dismiss();
-                model.confirm_clear = false;
-                if value.len() > 1 << 20 {
-                    model.error = Some(Error::Input);
-                    model.input.clear();
-                } else {
-                    model.input = value;
-                    model.error = None;
-                }
-            }
-            Message::Paste if model.idle() => {
-                return iced::clipboard::read()
-                    .map(|value| Message::Input(value.unwrap_or_default()));
+            message @ (Message::Input(_) | Message::Edit(_) | Message::Paste) => {
+                return self.input(message);
             }
             Message::Refresh if model.idle() => {
                 model.error = None;
@@ -268,22 +292,41 @@ impl App {
                 model.work = Work::Idle;
                 match result {
                     Ok(data) => {
+                        let progress = std::mem::take(&mut model.data.jobs);
                         model.data = data;
+                        if model.running {
+                            keep_progress(&mut model.data.jobs, progress);
+                        }
                         self.inbox.sync_filtered(&model.data.filtered);
                         self.table.reconcile(model);
                     }
                     Err(error) => model.error = Some(error),
                 }
+                if self.stale {
+                    return self.refresh();
+                }
             }
-            Message::Run(command) if model.begin(command) => {
-                let input = if matches!(command, Command::Grab | Command::Fetch) {
-                    model.input.clone()
-                } else {
-                    String::new()
+            Message::Run(command @ (Command::Grab | Command::Fetch | Command::FetchSelected)) => {
+                let Some(input) = model.collect(command) else {
+                    return Task::none();
                 };
                 let cli = self.cli.clone();
                 return Task::perform(
-                    async move { cli.run(command, input).await },
+                    async move {
+                        let result = cli.run(command, input.clone()).await;
+                        (input, result)
+                    },
+                    |(input, result)| Message::Collected(input, result),
+                );
+            }
+            Message::Collected(input, result) => {
+                model.collected(&input, result);
+                return self.refresh();
+            }
+            Message::Run(command) if model.begin(command) => {
+                let cli = self.cli.clone();
+                return Task::perform(
+                    async move { cli.run(command, String::new()).await },
                     move |result| Message::Finished(command, result),
                 );
             }
@@ -300,5 +343,19 @@ impl App {
             _ => (),
         }
         Task::none()
+    }
+}
+
+fn keep_progress(
+    jobs: &mut std::collections::BTreeMap<u64, Job>,
+    old: std::collections::BTreeMap<u64, Job>,
+) {
+    for (id, previous) in old {
+        if let Some(job) = jobs.get_mut(&id)
+            && job.state == previous.state
+        {
+            job.detail = previous.detail;
+            job.progress = previous.progress;
+        }
     }
 }

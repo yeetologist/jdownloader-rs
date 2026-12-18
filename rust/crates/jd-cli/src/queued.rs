@@ -90,7 +90,8 @@ pub async fn run(args: Args) -> Result {
     }
     let root = directory(&args.root)?;
     match &args.command {
-        Command::Daemon => return crate::daemon::run(&root).await,
+        Command::Daemon => return crate::daemon::run(&root, false).await,
+        Command::DaemonAuto => return crate::daemon::run(&root, true).await,
         Command::DaemonStatus => crate::daemon::status(&root, false)?,
         Command::DaemonStop => crate::daemon::status(&root, true)?,
         Command::Serve { port, start } => return serve(&root, *port, *start).await,

@@ -19,7 +19,7 @@ pub const USAGE: &str =
        jd-cli [--state DIR] edit-package NAME [--name NAME] [--folder DIR] [--priority INTEGER]
        jd-cli [--state DIR] remove-package NAME
        jd-cli [--state DIR] unbind JOB_ID
-       jd-cli [--state DIR] daemon|daemon-stop|daemon-status
+       jd-cli [--state DIR] daemon [--auto]|daemon-stop|daemon-status
        jd-cli [--state DIR] serve PORT [--start]
        jd-cli extract ARCHIVE DEST [--password TEXT]... [--existing fail|skip|rename] [--delete-archive]
        jd-cli download-temporary --output PATH < URL_FILE
@@ -85,6 +85,7 @@ pub enum Command {
     RemovePackage(String),
     Unbind(u64),
     Daemon,
+    DaemonAuto,
     DaemonStop,
     DaemonStatus,
     Rules(Vec<OsString>),
@@ -190,7 +191,11 @@ pub fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Args, Error> {
         }
         Some("remove-package") => Command::RemovePackage(text(&mut args)?),
         Some("unbind") => Command::Unbind(job_id(args.next().as_deref())?),
-        Some("daemon") => Command::Daemon,
+        Some("daemon") => match args.next() {
+            None => Command::Daemon,
+            Some(flag) if flag == "--auto" => Command::DaemonAuto,
+            Some(_) => return Err(Error::Usage),
+        },
         Some("daemon-stop") => Command::DaemonStop,
         Some("daemon-status") => Command::DaemonStatus,
         Some("schedule") => Command::Schedule(args.by_ref().collect()),

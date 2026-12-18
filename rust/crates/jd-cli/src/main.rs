@@ -13,6 +13,7 @@ mod mirrors;
 mod queued;
 mod schedule_watch;
 mod schedule_watch_cli;
+mod session;
 mod transfer;
 mod unified;
 use http::{HeaderMap, Response, StatusCode, header};
@@ -84,6 +85,8 @@ enum Error {
         "invalid desktop-settings.json; repair the saved queue defaults before starting the daemon"
     )]
     DaemonSettings,
+    #[error("invalid engine-session.json; remove it to reset the background session")]
+    DaemonSession,
     #[error("queue busy")]
     QueueBusy,
     #[error("one or more downloads failed")]

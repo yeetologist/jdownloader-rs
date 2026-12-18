@@ -133,7 +133,7 @@ impl App {
         let tools = app.update_media(media::Msg::CheckTools);
         let rules = app.load_automation();
         let cli = app.cli.clone();
-        let attach = Task::perform(async move { cli.poll().await }, |r| {
+        let attach = Task::perform(async move { cli.attach().await }, |r| {
             Message::Activity(activity::Msg::Polled(r))
         });
         (app, Task::batch([load, attach, tools, rules]))

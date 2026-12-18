@@ -349,6 +349,36 @@ impl Cli {
         Err(Error::Control)
     }
 
+    pub async fn attach(&self) -> Result<(crate::activity::Worker, Vec<Job>), Error> {
+        let polled = self.poll().await?;
+        if polled.0 != crate::activity::Worker::Stopped {
+            return Ok(polled);
+        }
+        let mut child = self
+            .process(&["daemon", "--auto"], false)
+            .stdout(Stdio::null())
+            .spawn()
+            .map_err(|_| Error::Launch)?;
+        for _ in 0..40 {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            if let Some(status) = child.try_wait().map_err(|_| Error::Pipe)? {
+                return if status.success() {
+                    self.poll().await
+                } else {
+                    Err(Error::Control)
+                };
+            }
+            let status = self.call(&["daemon-status"], None, Error::Control).await?;
+            if status.trim() == "running" {
+                break;
+            }
+        }
+        tokio::spawn(async move {
+            let _ = child.wait().await;
+        });
+        self.poll().await
+    }
+
     pub async fn poll(&self) -> Result<(crate::activity::Worker, Vec<Job>), Error> {
         let worker = crate::activity::Worker::parse(
             &self.call(&["daemon-status"], None, Error::Control).await?,
@@ -1044,6 +1074,42 @@ mod tests {
                 check_worker(&cli).await;
             });
     }
+    #[test]
+    #[ignore = "requires JD_DESKTOP_TEST_CLI pointing at a built jd-cli"]
+    fn boot_restarts_only_a_worker_that_was_running() {
+        use crate::activity::Worker;
+        let dir = tempfile::tempdir().unwrap();
+        let cli = Cli {
+            path: PathBuf::from(env::var_os("JD_DESKTOP_TEST_CLI").unwrap())
+                .canonicalize()
+                .unwrap(),
+            ..Cli::isolated(dir.path())
+        };
+        std::fs::create_dir_all(&cli.state).unwrap();
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(async {
+                assert!(cli.attach().await.unwrap().0 == Worker::Stopped);
+                std::fs::write(
+                    cli.state.join("engine-session.json"),
+                    r#"{"version":1,"running":true,"paused":false,"speed":{"regular_limit":0,"regular_enabled":false,"pause_speed":10240}}"#,
+                )
+                .unwrap();
+                assert!(cli.attach().await.unwrap().0 == Worker::Running);
+                assert!(cli.attach().await.unwrap().0 == Worker::Running);
+                assert!(cli.worker("daemon-stop").await.unwrap() == Worker::Stopping);
+                for _ in 0..100 {
+                    if cli.worker("daemon-status").await.unwrap() == Worker::Stopped {
+                        break;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                }
+                assert!(cli.attach().await.unwrap().0 == Worker::Stopped);
+            });
+    }
+
     async fn check_worker(cli: &Cli) {
         use crate::activity::Worker;
         assert!(cli.worker("daemon-status").await.unwrap() == Worker::Stopped);

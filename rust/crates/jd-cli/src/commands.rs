@@ -8,9 +8,11 @@ use url::Url;
 
 pub const USAGE: &str =
     "Usage: jd-cli [--state DIR] add URL [--output PATH] [--sha256 HEX] [--package NAME]
-       jd-cli [--state DIR] grab FILE|- [--base URL] [--expand] [--selected]
+       jd-cli [--state DIR] grab FILE|- [--base URL] [--expand] [--selected] [--json]
        jd-cli [--state DIR] grab PROVIDER_URL
-       jd-cli [--state DIR] links [SELECTION]
+       jd-cli [--state DIR] links [SELECTION|--json]
+       jd-cli [--state DIR] media-items queue SELECTION [--package NAME]|remove SELECTION|retry SELECTION|playlist SELECTION
+       jd-cli [--state DIR] media-items set ID [--quality Q] [--audio A] [--subtitles LANGS]
        jd-cli [--state DIR] check ID
        jd-cli [--state DIR] add-links SELECTION [--package NAME]
        jd-cli [--state DIR] remove-links SELECTION
@@ -74,8 +76,11 @@ pub enum Command {
         base: Option<Url>,
         expand: bool,
         selected: bool,
+        json: bool,
     },
     Links(Option<String>),
+    LinksJson,
+    MediaItems(Vec<OsString>),
     Check(u64),
     Promote {
         selection: String,
@@ -178,11 +183,14 @@ fn inbox(verb: &str, args: &mut impl Iterator<Item = OsString>) -> Result<Comman
     Ok(match verb {
         "restore-filtered" => Command::RestoreFiltered(text(args)?),
         "clear-filtered" => Command::ClearFiltered,
-        "links" => Command::Links(
-            args.next()
-                .map(|s| s.into_string().map_err(|_| Error::Usage))
-                .transpose()?,
-        ),
+        "links" => match args.next() {
+            Some(flag) if flag == "--json" => Command::LinksJson,
+            other => Command::Links(
+                other
+                    .map(|s| s.into_string().map_err(|_| Error::Usage))
+                    .transpose()?,
+            ),
+        },
         _ => Command::Filtered,
     })
 }
@@ -219,6 +227,7 @@ pub fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Args, Error> {
         Some("extraction") => Command::Extraction(args.by_ref().collect()),
         Some("rules") => Command::Rules(args.by_ref().collect()),
         Some("collection") => Command::Collection(args.by_ref().collect()),
+        Some("media-items") => Command::MediaItems(args.by_ref().collect()),
         Some("serve") => {
             let port = text(&mut args)?.parse().map_err(|_| Error::Usage)?;
             let start = match args.next() {
@@ -294,7 +303,7 @@ fn grab_cmd(args: &mut impl Iterator<Item = OsString>) -> Result<Command, Error>
     } else {
         path_arg(input)?
     };
-    let (mut base, mut expand, mut selected) = (None, false, false);
+    let (mut base, mut expand, mut selected, mut json) = (None, false, false, false);
     while let Some(flag) = args.next() {
         match flag.to_str() {
             Some("--base") if base.is_none() => {
@@ -302,6 +311,7 @@ fn grab_cmd(args: &mut impl Iterator<Item = OsString>) -> Result<Command, Error>
             }
             Some("--expand") if !expand => expand = true,
             Some("--selected") if !selected => selected = true,
+            Some("--json") if !json => json = true,
             _ => return Err(Error::Usage),
         }
     }
@@ -313,6 +323,7 @@ fn grab_cmd(args: &mut impl Iterator<Item = OsString>) -> Result<Command, Error>
         base,
         expand,
         selected,
+        json,
     })
 }
 

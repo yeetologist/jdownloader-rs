@@ -267,6 +267,19 @@ fn parse_playlist_cmd(tail: &[OsString], json: bool) -> Result<MediaCommand, Err
     })
 }
 
+pub(crate) fn subtitles(raw: &str) -> SubtitleOptions {
+    let languages: Vec<String> = raw
+        .split(',')
+        .map(|x| x.trim().to_owned())
+        .filter(|x| !x.is_empty())
+        .collect();
+    SubtitleOptions {
+        enabled: !languages.is_empty(),
+        languages,
+        ..SubtitleOptions::default()
+    }
+}
+
 fn parse_add_cmd(tail: &[OsString], json: bool) -> Result<MediaCommand, Error> {
     let url = first_positional(tail).ok_or(Error::Usage)?;
     let output_dir = PathBuf::from(flag_value(tail, "--output-dir").ok_or(Error::Usage)?);
@@ -276,12 +289,8 @@ fn parse_add_cmd(tail: &[OsString], json: bool) -> Result<MediaCommand, Error> {
     let audio = flag_value(tail, "--audio")
         .and_then(|v| AudioFormat::parse_label(&v))
         .unwrap_or_default();
-    let sub_langs: Vec<String> = flag_value(tail, "--subtitles").map_or_else(Vec::new, |s| {
-        s.split(',')
-            .map(|x| x.trim().to_owned())
-            .filter(|x| !x.is_empty())
-            .collect()
-    });
+    let sub_langs: Vec<String> =
+        flag_value(tail, "--subtitles").map_or_else(Vec::new, |s| subtitles(&s).languages);
     let subtitles = SubtitleOptions {
         enabled: !sub_langs.is_empty(),
         languages: sub_langs,
@@ -611,7 +620,7 @@ async fn run_list_media(root: &Path, json: bool) -> Result<(), Error> {
     Ok(())
 }
 
-async fn run_add_media(
+pub(crate) async fn run_add_media(
     root: &Path,
     suite: &ToolSuite,
     args: AddMediaArgs,

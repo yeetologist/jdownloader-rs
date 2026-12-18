@@ -90,6 +90,10 @@ pub async fn run(args: Args) -> Result {
             let root = directory(&args.root)?;
             return crate::collection_cli::run(&root, collection_args.clone()).await;
         }
+        Command::MediaItems(items_args) => {
+            let root = directory(&args.root)?;
+            return crate::grabber::media_items(&root, items_args).await;
+        }
         _ => (),
     }
     let root = directory(&args.root)?;
@@ -163,6 +167,7 @@ fn shared(command: &Command) -> bool {
         Command::RemotePage(_)
             | Command::Grab { .. }
             | Command::Links(_)
+            | Command::LinksJson
             | Command::Filtered
             | Command::RestoreFiltered(_)
             | Command::ClearFiltered
@@ -198,51 +203,97 @@ pub(crate) async fn locked_with(root: &Path, command: Command, global: Control) 
     dispatch(root, command, global, held).await
 }
 
+async fn remote_page(root: &Path, url: Url) -> Result {
+    let batch = &mut crate::grabber::Batch::default();
+    if jd_download::gofile::is_share(&url) {
+        return collect(
+            root,
+            shared_folder(&url, batch)?,
+            &mut crate::grabber::Batch::default(),
+        )
+        .await;
+    }
+    if jd_download::pixeldrain::is_expandable(&url) {
+        return collect(
+            root,
+            pixeldrain_items(&url, jd_download::pixeldrain::Selection::Selected)?,
+            batch,
+        )
+        .await;
+    }
+    if jd_download::pixeldrain::is_entry(&url) {
+        let canon = jd_download::pixeldrain::canonical(&url).unwrap_or(url);
+        return collect(
+            root,
+            vec![canon.into()],
+            &mut crate::grabber::Batch::default(),
+        )
+        .await;
+    }
+    if jd_download::cyberfile::is_collection(&url) {
+        let (entries, partial) = cyberfile_items(&url)?;
+        remember_cyberfile(root, &entries).await?;
+        collect(
+            root,
+            entries.into_iter().map(Collected::from).collect(),
+            &mut crate::grabber::Batch::default(),
+        )
+        .await?;
+        return partial.map_or(Ok(()), Err);
+    }
+    if jd_download::cyberfile::is_file(&url) {
+        let canon = jd_download::cyberfile::canonical(&url).unwrap_or(url);
+        return collect(
+            root,
+            vec![canon.into()],
+            &mut crate::grabber::Batch::default(),
+        )
+        .await;
+    }
+    if jd_download::filester::is_folder(&url) {
+        return collect(
+            root,
+            filester_items(&url)?,
+            &mut crate::grabber::Batch::default(),
+        )
+        .await;
+    }
+    if jd_download::filester::is_file(&url) {
+        let canon = jd_download::filester::canonical(&url).unwrap_or(url);
+        return collect(
+            root,
+            vec![canon.into()],
+            &mut crate::grabber::Batch::default(),
+        )
+        .await;
+    }
+    if grab::is_file_page(&url) {
+        return collect(
+            root,
+            vec![resolve_page(url)?.stored.into()],
+            &mut crate::grabber::Batch::default(),
+        )
+        .await;
+    }
+    collect(
+        root,
+        plain(album_links(&url)?),
+        &mut crate::grabber::Batch::default(),
+    )
+    .await
+}
+
 async fn inbox(root: &Path, command: Command) -> Result {
     match command {
-        Command::RemotePage(url) => {
-            if jd_download::gofile::is_share(&url) {
-                return collect(root, shared_folder(&url)?).await;
-            }
-            if jd_download::pixeldrain::is_expandable(&url) {
-                return collect(
-                    root,
-                    pixeldrain_items(&url, jd_download::pixeldrain::Selection::Selected)?,
-                )
-                .await;
-            }
-            if jd_download::pixeldrain::is_entry(&url) {
-                let canon = jd_download::pixeldrain::canonical(&url).unwrap_or(url);
-                return collect(root, vec![canon.into()]).await;
-            }
-            if jd_download::cyberfile::is_collection(&url) {
-                let (entries, partial) = cyberfile_items(&url)?;
-                remember_cyberfile(root, &entries).await?;
-                collect(root, entries.into_iter().map(Collected::from).collect()).await?;
-                return partial.map_or(Ok(()), Err);
-            }
-            if jd_download::cyberfile::is_file(&url) {
-                let canon = jd_download::cyberfile::canonical(&url).unwrap_or(url);
-                return collect(root, vec![canon.into()]).await;
-            }
-            if jd_download::filester::is_folder(&url) {
-                return collect(root, filester_items(&url)?).await;
-            }
-            if jd_download::filester::is_file(&url) {
-                let canon = jd_download::filester::canonical(&url).unwrap_or(url);
-                return collect(root, vec![canon.into()]).await;
-            }
-            if grab::is_file_page(&url) {
-                return collect(root, vec![resolve_page(url)?.stored.into()]).await;
-            }
-            collect(root, plain(album_links(&url)?)).await
-        }
+        Command::RemotePage(url) => remote_page(root, url).await,
         Command::Grab {
             input,
             base,
             expand,
             selected,
-        } => grab_file(root, &input, base.as_ref(), expand, selected).await,
+            json,
+        } => grab_file(root, &input, base.as_ref(), (expand, selected, json)).await,
+        Command::LinksJson => crate::grabber::links_json(root).await,
         Command::Links(selection) => {
             let urls = links(root).await?;
             let ids = match selection {
@@ -259,8 +310,10 @@ async fn inbox(root: &Path, command: Command) -> Result {
         }
         Command::RemoveLinks(spec) => {
             let inbox = Inbox::open(&root.join("links.db")).await?;
-            let ids = bulk::select(&inbox.list().await?, &spec)?;
+            let urls = inbox.list().await?;
+            let ids = bulk::select(&urls, &spec)?;
             bulk::remove(&inbox, &ids).await?;
+            forget_meta(root, &urls, &ids).await?;
             println!("Removed {} links", ids.len());
             Ok(())
         }
@@ -1390,13 +1443,19 @@ fn stored_page(url: &Url) -> Option<Url> {
     grab::canonical(url).filter(grab::is_file_page)
 }
 
-async fn grab_file(
-    root: &Path,
-    input: &Path,
-    base: Option<&Url>,
-    expand: bool,
-    selected: bool,
-) -> Result {
+async fn forget_meta(root: &Path, urls: &[Url], ids: &[u64]) -> Result {
+    if let Some(store) = jd_download::linkmeta::MetaStore::existing(root).await? {
+        let gone: Vec<String> = ids
+            .iter()
+            .filter_map(|id| link(urls, *id).ok())
+            .map(|u| u.as_str().to_owned())
+            .collect();
+        store.remove(&gone).await?;
+    }
+    Ok(())
+}
+
+fn read_input(input: &Path) -> Result<String> {
     let source: Box<dyn Read> = if input == Path::new("-") {
         Box::new(io::stdin())
     } else {
@@ -1404,12 +1463,30 @@ async fn grab_file(
     };
     let mut text = String::new();
     source.take((1 << 20) + 1).read_to_string(&mut text)?;
+    Ok(text)
+}
+
+async fn grab_file(
+    root: &Path,
+    input: &Path,
+    base: Option<&Url>,
+    (expand, selected, json): (bool, bool, bool),
+) -> Result {
+    let text = read_input(input)?;
+    let mut batch = crate::grabber::Batch::default();
+    if let Some(share) = base.filter(|u| jd_download::gofile::is_share(u)) {
+        let items = saved_gofile(share, &text, &mut batch)?;
+        collect(root, items, &mut batch).await?;
+        return if json { batch.emit() } else { Ok(()) };
+    }
     let urls = match base {
         Some(url) if grab::is_album(url) || grab::is_file_page(url) => page_links(url, &text)?,
         _ => grab::extract(&text, base)?,
     };
     if !expand {
-        return collect(root, plain(urls)).await;
+        batch.media_offline_skipped = crate::grabber::media_candidates(&text).len();
+        collect(root, plain(urls), &mut batch).await?;
+        return if json { batch.emit() } else { Ok(()) };
     }
     let selection = if selected {
         jd_download::pixeldrain::Selection::Selected
@@ -1418,35 +1495,101 @@ async fn grab_file(
     };
     let mut crawled = Vec::new();
     let mut partial = None;
-    let gathered = crate::unified::gather(urls, |kind, url| match kind {
-        crate::unified::Kind::CyberfileCollection => {
-            let (entries, failed) = cyberfile_items(url)?;
-            partial = partial.take().or(failed);
-            let items = entries.iter().cloned().map(Collected::from).collect();
-            crawled.extend(entries);
-            Ok(items)
+    let mut expanded = Vec::new();
+    let gathered = crate::unified::gather(urls, |kind, url| {
+        let found = match kind {
+            crate::unified::Kind::CyberfileCollection => {
+                cyberfile_items(url).map(|(entries, failed)| {
+                    partial = partial.take().or(failed);
+                    let items = entries.iter().cloned().map(Collected::from).collect();
+                    crawled.extend(entries);
+                    items
+                })
+            }
+            crate::unified::Kind::GoFileShare => shared_folder(url, &mut batch),
+            crate::unified::Kind::PixeldrainList
+            | crate::unified::Kind::PixeldrainAltAlbum
+            | crate::unified::Kind::PixeldrainDir => pixeldrain_items(url, selection),
+            crate::unified::Kind::FilesterFolder => filester_items(url),
+            _ => album_links(url).map(plain),
+        };
+        match found {
+            Ok(items) => {
+                expanded.push(url.clone());
+                Ok(items)
+            }
+            Err(error) => {
+                batch.fail(url, &error);
+                partial.get_or_insert(error);
+                Ok::<_, Error>(vec![failed_folder(url, &batch)])
+            }
         }
-        crate::unified::Kind::GoFileShare => shared_folder(url),
-        crate::unified::Kind::PixeldrainList
-        | crate::unified::Kind::PixeldrainAltAlbum
-        | crate::unified::Kind::PixeldrainDir => pixeldrain_items(url, selection),
-        crate::unified::Kind::FilesterFolder => filester_items(url),
-        _ => Ok(plain(album_links(url)?)),
     });
-    println!("{}", gathered.summary);
+    if !json {
+        println!("{}", gathered.summary);
+    }
     remember_cyberfile(root, &crawled).await?;
-    collect(root, gathered.urls).await?;
+    collect(root, gathered.urls, &mut batch).await?;
+    replace_stale(root, &expanded, &mut batch).await?;
+    crate::grabber::stage_media(root, &crate::grabber::media_candidates(&text), &mut batch).await?;
+    if json {
+        batch.emit()?;
+    }
     gathered.failure.or(partial).map_or(Ok(()), Err)
+}
+
+fn failed_folder(url: &Url, batch: &crate::grabber::Batch) -> Collected {
+    let mut meta = jd_download::linkmeta::Meta::listed(
+        jd_download::collection::ProviderKind::detect(url).label(),
+        None,
+        None,
+    )
+    .with_source(url);
+    meta.availability = jd_download::linkmeta::Availability::Error;
+    meta.reason = batch.failures.last().map(|f| f.reason.clone());
+    Collected {
+        url: url.clone(),
+        folder: None,
+        meta: Some(meta),
+    }
+}
+
+async fn replace_stale(root: &Path, expanded: &[Url], batch: &mut crate::grabber::Batch) -> Result {
+    if expanded.is_empty() {
+        return Ok(());
+    }
+    let inbox = Inbox::open(&root.join("links.db")).await?;
+    let urls = inbox.list().await?;
+    let wanted: std::collections::HashSet<String> = expanded
+        .iter()
+        .map(|u| u.as_str().trim_end_matches('/').to_owned())
+        .collect();
+    let ids: Vec<u64> = (1u64..)
+        .zip(&urls)
+        .filter(|(_, u)| wanted.contains(u.as_str().trim_end_matches('/')))
+        .map(|(id, _)| id)
+        .collect();
+    if !ids.is_empty() {
+        bulk::remove(&inbox, &ids).await?;
+        forget_meta(root, &urls, &ids).await?;
+        batch.replaced += ids.len();
+    }
+    Ok(())
 }
 
 pub(crate) struct Collected {
     url: Url,
     folder: Option<String>,
+    meta: Option<jd_download::linkmeta::Meta>,
 }
 
 impl From<Url> for Collected {
     fn from(url: Url) -> Self {
-        Self { url, folder: None }
+        Self {
+            url,
+            folder: None,
+            meta: None,
+        }
     }
 }
 
@@ -1460,14 +1603,79 @@ fn plain(urls: Vec<Url>) -> Vec<Collected> {
     urls.into_iter().map(Collected::from).collect()
 }
 
-fn shared_folder(url: &Url) -> Result<Vec<Collected>> {
-    Ok(jd_download::gofile::collect(url)?
+fn folder_of(folder: &[String]) -> Option<String> {
+    (!folder.is_empty()).then(|| folder.join("/"))
+}
+
+fn shared_folder(url: &Url, batch: &mut crate::grabber::Batch) -> Result<Vec<Collected>> {
+    let crawl = jd_download::gofile::collect_partial(url)?;
+    let source = jd_download::linkmeta::safe_source(url).unwrap_or_default();
+    for (path, error) in &crawl.failures {
+        batch.failures.push(crate::grabber::Failure {
+            source: source.clone(),
+            reason: format!("subfolder {}: {error}", path.join("/")),
+        });
+    }
+    batch.folders.push(crate::grabber::Folder {
+        source,
+        files: crawl.entries.len(),
+        failed_subfolders: crawl.failures.len(),
+    });
+    Ok(gofile_collected(url, crawl.entries))
+}
+
+fn saved_gofile(
+    share: &Url,
+    text: &str,
+    batch: &mut crate::grabber::Batch,
+) -> Result<Vec<Collected>> {
+    use jd_download::linkmeta::Meta;
+    let saved = jd_download::gofile::parse_listing(share, text)?;
+    batch.folders.push(crate::grabber::Folder {
+        source: jd_download::linkmeta::safe_source(share).unwrap_or_default(),
+        files: saved.entries.len(),
+        failed_subfolders: 0,
+    });
+    let mut items = gofile_collected(share, saved.entries);
+    for (url, path) in saved.subfolders {
+        let mut meta = Meta::listed("gofile", None, None)
+            .with_folder(&path)
+            .with_source(&url);
+        meta.reason = Some(
+            "Subfolder is not part of the saved listing. Use Expand folder to crawl it online."
+                .to_owned(),
+        );
+        items.push(Collected {
+            url,
+            folder: None,
+            meta: Some(meta),
+        });
+    }
+    Ok(items)
+}
+
+fn gofile_collected(share: &Url, entries: Vec<jd_download::gofile::Entry>) -> Vec<Collected> {
+    entries
         .into_iter()
-        .map(|entry| Collected {
-            folder: (!entry.folder.is_empty()).then(|| entry.folder.join("/")),
-            url: entry.stored,
+        .map(|entry| {
+            let mut meta = jd_download::linkmeta::Meta::listed(
+                "gofile",
+                Some(entry.name),
+                entry.size.filter(|s| *s > 0),
+            )
+            .with_folder(&entry.folder)
+            .with_source(share)
+            .with_checksum("md5", entry.md5.as_deref())
+            .online();
+            meta.provider_id = Some(entry.id);
+            meta.flagged = entry.flagged;
+            Collected {
+                folder: folder_of(&entry.folder),
+                url: entry.stored,
+                meta: Some(meta),
+            }
         })
-        .collect())
+        .collect()
 }
 
 fn pixeldrain_items(
@@ -1476,18 +1684,35 @@ fn pixeldrain_items(
 ) -> Result<Vec<Collected>> {
     Ok(jd_download::pixeldrain::collect(url, selection)?
         .into_iter()
-        .map(|entry| Collected {
-            folder: (!entry.folder.is_empty()).then(|| entry.folder.join("/")),
-            url: entry.stored,
+        .map(|entry| {
+            let mut meta = jd_download::linkmeta::Meta::listed(
+                "pixeldrain",
+                Some(entry.name),
+                entry.size.filter(|s| *s > 0),
+            )
+            .with_folder(&entry.folder)
+            .with_source(url)
+            .with_checksum("sha256", entry.sha256.as_deref())
+            .online();
+            meta.flagged = entry.abused;
+            Collected {
+                folder: folder_of(&entry.folder),
+                url: entry.stored,
+                meta: Some(meta),
+            }
         })
         .collect())
 }
 
 impl From<jd_download::cyberfile::Entry> for Collected {
     fn from(entry: jd_download::cyberfile::Entry) -> Self {
+        let meta = jd_download::linkmeta::Meta::listed("cyberfile", entry.name, entry.size)
+            .with_folder(&entry.folder)
+            .online();
         Self {
-            folder: (!entry.folder.is_empty()).then(|| entry.folder.join("/")),
+            folder: folder_of(&entry.folder),
             url: entry.stored,
+            meta: Some(meta),
         }
     }
 }
@@ -1550,14 +1775,26 @@ async fn remember_cyberfile(root: &Path, entries: &[jd_download::cyberfile::Entr
 fn filester_items(url: &Url) -> Result<Vec<Collected>> {
     Ok(jd_download::filester::collect(url)?
         .into_iter()
-        .map(|entry| Collected {
-            folder: (!entry.folder.is_empty()).then(|| entry.folder.join("/")),
-            url: entry.stored,
+        .map(|entry| {
+            let meta = jd_download::linkmeta::Meta::listed(
+                "filester",
+                Some(entry.name),
+                entry.size.filter(|s| *s > 0),
+            )
+            .with_folder(&entry.folder)
+            .with_source(url)
+            .with_checksum("sha256", entry.sha256.as_deref())
+            .online();
+            Collected {
+                folder: folder_of(&entry.folder),
+                url: entry.stored,
+                meta: Some(meta),
+            }
         })
         .collect())
 }
 
-async fn collect(root: &Path, items: Vec<Collected>) -> Result {
+async fn collect(root: &Path, items: Vec<Collected>, batch: &mut crate::grabber::Batch) -> Result {
     let registry = commands::registry()?;
     let rules = collection::Rules::load(root).await?;
     let _guard = collection::Guard::acquire(root, collection::FILTERED_LOCK_NAME)?;
@@ -1567,7 +1804,9 @@ async fn collect(root: &Path, items: Vec<Collected>) -> Result {
     let inbox = Inbox::open(&root.join("links.db")).await?;
     let mut duplicates = 0;
     let mut pending = Vec::new();
+    let mut metas = Vec::new();
     for item in items {
+        let meta = item.meta;
         let resolved_url = if jd_download::pixeldrain::is_alt_album(&item.url)
             || jd_download::pixeldrain::has_selected_item(&item.url)
         {
@@ -1594,8 +1833,14 @@ async fn collect(root: &Path, items: Vec<Collected>) -> Result {
                 continue;
             }
         }
+        if let Some(meta) = meta {
+            metas.push((plan.url.as_str().to_owned(), meta));
+        }
         match crate::collection_cli::classify(&seen, &plan.url) {
-            crate::collection_cli::Classified::InInbox => continue,
+            crate::collection_cli::Classified::InInbox => {
+                batch.refreshed += 1;
+                continue;
+            }
             crate::collection_cli::Classified::Duplicate(entry) => {
                 eprintln!(
                     "duplicate {}: {}",
@@ -1626,6 +1871,10 @@ async fn collect(root: &Path, items: Vec<Collected>) -> Result {
         pending.push((plan.url, item.folder));
     }
     let count = inbox.insert_many(&pending).await?;
+    remember_listing(root, &metas).await?;
+    batch.added += count;
+    batch.duplicates += duplicates;
+    batch.filtered += filtered.len() - before;
     println!("Collected {count} new links");
     if duplicates > 0 {
         println!("Duplicates {duplicates} moved to filtered links");
@@ -1633,6 +1882,43 @@ async fn collect(root: &Path, items: Vec<Collected>) -> Result {
     if filtered.len() != before {
         collection::save_filtered(root, &filtered)?;
         println!("Filtered {} links", filtered.len() - before);
+    }
+    Ok(())
+}
+
+async fn remember_listing(root: &Path, metas: &[(String, jd_download::linkmeta::Meta)]) -> Result {
+    use jd_download::linkmeta::{Availability, FILE, MetaStore};
+    if metas.is_empty() {
+        return Ok(());
+    }
+    MetaStore::open(&root.join(FILE))
+        .await?
+        .put_many(metas)
+        .await?;
+    let listed: Vec<_> = metas
+        .iter()
+        .filter(|(_, m)| m.availability == Availability::Online && m.provider != "cyberfile")
+        .collect();
+    if listed.is_empty() {
+        return Ok(());
+    }
+    let store = collection::facts(root).await?;
+    for (url, meta) in listed {
+        let known = jd_download::collection::facts::Facts {
+            filename: meta.name.clone(),
+            size: meta.size,
+            available: true,
+            sha256: meta
+                .checksum
+                .as_ref()
+                .filter(|c| c.kind == "sha256")
+                .map(|c| c.hex.clone()),
+            checked_at: meta.discovered_ms / 1000,
+        };
+        store
+            .record(url, &known)
+            .await
+            .map_err(|e| io::Error::other(e.to_string()))?;
     }
     Ok(())
 }

@@ -70,6 +70,19 @@ pub enum ProviderKind {
 
 impl ProviderKind {
     #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Direct => "direct",
+            Self::GoFile => "gofile",
+            Self::Bunkr => "bunkr",
+            Self::Pixeldrain => "pixeldrain",
+            Self::Filester => "filester",
+            Self::Cyberfile => "cyberfile",
+            Self::Media => "media",
+        }
+    }
+
+    #[must_use]
     pub fn detect(url: &Url) -> Self {
         if gofile::is_share(url) || gofile::is_entry(url).unwrap_or(false) {
             return Self::GoFile;

@@ -8,6 +8,7 @@ mod diagnostics;
 mod engine;
 mod existing;
 mod extraction;
+mod grabber;
 mod history;
 mod insights;
 mod legacy_import;
@@ -85,6 +86,8 @@ enum Error {
     Automation(#[from] jd_download::automation::AutomationError),
     #[error(transparent)]
     Metadata(#[from] jd_download::metadata::Error),
+    #[error(transparent)]
+    LinkMeta(#[from] jd_download::linkmeta::Error),
     #[error(transparent)]
     Mirror(#[from] jd_download::mirrors::Error),
     #[error(transparent)]

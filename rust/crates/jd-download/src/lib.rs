@@ -27,6 +27,7 @@ pub mod insights;
 pub mod integrity;
 pub mod legacy_import;
 pub mod lifecycle;
+pub mod linkmeta;
 pub mod live_queue;
 pub mod local;
 pub mod metadata;

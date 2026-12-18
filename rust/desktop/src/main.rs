@@ -3,6 +3,7 @@ mod automation;
 mod cli;
 mod decisions;
 mod desktop;
+mod extraction;
 mod folders;
 mod inbox;
 mod launch;
@@ -61,6 +62,7 @@ struct App {
     activity: activity::Activity,
     cli: Cli,
     desktop: desktop::Desktop,
+    extraction: extraction::State,
     folders: folders::State,
     inbox: inbox::State,
     logs: logs::Logs,
@@ -81,6 +83,7 @@ struct App {
 enum Message {
     Activity(activity::Msg),
     Desktop(desktop::Msg),
+    Extraction(extraction::Msg),
     Folders(folders::Msg),
     Inbox(inbox::Msg),
     Logs(logs::Msg),
@@ -122,6 +125,7 @@ impl App {
             inbox: inbox::State::load(&cli.state),
             logs: logs::Logs::default(),
             decisions: decisions::Decisions::default(),
+            extraction: extraction::State::default(),
             media: media::State::default(),
             automation: automation::AutomationEditorState::default(),
             legacy: legacy_import::Wizard::default(),
@@ -264,6 +268,7 @@ impl App {
             Message::Inbox(msg) => return self.update_inbox(msg),
             Message::Logs(msg) => return self.update_logs(msg),
             Message::Decisions(msg) => return self.update_decisions(msg),
+            Message::Extraction(msg) => return self.update_extraction(msg),
             Message::Automation(msg) => return self.update_automation(msg),
             Message::Legacy(msg) => return self.update_legacy(msg),
             Message::Media(msg) => return self.update_media(msg),
@@ -282,6 +287,9 @@ impl App {
                         self.update_logs(logs::Msg::Load),
                         self.update_decisions(decisions::Msg::Load),
                     ]);
+                }
+                if tab == Tab::Extraction {
+                    return self.update_extraction(extraction::Msg::Load);
                 }
                 model.confirm_clear = false;
                 if tab == Tab::Activity && model.idle() {

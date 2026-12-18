@@ -101,6 +101,7 @@ pub async fn run(args: Args) -> Result {
         Command::Limit { job, rate } => throttle::set(&root, job.map(JobId), *rate)?,
         Command::Schedule(sub) => return crate::schedule_watch_cli::run_schedule(&root, sub).await,
         Command::Watch(sub) => return crate::schedule_watch_cli::run_watch(&root, sub).await,
+        Command::Extraction(sub) => return crate::extraction::execute(&root, sub),
         _ => return locked(&root, args.command).await,
     }
     Ok(())
@@ -671,8 +672,11 @@ fn start(
         ..feed
     };
     let done = std::sync::atomic::AtomicBool::new(false);
-    let results = std::thread::scope(|scope| {
+    let (results, extracted) = std::thread::scope(|scope| {
         scope.spawn(|| drain_while_running(root, catalog, plan, &done));
+        let extractor = runtime
+            .extract
+            .then(|| scope.spawn(|| crate::extraction::worker(root, &done)));
         let runner = scope.spawn(|| {
             parallel::run_forced(
                 tasks,
@@ -687,10 +691,15 @@ fn start(
             .join()
             .unwrap_or(Err(parallel::Error::WorkerPanicked));
         done.store(true, std::sync::atomic::Ordering::Relaxed);
-        results
-    })?;
+        let extracted = extractor.map(|worker| {
+            worker
+                .join()
+                .unwrap_or(Err(Error::Parallel(parallel::Error::WorkerPanicked)))
+        });
+        (results, extracted)
+    });
+    let results = results?;
     let mut failed = false;
-    let mut extraction_error = None;
     for (id, finished) in results {
         let (state, outcome) = match finished {
             Finished::Skipped => continue,
@@ -712,18 +721,20 @@ fn start(
             eprintln!("job {}: {e}", id.0);
         }
         println!("{} {state:?}", id.0);
-        if runtime.extract
-            && let Ok(path) = outcome
-            && let Some(error) = extract_download(id, &path)
-        {
-            extraction_error = Some(error);
+    }
+    let extraction_failed = match extracted {
+        Some(Ok(summary)) => {
+            crate::extraction::report(root, &summary);
+            summary.failed()
         }
-    }
-    if failed {
+        Some(Err(error)) => {
+            eprintln!("extraction: {error}");
+            true
+        }
+        None => false,
+    };
+    if failed || extraction_failed {
         return Err(Error::Failed);
-    }
-    if let Some(error) = extraction_error {
-        return Err(error.into());
     }
     Ok(())
 }
@@ -1001,6 +1012,16 @@ fn conclude(
         state,
         result.as_ref().map_or(&job.output, |p| p),
     );
+    if runtime.extract
+        && let Ok(path) = &result
+    {
+        let package = plan
+            .bindings()
+            .get(&job.id)
+            .map(|package| package.name.clone())
+            .unwrap_or_default();
+        crate::extraction::completed(root, path, &package, &job.url);
+    }
     plan.ran
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -1056,36 +1077,6 @@ fn report_extraction(outcome: &jd_download::archive::Outcome) {
         }
         jd_download::archive::Outcome::Skipped(dest) => {
             println!("Skipped existing {}", dest.display());
-        }
-    }
-}
-
-fn extract_download(id: JobId, path: &Path) -> Option<jd_download::archive::Error> {
-    if jd_download::archive::is_multipart(path) && !jd_download::archive::is_first_volume(path) {
-        eprintln!(
-            "job {}: extraction skipped: not the first volume of a supported split archive",
-            id.0
-        );
-        return None;
-    }
-    if !jd_download::archive::is_supported(path) {
-        return None;
-    }
-    match jd_download::archive::extract_auto(path) {
-        Ok(dest) => {
-            println!("{} Extracted {}", id.0, dest.display());
-            None
-        }
-        Err(jd_download::archive::Error::MissingVolume) => {
-            eprintln!(
-                "job {}: extraction deferred: remaining volumes not present",
-                id.0
-            );
-            None
-        }
-        Err(error) => {
-            eprintln!("job {}: extraction failed: {error}", id.0);
-            Some(error)
         }
     }
 }

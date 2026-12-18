@@ -6,6 +6,7 @@ mod daemon;
 mod diagnostics;
 mod engine;
 mod existing;
+mod extraction;
 mod history;
 mod legacy_import;
 mod live_queue;
@@ -68,6 +69,12 @@ enum Error {
     Bulk(#[from] jd_download::bulk::Error),
     #[error(transparent)]
     Archive(#[from] jd_download::archive::Error),
+    #[error(transparent)]
+    ExtractionQueue(#[from] jd_download::extraction::run::Error),
+    #[error(transparent)]
+    ExtractionStore(#[from] jd_download::extraction::store::Error),
+    #[error(transparent)]
+    ArchivePassword(#[from] jd_download::extraction::passwords::Error),
     #[error(transparent)]
     Automation(#[from] jd_download::automation::AutomationError),
     #[error(transparent)]

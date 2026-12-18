@@ -6,6 +6,8 @@ Engine (`daily/engine-59X4kHZJ`): fixed the intermittent `live_queue_daemon` `Er
 
 # Checkpoint — 2026-12-17
 
+Archives (`daily/archives-59X4kHZJ`): persistent extraction queue in `extraction.db`, `jd-cli extraction ...`, `start --extract` extracts beside running transfers and now completes split sets whose parts finish in later runs (defect reproduced on `18df29a5`). Desktop Extraction tab with secure scoped password prompt. RAR, saved passwords and non-Linux trash remain open decisions; see [extraction evidence](evidence/extraction-queue.md).
+
 Live UI (`2f808b05`): visible multiline LinkGrabber input, collection and queue edits during transfers, running batches admit newly queued jobs. See [live UI evidence](evidence/live-ui.md).
 
 Native Pixeldrain (including `pixeldrain.eu.cc` official-API resolution) and Filester providers implemented end-to-end across `jd-download`, `jd-cli`, daemon and `jd-desktop`; see [Pixeldrain & Filester evidence](evidence/pixeldrain-filester.md). `bash rust/tools/javafirst-providers.sh` replays unmodified `PixeldrainCom`, `PixeldrainComFolder`, `FilesterMe` and `FilesterMeFolder` against synthetic loopback fixtures (`fixtures/javafirst-providers.txt`). Custom comparison, not a rust-anything gate.

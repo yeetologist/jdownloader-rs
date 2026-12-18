@@ -17,6 +17,7 @@ pub mod engine;
 pub mod ephemeral;
 pub mod events;
 pub mod expect;
+pub mod extraction;
 pub mod filester;
 pub mod folderwatch;
 pub mod gofile;

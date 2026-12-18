@@ -402,3 +402,10 @@ fn start_defers_only_when_requested_once() -> Result<(), Error> {
     assert!(parsed(&["start", "--defer", "--defer"]).is_err());
     Ok(())
 }
+
+#[test]
+fn parses_extraction_subcommands() -> Result<(), Error> {
+    let parsed = parsed(&["extraction", "run", "--passwords-stdin"])?;
+    assert!(matches!(parsed.command, Command::Extraction(ref v) if v.len() == 2));
+    Ok(())
+}

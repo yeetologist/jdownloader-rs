@@ -384,3 +384,15 @@ fn parses_rules_subcommand() -> Result<(), Error> {
     }
     Ok(())
 }
+
+#[test]
+fn parses_collection_subcommand() -> Result<(), Error> {
+    let args = parsed(&["collection", "explain", "3"])?;
+    match args.command {
+        Command::Collection(rest) => {
+            assert_eq!(rest, vec![OsString::from("explain"), OsString::from("3")]);
+        }
+        _ => return Err(Error::Usage),
+    }
+    Ok(())
+}

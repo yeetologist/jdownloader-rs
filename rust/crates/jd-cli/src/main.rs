@@ -1,6 +1,7 @@
 mod activation;
 mod automation;
 mod collection;
+mod collection_cli;
 mod commands;
 mod daemon;
 mod diagnostics;

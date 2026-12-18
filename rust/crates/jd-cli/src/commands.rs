@@ -15,6 +15,10 @@ pub const USAGE: &str =
        jd-cli [--state DIR] add-links SELECTION [--package NAME]
        jd-cli [--state DIR] remove-links SELECTION
        jd-cli [--state DIR] filtered|clear-filtered
+       jd-cli [--state DIR] collection rules [--json]|export [FILE]|import FILE [--dry-run]|rollback
+       jd-cli [--state DIR] collection enable|disable|remove ID|move ID POSITION
+       jd-cli [--state DIR] collection preview URL [--name NAME] [--size BYTES] [--available BOOL]
+       jd-cli [--state DIR] collection explain ID|state|confirm [--dry-run]
        jd-cli [--state DIR] restore-filtered SELECTION
        jd-cli [--state DIR] edit-package NAME [--name NAME] [--folder DIR] [--priority INTEGER]
        jd-cli [--state DIR] remove-package NAME
@@ -87,6 +91,7 @@ pub enum Command {
     DaemonStop,
     DaemonStatus,
     Rules(Vec<OsString>),
+    Collection(Vec<OsString>),
     Serve {
         port: u16,
         start: bool,
@@ -194,6 +199,7 @@ pub fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Args, Error> {
         Some("schedule") => Command::Schedule(args.by_ref().collect()),
         Some("watch") => Command::Watch(args.by_ref().collect()),
         Some("rules") => Command::Rules(args.by_ref().collect()),
+        Some("collection") => Command::Collection(args.by_ref().collect()),
         Some("serve") => {
             let port = text(&mut args)?.parse().map_err(|_| Error::Usage)?;
             let start = match args.next() {

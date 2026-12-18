@@ -948,4 +948,58 @@ mod tests {
                 .any(|a| a.field == "package_name" && !a.applied)
         );
     }
+    #[test]
+    fn match_any_needs_one_known_match_and_ignores_unknown_metadata() {
+        let rule = DenyFilterRule {
+            id: "any".into(),
+            name: "Any".into(),
+            enabled: true,
+            conditions: RuleConditions {
+                match_any: true,
+                filename: Some(TextCondition::new(TextOp::EndsWith, ".exe")),
+                size: Some(SizeCondition::Max { bytes: 10 }),
+                ..RuleConditions::default()
+            },
+        };
+        let engine = RuleEngine::compile(&RuleSet {
+            packagizer: Vec::new(),
+            deny_filters: vec![rule.clone()],
+        })
+        .unwrap();
+        let exe = make_link(
+            "https://x.test/a.exe",
+            "a.exe",
+            SizeInfo::Unknown,
+            AvailabilityStatus::Online,
+        );
+        assert!(matches!(
+            engine.drop_by_file(&exe),
+            FilterDecision::Filtered { .. }
+        ));
+        let unknown = make_link(
+            "https://x.test/a.zip",
+            "a.zip",
+            SizeInfo::Unknown,
+            AvailabilityStatus::Online,
+        );
+        assert_eq!(engine.drop_by_file(&unknown), FilterDecision::Allowed);
+        let small = make_link(
+            "https://x.test/a.zip",
+            "a.zip",
+            SizeInfo::Verified(4),
+            AvailabilityStatus::Online,
+        );
+        assert!(matches!(
+            engine.drop_by_file(&small),
+            FilterDecision::Filtered { .. }
+        ));
+        let mut all = rule;
+        all.conditions.match_any = false;
+        let strict = RuleEngine::compile(&RuleSet {
+            packagizer: Vec::new(),
+            deny_filters: vec![all],
+        })
+        .unwrap();
+        assert_eq!(strict.drop_by_file(&exe), FilterDecision::Allowed);
+    }
 }

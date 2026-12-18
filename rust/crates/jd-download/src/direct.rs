@@ -150,6 +150,40 @@ impl Inbox {
         Ok(changed == 1)
     }
 
+    pub async fn insert_many(&self, items: &[(Url, Option<String>)]) -> Result<usize, InboxError> {
+        for (url, folder) in items {
+            if !inbox_allowed(url) {
+                return Err(InboxError::InvalidUrl);
+            }
+            if folder
+                .as_deref()
+                .is_some_and(|f| relative_folder(f).is_none())
+            {
+                return Err(InboxError::InvalidFolder);
+            }
+        }
+        let mut conn = self.connect().await?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .await?;
+        let mut added = 0;
+        for (url, folder) in items {
+            let changed = match insert_row(&tx, url, folder.as_deref()).await {
+                Ok(changed) => changed,
+                Err(error) => {
+                    tx.finish().await?;
+                    return Err(error);
+                }
+            };
+            added += usize::from(changed);
+        }
+        tx.commit().await?;
+        if added > 0 {
+            let _ = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)", ()).await;
+        }
+        Ok(added)
+    }
+
     pub async fn folders(&self) -> Result<Vec<Option<PathBuf>>, InboxError> {
         let conn = self.connect().await?;
         let mut rows = conn
@@ -184,6 +218,29 @@ impl Inbox {
         }
         Ok(urls)
     }
+}
+
+async fn insert_row(
+    conn: &Connection,
+    url: &Url,
+    folder: Option<&str>,
+) -> Result<bool, InboxError> {
+    let changed = conn
+        .execute(
+            "INSERT INTO inbox_links (url) VALUES (?) ON CONFLICT(url) DO NOTHING",
+            [url.as_str()],
+        )
+        .await?;
+    if changed == 1
+        && let Some(folder) = folder
+    {
+        conn.execute(
+            "INSERT INTO inbox_folders (link, folder) SELECT id, ? FROM inbox_links WHERE url = ?",
+            (folder, url.as_str()),
+        )
+        .await?;
+    }
+    Ok(changed == 1)
 }
 
 fn inbox_allowed(url: &Url) -> bool {

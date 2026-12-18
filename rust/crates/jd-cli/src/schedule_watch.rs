@@ -382,6 +382,9 @@ impl JobImporter for CatalogImporter {
         let rules = crate::collection::Rules::load(&self.root)
             .await
             .map_err(|e| e.to_string())?;
+        let _guard =
+            crate::collection::Guard::acquire(&self.root, crate::collection::FILTERED_LOCK_NAME)
+                .map_err(|e| e.to_string())?;
         let mut filtered = crate::collection::filtered(&self.root).map_err(|e| e.to_string())?;
         let before = filtered.len();
 

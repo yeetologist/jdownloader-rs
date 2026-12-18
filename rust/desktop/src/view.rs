@@ -42,6 +42,7 @@ impl App {
                 column![
                     self.integration(),
                     self.settings(),
+                    self.insights_profiles_panel(),
                     self.media_tools_panel(),
                     self.automation_panel(),
                     self.legacy_panel()
@@ -49,8 +50,13 @@ impl App {
                 .spacing(16),
             )
             .into(),
-            Tab::Activity => self.activity(),
-            Tab::Logs => self.logs(),
+            Tab::Activity => column![
+                container(self.activity()).height(iced::Length::FillPortion(1)),
+                container(self.insights_history_panel()).height(iced::Length::FillPortion(2)),
+            ]
+            .spacing(12)
+            .into(),
+            Tab::Logs => self.insights_diagnostics_screen(),
         };
         let mut layout = column![
             self.header(m),

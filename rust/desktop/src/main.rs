@@ -4,6 +4,7 @@ mod cli;
 mod desktop;
 mod folders;
 mod inbox;
+mod insights;
 mod launch;
 mod layout;
 mod legacy_import;
@@ -62,6 +63,7 @@ struct App {
     desktop: desktop::Desktop,
     folders: folders::State,
     inbox: inbox::State,
+    insights: insights::Insights,
     logs: logs::Logs,
     media: media::State,
     automation: automation::AutomationEditorState,
@@ -81,6 +83,7 @@ enum Message {
     Desktop(desktop::Msg),
     Folders(folders::Msg),
     Inbox(inbox::Msg),
+    Insights(insights::Msg),
     Logs(logs::Msg),
     Automation(automation::Msg),
     Legacy(legacy_import::Msg),
@@ -117,6 +120,7 @@ impl App {
             shell: shell::Shell::load(&cli.state),
             folders: folders::State::default(),
             inbox: inbox::State::load(&cli.state),
+            insights: insights::Insights::default(),
             logs: logs::Logs::default(),
             media: media::State::default(),
             automation: automation::AutomationEditorState::default(),
@@ -251,6 +255,32 @@ impl App {
         Task::none()
     }
 
+    fn select_tab(&mut self, tab: Tab) -> Task<Message> {
+        self.closing = false;
+        self.activity.confirm = None;
+        self.folders.cancel_confirmation();
+        self.inbox.dismiss();
+        self.model.tab = tab;
+        if tab == Tab::Logs {
+            return Task::batch([
+                self.update_logs(logs::Msg::Load),
+                self.load_insights_for_tab(tab),
+            ]);
+        }
+        self.model.confirm_clear = false;
+        if tab == Tab::Activity {
+            let hist = self.load_insights_for_tab(tab);
+            if self.model.idle() {
+                return Task::batch([self.activity_update(activity::Msg::Check), hist]);
+            }
+            return hist;
+        }
+        if tab == Tab::Settings {
+            return self.load_insights_for_tab(tab);
+        }
+        Task::none()
+    }
+
     fn dispatch(&mut self, message: Message) -> Task<Message> {
         let model = &mut self.model;
         match message {
@@ -258,6 +288,7 @@ impl App {
             Message::Activity(msg) => return self.activity_update(msg),
             Message::Folders(msg) => return self.update_folders(msg),
             Message::Inbox(msg) => return self.update_inbox(msg),
+            Message::Insights(msg) => return self.insights_update(msg),
             Message::Logs(msg) => return self.update_logs(msg),
             Message::Automation(msg) => return self.update_automation(msg),
             Message::Legacy(msg) => return self.update_legacy(msg),
@@ -266,20 +297,7 @@ impl App {
             Message::Shell(msg) => return self.shell_update(msg),
             Message::Table(msg) => return self.update_table(msg),
             Message::Close(id) => return self.close(id),
-            Message::Select(tab) => {
-                self.closing = false;
-                self.activity.confirm = None;
-                self.folders.cancel_confirmation();
-                self.inbox.dismiss();
-                model.tab = tab;
-                if tab == Tab::Logs {
-                    return self.update_logs(logs::Msg::Load);
-                }
-                model.confirm_clear = false;
-                if tab == Tab::Activity && model.idle() {
-                    return self.activity_update(activity::Msg::Check);
-                }
-            }
+            Message::Select(tab) => return self.select_tab(tab),
             message @ (Message::Input(_) | Message::Edit(_) | Message::Paste) => {
                 return self.input(message);
             }

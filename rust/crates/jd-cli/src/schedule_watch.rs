@@ -410,20 +410,10 @@ impl CatalogImporter {
         let inbox = Inbox::open(&self.root.join("links.db"))
             .await
             .map_err(|e| e.to_string())?;
-        let existing_urls: std::collections::HashSet<String> =
-            if self.root.join("catalog.db").exists() {
-                Catalog::open(&self.root.join("catalog.db"))
-                    .await
-                    .map_err(|e| e.to_string())?
-                    .list()
-                    .await
-                    .map_err(|e| e.to_string())?
-                    .into_iter()
-                    .map(|job| job.url)
-                    .collect()
-            } else {
-                std::collections::HashSet::new()
-            };
+        let mut seen = crate::collection_cli::snapshot(&self.root)
+            .await
+            .map_err(|e| e.to_string())?
+            .index;
         let watch_store = WatchStore::open(&self.root.join("folderwatch.db"))
             .await
             .map_err(|e| e.to_string())?;
@@ -452,10 +442,29 @@ impl CatalogImporter {
                     }
                     crate::collection::Verdict::Rejected(_) => continue,
                 }
-                if existing_urls.contains(url.as_str()) {
-                    skipped_duplicates += 1;
-                    continue;
+                match crate::collection_cli::classify(&seen, &url) {
+                    crate::collection_cli::Classified::InInbox => {
+                        skipped_duplicates += 1;
+                        continue;
+                    }
+                    crate::collection_cli::Classified::Duplicate(entry) => {
+                        if !filtered.iter().any(|f| f.url == entry.url) {
+                            filtered.push(entry);
+                        }
+                        skipped_duplicates += 1;
+                        continue;
+                    }
+                    crate::collection_cli::Classified::Fresh(_) => (),
                 }
+                seen.insert(jd_download::collection::identity::Record {
+                    place: jd_download::collection::identity::Place::Inbox,
+                    reference: 0,
+                    state: None,
+                    evidence: jd_download::collection::identity::Evidence {
+                        url: Some(url.clone()),
+                        ..Default::default()
+                    },
+                });
                 match inbox.insert(&url).await {
                     Ok(true) => {
                         staged_count += 1;

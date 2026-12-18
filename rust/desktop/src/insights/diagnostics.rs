@@ -18,6 +18,7 @@ pub enum SubView {
     #[default]
     Troubleshoot,
     Disk,
+    Conflicts,
     RawLog,
 }
 
@@ -37,6 +38,7 @@ pub enum Msg {
     Refresh,
     Loaded(Result<(TroubleshootSummaryDto, DiskOverviewDto), Error>),
     Resume(u64),
+    ClearHostWait(String),
     CopyDiagnostics,
     Exported(Result<String, Error>),
     ActionDone(Result<String, Error>),
@@ -73,6 +75,9 @@ impl App {
                 if view == SubView::RawLog {
                     return self.update_logs(crate::logs::Msg::Load);
                 }
+                if view == SubView::Conflicts {
+                    return self.update_decisions(crate::decisions::Msg::Load);
+                }
                 self.insights_diagnostics_load()
             }
             Msg::Refresh => self.insights_diagnostics_load(),
@@ -92,6 +97,13 @@ impl App {
                 let cli = self.cli.clone();
                 Task::perform(
                     async move { run_cli(cli, vec![String::from("resume"), id.to_string()]).await },
+                    |res| Message::Insights(RootMsg::Diagnostics(Msg::ActionDone(res))),
+                )
+            }
+            Msg::ClearHostWait(host) => {
+                let cli = self.cli.clone();
+                Task::perform(
+                    async move { run_cli(cli, clear_host_args(host)).await },
                     |res| Message::Insights(RootMsg::Diagnostics(Msg::ActionDone(res))),
                 )
             }
@@ -134,6 +146,7 @@ impl App {
         let nav = row![
             sub_btn(st.subview, SubView::Troubleshoot, "Troubleshooting"),
             sub_btn(st.subview, SubView::Disk, "Disk Overview"),
+            sub_btn(st.subview, SubView::Conflicts, "Existing Files"),
             sub_btn(st.subview, SubView::RawLog, "Raw Diagnostic Log"),
             button(text("Refresh").size(13))
                 .on_press(Message::Insights(RootMsg::Diagnostics(Msg::Refresh))),
@@ -148,6 +161,7 @@ impl App {
         let content: Element<'_, Message> = match st.subview {
             SubView::Troubleshoot => troubleshoot_view(&st.summary),
             SubView::Disk => disk_view(&st.disk),
+            SubView::Conflicts => self.decisions(),
             SubView::RawLog => self.logs(),
         };
 
@@ -160,6 +174,15 @@ impl App {
         }
         root.push(content).height(Fill).width(Fill).into()
     }
+}
+
+fn clear_host_args(host: String) -> Vec<String> {
+    vec![
+        String::from("waits"),
+        String::from("clear"),
+        String::from("--host"),
+        host,
+    ]
 }
 
 fn sub_btn<'a>(current: SubView, target: SubView, label: &'static str) -> Element<'a, Message> {
@@ -180,14 +203,22 @@ fn troubleshoot_view(summary: &TroubleshootSummaryDto) -> Element<'_, Message> {
         for cd in &summary.host_cooldowns {
             col = col.push(
                 container(
-                    text(format!(
-                        "{} · {} · remaining {} · {}",
-                        cd.host,
-                        cd.cause,
-                        format_countdown(cd.remaining_secs),
-                        cd.meaningful_cause
-                    ))
-                    .size(13),
+                    row![
+                        text(format!(
+                            "{} · {} · remaining {} · {}",
+                            cd.host,
+                            cd.cause,
+                            format_countdown(cd.remaining_secs),
+                            cd.meaningful_cause
+                        ))
+                        .size(13)
+                        .width(Fill),
+                        button(text("Clear wait").size(12)).on_press(Message::Insights(
+                            RootMsg::Diagnostics(Msg::ClearHostWait(cd.host.clone()))
+                        )),
+                    ]
+                    .spacing(10)
+                    .align_y(Center),
                 )
                 .padding(8)
                 .style(container::bordered_box)
@@ -314,4 +345,53 @@ fn volume_card(vol: &VolumeOverviewDto) -> Element<'_, Message> {
     .style(container::bordered_box)
     .width(Fill)
     .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cli::{Cli, Error};
+
+    #[test]
+    #[ignore = "requires JD_DESKTOP_TEST_CLI"]
+    fn host_waits_clear_and_conflicts_open_from_diagnostics() {
+        let dir = tempfile::tempdir().unwrap();
+        let cli = Cli::built(dir.path()).unwrap();
+        std::fs::create_dir_all(&cli.state).unwrap();
+        let until = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis()
+            + 3_600_000;
+        let waits = format!(
+            r#"{{"version":1,"entries":[{{"scope":{{"host":"example.test"}},"cause":"ip-blocked","since_ms":1,"until_ms":{until},"detail":"Retry-After","retries":1}}]}}"#
+        );
+        std::fs::write(cli.state.join("waits.json"), waits).unwrap();
+        let (mut app, _) = crate::App::boot(cli.clone());
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let call = |args: Vec<String>| {
+            runtime.block_on(async {
+                let args: Vec<&str> = args.iter().map(String::as_str).collect();
+                cli.call(&args, None, Error::Control).await
+            })
+        };
+        let summary: TroubleshootSummaryDto =
+            serde_json::from_str(&call(vec!["troubleshoot".into(), "--json".into()]).unwrap())
+                .unwrap();
+        assert_eq!(summary.host_cooldowns.len(), 1);
+        assert_eq!(summary.host_cooldowns[0].host, "example.test");
+        let _ = app.insights_diagnostics_update(Msg::ClearHostWait("example.test".into()));
+        let cleared = call(clear_host_args("example.test".into())).unwrap();
+        assert_eq!(cleared.trim(), "1");
+        let summary: TroubleshootSummaryDto =
+            serde_json::from_str(&call(vec!["troubleshoot".into(), "--json".into()]).unwrap())
+                .unwrap();
+        assert_eq!(summary.host_cooldowns.len(), 0);
+        let _ = app.insights_diagnostics_update(Msg::Select(SubView::Conflicts));
+        assert_eq!(app.insights.diagnostics.subview, SubView::Conflicts);
+        let _ = app.insights_diagnostics_screen();
+    }
 }

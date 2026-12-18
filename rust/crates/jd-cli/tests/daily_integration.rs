@@ -146,3 +146,50 @@ fn automation_written_profiles_keep_their_limits_for_insights() -> io::Result<()
     );
     Ok(())
 }
+
+#[test]
+fn folder_watch_staging_uses_collection_duplicate_tiers() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    state(root)?;
+    let watch = root.join("watch");
+    let dest = root.join("dest");
+    fs::create_dir_all(&watch)?;
+    fs::create_dir_all(&dest)?;
+    run(
+        root,
+        &["add", "http://127.0.0.1:9/dup.bin", "--output", "dup.bin"],
+    )?;
+    let watch_arg = watch.to_string_lossy().into_owned();
+    let dest_arg = dest.to_string_lossy().into_owned();
+    run(
+        root,
+        &[
+            "watch",
+            "add",
+            &watch_arg,
+            "--destination",
+            &dest_arg,
+            "--stability",
+            "0",
+        ],
+    )?;
+    fs::write(
+        watch.join("batch.urls"),
+        "http://127.0.0.1:9/dup.bin\nhttp://127.0.0.1:9/new.bin\n",
+    )?;
+    let scan = json(&run(root, &["watch", "scan", "--root", "1", "--json"])?)?;
+    assert_eq!(scan["imported"], 1, "{scan}");
+    let links = run(root, &["links"])?;
+    assert!(links.contains("new.bin"), "{links}");
+    assert!(!links.contains("dup.bin"), "{links}");
+    let filtered = run(root, &["filtered"])?;
+    assert!(
+        filtered.contains("http://127.0.0.1:9/dup.bin"),
+        "{filtered}"
+    );
+    assert!(filtered.contains("Duplicate"), "{filtered}");
+    let list = run(root, &["list"])?;
+    assert_eq!(list.lines().count(), 1, "{list}");
+    Ok(())
+}

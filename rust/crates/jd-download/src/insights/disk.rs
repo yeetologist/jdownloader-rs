@@ -239,7 +239,8 @@ pub async fn collect_from_state(
         });
     }
 
-    if demands.is_empty() {
+    let extractions = extraction_demands(root).await?;
+    if demands.is_empty() && extractions.is_empty() {
         let dir = existing_ancestor(root);
         let dev = device_key(&dir)?;
         let available = fs4::available_space(&dir)?;
@@ -264,7 +265,58 @@ pub async fn collect_from_state(
         });
     }
 
-    summarize(&demands, &[], &[], extract_enabled)
+    summarize(&demands, &extractions, &[], extract_enabled)
+}
+
+pub const EXTRACTION_DB: &str = "extraction.db";
+
+async fn extraction_demands(root: &Path) -> io::Result<Vec<ExtractionDemand>> {
+    use crate::extraction::{Status, store::Store};
+    let path = root.join(EXTRACTION_DB);
+    if !path.is_file() {
+        return Ok(Vec::new());
+    }
+    let entries = Store::open(&path)
+        .await
+        .map_err(|e| io::Error::other(e.to_string()))?
+        .list()
+        .await
+        .map_err(|e| io::Error::other(e.to_string()))?;
+    let mut demands = Vec::new();
+    for entry in entries {
+        if !matches!(
+            entry.status,
+            Status::Waiting | Status::Queued | Status::Running | Status::Password
+        ) {
+            continue;
+        }
+        let destination_dir = entry
+            .dest
+            .clone()
+            .or_else(|| entry.source.parent().map(Path::to_path_buf))
+            .unwrap_or_else(|| root.to_path_buf());
+        let volumes =
+            crate::archive::volumes(&entry.source).unwrap_or_else(|_| vec![entry.source.clone()]);
+        let mut extracted = if entry.status == Status::Running {
+            entry.processed
+        } else {
+            0
+        };
+        for volume in volumes {
+            let Ok(meta) = std::fs::metadata(&volume) else {
+                continue;
+            };
+            let estimate = estimate_archive_output(meta.len());
+            let consumed = extracted.min(estimate);
+            extracted -= consumed;
+            demands.push(ExtractionDemand {
+                archive_path: volume,
+                destination_dir: destination_dir.clone(),
+                estimated_bytes: estimate - consumed,
+            });
+        }
+    }
+    Ok(demands)
 }
 
 fn ensure_volume<'a, F>(

@@ -1,5 +1,7 @@
 # Checkpoint — 2026-12-17
 
+Collection pipeline (`daily/collection-59X4kHZJ`): `check` now runs the Java-order file pass (accept/deny by size, type, name, then Packagizer) with stored facts; schema-2 ordered rules with OR, accept exceptions, import validation, diff and rollback under `jd-cli collection`; duplicate identity tiers across inbox, queue and history with recoverable `Duplicate` entries; explicit `collection confirm`; per-job extraction override; `collection state` JSON read API. Fixed quadratic inbox inserts (1,000 links 29–129 s → 0.6 s). See [collection pipeline evidence](evidence/collection-pipeline.md). Open decisions: Java default Packagizer rules, automatic confirm trigger.
+
 Live UI (`2f808b05`): visible multiline LinkGrabber input, collection and queue edits during transfers, running batches admit newly queued jobs. See [live UI evidence](evidence/live-ui.md).
 
 Native Pixeldrain (including `pixeldrain.eu.cc` official-API resolution) and Filester providers implemented end-to-end across `jd-download`, `jd-cli`, daemon and `jd-desktop`; see [Pixeldrain & Filester evidence](evidence/pixeldrain-filester.md). `bash rust/tools/javafirst-providers.sh` replays unmodified `PixeldrainCom`, `PixeldrainComFolder`, `FilesterMe` and `FilesterMeFolder` against synthetic loopback fixtures (`fixtures/javafirst-providers.txt`). Custom comparison, not a rust-anything gate.

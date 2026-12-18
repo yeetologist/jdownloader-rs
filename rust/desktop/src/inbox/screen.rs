@@ -1312,6 +1312,47 @@ mod tests {
     }
 
     #[test]
+    fn cancel_keeps_saved_rows_and_duplicates_are_flagged_without_removal() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        app.model
+            .set_input("https://a.test/one.zip".into())
+            .unwrap();
+        let _ = app.update_inbox(Msg::Add);
+        assert_eq!(app.inbox.adding.len(), 1);
+        assert_eq!(app.model.collecting.len(), 1);
+        let _ = app.update_inbox(Msg::CancelAdd);
+        assert!(!app.model.idle());
+        app.model.work = Work::Idle;
+        assert!(app.inbox.adding.is_empty());
+        assert_eq!(app.model.collecting, Vec::<String>::new());
+        assert_eq!(app.model.data.links.len(), 22);
+        assert!(app.model.data.jobs.is_empty());
+        assert_eq!(app.model.input, "https://a.test/one.zip");
+        let first = app.model.data.links[0].clone();
+        app.model.data.links.push(Link {
+            id: 900,
+            name: first.name.clone(),
+        });
+        app.inbox.sync_links(&[]);
+        let before = app.visible().len();
+        let dup = app.inbox.catalog(&app.model.data.links).duplicates[&900];
+        assert_eq!(
+            grid::duplicate_label(&app.model, dup),
+            format!(
+                "Duplicate of {}",
+                grid::display_name(&first, app.model.data.info.get(&first.id))
+            )
+        );
+        let _ = app.update_inbox(Msg::Duplicates(true));
+        assert_eq!(app.visible(), [900]);
+        let _ = app.update_inbox(Msg::Duplicates(false));
+        assert_eq!(app.visible().len(), before);
+        assert_eq!(app.model.data.links.len(), 23);
+        assert!(app.model.data.jobs.is_empty());
+    }
+
+    #[test]
     fn keyboard_moves_extends_and_clears_selection_in_display_order() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = app(dir.path());

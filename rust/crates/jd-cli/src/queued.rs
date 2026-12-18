@@ -910,7 +910,7 @@ fn activate(
             return Finished::Catalog(error);
         }
     }
-    let mut job = job.clone();
+    let mut job = fresh(catalog, job.id).unwrap_or_else(|| job.clone());
     let dir = root.join(job.id.0.to_string());
     let prepared = if plan.media(job.id).is_some() {
         Ok(crate::existing::Prepared::Proceed(None))
@@ -937,8 +937,23 @@ fn activate(
         Ok(Err(_)) => return Finished::Skipped,
         Err(error) => return Finished::Catalog(error.into()),
     }
+    if fresh(catalog, job.id).is_some_and(|latest| latest.output != job.output) {
+        plan.skip(job.id);
+        return match blocking(catalog.transition(job.id, State::Running, State::Queued)) {
+            Ok(Ok(())) => Finished::Skipped,
+            Ok(Err(error)) => Finished::Catalog(error.into()),
+            Err(error) => Finished::Catalog(error.into()),
+        };
+    }
     let result = run_prepared(root, runtime, plan, &job, &dir, token, prepared);
     conclude(root, catalog, runtime, plan, &job, &dir, result)
+}
+
+fn fresh(catalog: &Catalog, id: JobId) -> Option<Job> {
+    blocking(catalog.list())
+        .ok()
+        .and_then(std::result::Result::ok)
+        .and_then(|list| list.into_iter().find(|item| item.id == id))
 }
 
 fn run_prepared(

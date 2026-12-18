@@ -15,6 +15,7 @@ mod logs;
 mod media;
 mod model;
 mod monitor;
+mod pkg_ui;
 mod settings;
 mod shell;
 mod style;
@@ -137,6 +138,7 @@ impl App {
             stale: false,
         };
         app.table.widths = app.shell.layout.columns;
+        app.table.load_collapsed(&app.cli.state);
         let load = app.refresh();
         let tools = app.update_media(media::Msg::CheckTools);
         let rules = app.load_automation();
@@ -314,6 +316,7 @@ impl App {
                             keep_progress(&mut model.data.jobs, progress);
                         }
                         self.inbox.sync_links(&model.data.filtered);
+                        self.inbox.pkg.packages.prune(&model.data.links);
                         self.table.reconcile(model);
                     }
                     Err(error) => model.error = Some(error),
@@ -372,6 +375,9 @@ fn keep_progress(
         {
             job.detail = previous.detail;
             job.progress = previous.progress;
+            job.done_bytes = previous.done_bytes;
+            job.total_bytes = previous.total_bytes;
+            job.speed_bps = previous.speed_bps;
         }
     }
 }

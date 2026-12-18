@@ -1,11 +1,12 @@
-use super::{Link, Message, Model, Msg, State, Status, card, filtered, sift};
+use super::{Link, Message, Model, Msg, State, Status, card, packages::LinkPkgMsg, sift};
 use iced::{
+    Alignment::Center,
     Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector,
     advanced::{
         Clipboard, Layout, Shell, Widget, layout, mouse, renderer,
         widget::{Operation, Tree, tree},
     },
-    widget::{button, text},
+    widget::{button, checkbox, row, text},
 };
 use std::{cell::RefCell, collections::BTreeMap, ops::Range, rc::Rc};
 
@@ -102,7 +103,7 @@ pub(super) fn list<'a>(
 ) -> Element<'a, Message> {
     let items = if state.grouped {
         let mut items = Vec::new();
-        for (name, group) in filtered::group_by_package(&links) {
+        for (name, group) in state.pkg.packages.group(&links) {
             let collapsed = state.collapsed.contains(&name);
             items.push(Item::Group(name, group.len()));
             if !collapsed {
@@ -132,18 +133,67 @@ impl<'a> Rows<'a> {
                 link,
                 self.catalog.duplicates.get(&link.id),
             ),
-            Item::Group(name, count) => {
-                let marker = if self.state.collapsed.contains(name) {
-                    "+"
-                } else {
-                    "-"
-                };
-                button(text(format!("{marker}  {name}  ({count})")).size(15))
-                    .style(button::secondary)
-                    .on_press(Message::Inbox(Msg::TogglePackageCollapse(name.clone())))
-                    .into()
-            }
+            Item::Group(name, count) => self.group_element(name, *count),
         }
+    }
+
+    fn group_element(&self, name: &str, count: usize) -> Element<'a, Message> {
+        let marker = if self.state.collapsed.contains(name) {
+            "+"
+        } else {
+            "-"
+        };
+        let prio = self.state.pkg.packages.priority_of(name);
+        let prio_tag = if prio != 0 {
+            format!(" [{prio:+}]")
+        } else {
+            String::new()
+        };
+        let folder_tag = self.state.pkg.packages.folder_of(name);
+        let title = if folder_tag.is_empty() {
+            format!("{marker}  {name}{prio_tag}  ({count})")
+        } else {
+            format!("{marker}  {name}{prio_tag}  ({count}) · {folder_tag}")
+        };
+        let pkg = name.to_owned();
+        let selected = self.state.pkg.selected_packages.contains(name);
+        let drag_btn = if self.state.pkg.drag.is_some() {
+            button(text("Drop").size(11))
+                .padding([2, 6])
+                .style(button::primary)
+                .on_press(Message::Inbox(Msg::LinkPkg(LinkPkgMsg::DropOnPackage(
+                    pkg.clone(),
+                ))))
+        } else {
+            pkg_btn(
+                "Drag",
+                LinkPkgMsg::StartDrag(crate::pkg_ui::DragItem::Package(pkg.clone())),
+            )
+        };
+        row![
+            button(text(title).size(15))
+                .style(button::secondary)
+                .on_press(Message::Inbox(Msg::TogglePackageCollapse(pkg.clone()))),
+            checkbox(selected).size(14).on_toggle({
+                let p = pkg.clone();
+                move |on| Message::Inbox(Msg::LinkPkg(LinkPkgMsg::SelectPackage(p.clone(), on)))
+            }),
+            drag_btn,
+            pkg_btn("↑", LinkPkgMsg::MovePackage(pkg.clone(), -1)),
+            pkg_btn("↓", LinkPkgMsg::MovePackage(pkg.clone(), 1)),
+            pkg_btn(
+                "P+",
+                LinkPkgMsg::SetPriority(pkg.clone(), (prio + 1).clamp(-3, 3))
+            ),
+            pkg_btn("Ren", LinkPkgMsg::StartRename(pkg.clone())),
+            pkg_btn("Dest", LinkPkgMsg::OpenDestination(pkg.clone())),
+            pkg_btn("Merge", LinkPkgMsg::MergeSelected(pkg.clone())),
+            pkg_btn("Split", LinkPkgMsg::StartSplit(pkg.clone())),
+            pkg_btn("Host", LinkPkgMsg::SplitByHost(pkg)),
+        ]
+        .spacing(4)
+        .align_y(Center)
+        .into()
     }
 
     fn row(
@@ -393,6 +443,13 @@ impl Widget<Message, Theme, Renderer> for Rows<'_> {
             }
         }
     }
+}
+
+fn pkg_btn(label: &'static str, msg: LinkPkgMsg) -> button::Button<'static, Message> {
+    button(text(label).size(11))
+        .padding([2, 5])
+        .style(button::subtle)
+        .on_press(Message::Inbox(Msg::LinkPkg(msg)))
 }
 
 #[cfg(test)]

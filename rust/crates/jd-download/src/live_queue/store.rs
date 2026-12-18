@@ -475,6 +475,42 @@ impl LiveQueueStore {
         .await
     }
 
+    pub async fn rename_package(&self, old_name: &str, new_name: &str) -> Result<()> {
+        validate_name(old_name)?;
+        validate_name(new_name)?;
+        if old_name == new_name {
+            return Ok(());
+        }
+        self.write(async |conn| {
+            let mut exists = conn
+                .query(
+                    "SELECT 1 FROM package_order WHERE name = ? LIMIT 1",
+                    [new_name],
+                )
+                .await?;
+            if exists.next().await?.is_some() {
+                return Err(Error::Duplicate);
+            }
+            drop(exists);
+            conn.execute(
+                "UPDATE package_order SET name = ? WHERE name = ?",
+                (new_name, old_name),
+            )
+            .await?;
+            conn.execute(
+                "UPDATE job_order SET package = ? WHERE package = ?",
+                (new_name, old_name),
+            )
+            .await?;
+            let mark = load_stop_mark_tx(conn).await?;
+            if matches!(mark, StopMark::Package(ref p) if p == old_name) {
+                save_stop_mark_tx(conn, &StopMark::Package(new_name.to_owned())).await?;
+            }
+            Ok(())
+        })
+        .await
+    }
+
     pub async fn stop_mark(&self) -> Result<StopMark> {
         let conn = self.connect().await?;
         load_stop_mark_tx(&conn).await

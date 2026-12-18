@@ -8,7 +8,12 @@ use std::{
 
 pub const FORCED_FREE: u64 = 128 * 1024 * 1024;
 
-static LEDGER: Mutex<Vec<(u64, Option<u64>, u64)>> = Mutex::new(Vec::new());
+#[cfg(unix)]
+type Device = u64;
+#[cfg(not(unix))]
+type Device = std::ffi::OsString;
+
+static LEDGER: Mutex<Vec<(u64, Option<Device>, u64)>> = Mutex::new(Vec::new());
 static NEXT: Mutex<u64> = Mutex::new(0);
 
 #[must_use]
@@ -21,10 +26,10 @@ impl Drop for Held {
     }
 }
 
-fn outstanding(ledger: &[(u64, Option<u64>, u64)], dev: Option<u64>) -> u64 {
+fn outstanding(ledger: &[(u64, Option<Device>, u64)], dev: Option<&Device>) -> u64 {
     ledger
         .iter()
-        .filter(|(_, d, _)| dev.is_some() && *d == dev)
+        .filter(|(_, d, _)| dev.is_some() && d.as_ref() == dev)
         .fold(0, |sum, (_, _, n)| sum.saturating_add(*n))
 }
 
@@ -52,7 +57,7 @@ fn reserve_with(
         };
         let dev = device(dir)?;
         let available = free(dir)?;
-        decide(needed, outstanding(&ledger, dev), available)
+        decide(needed, outstanding(&ledger, dev.as_ref()), available)
             .map_err(|shortage| io::Error::new(ErrorKind::StorageFull, shortage))?;
         planned.push((dev, needed));
     }
@@ -111,18 +116,22 @@ pub fn used(dir: &Path) -> io::Result<u64> {
 }
 
 #[cfg(unix)]
-fn device(dir: &Path) -> io::Result<Option<u64>> {
+fn device(dir: &Path) -> io::Result<Option<Device>> {
     use std::os::unix::fs::MetadataExt;
     Ok(Some(std::fs::metadata(dir)?.dev()))
 }
 
 #[cfg(not(unix))]
-fn device(_dir: &Path) -> io::Result<Option<u64>> {
-    Ok(None)
+fn device(dir: &Path) -> io::Result<Option<Device>> {
+    Ok(dir
+        .canonicalize()?
+        .components()
+        .next()
+        .map(|root| root.as_os_str().to_owned()))
 }
 
 pub fn combine(demands: &[(&Path, u64)]) -> io::Result<Vec<(usize, u64)>> {
-    let mut groups: Vec<(Option<u64>, usize, u64)> = Vec::new();
+    let mut groups: Vec<(Option<Device>, usize, u64)> = Vec::new();
     for (index, (dir, needed)) in demands.iter().enumerate() {
         let dev = device(dir)?;
         match groups

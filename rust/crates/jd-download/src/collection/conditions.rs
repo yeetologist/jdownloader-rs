@@ -89,14 +89,12 @@ impl CompiledText {
         let captures = self.regex.captures(input);
         let raw_match = captures.is_some();
         let matched = if self.negate { !raw_match } else { raw_match };
-        let groups = captures
-            .map(|caps| {
-                caps.iter()
-                    .skip(1)
-                    .map(|m| m.map_or(String::new(), |g| g.as_str().to_owned()))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let groups = captures.map_or_else(Vec::new, |caps| {
+            caps.iter()
+                .skip(1)
+                .map(|m| m.map_or(String::new(), |g| g.as_str().to_owned()))
+                .collect()
+        });
         (matched, groups)
     }
 

@@ -249,10 +249,9 @@ impl App {
             Ok(()) => {
                 self.model.error = None;
                 self.model.tab = Tab::Links;
-                let name = path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().chars().take(80).collect::<String>())
-                    .unwrap_or_default();
+                let name = path.file_name().map_or_else(String::new, |n| {
+                    n.to_string_lossy().chars().take(80).collect::<String>()
+                });
                 Ok(format!(
                     "Added {name} to LinkGrabber input. Collect to extract links."
                 ))

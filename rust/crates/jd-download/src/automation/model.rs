@@ -313,10 +313,7 @@ impl ConditionSet {
         {
             return false;
         }
-        if self.require_all_verified_success && !payload.all_verified_success {
-            return false;
-        }
-        true
+        !self.require_all_verified_success || payload.all_verified_success
     }
 }
 

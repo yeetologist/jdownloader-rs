@@ -276,14 +276,12 @@ fn parse_add_cmd(tail: &[OsString], json: bool) -> Result<MediaCommand, Error> {
     let audio = flag_value(tail, "--audio")
         .and_then(|v| AudioFormat::parse_label(&v))
         .unwrap_or_default();
-    let sub_langs: Vec<String> = flag_value(tail, "--subtitles")
-        .map(|s| {
-            s.split(',')
-                .map(|x| x.trim().to_owned())
-                .filter(|x| !x.is_empty())
-                .collect()
-        })
-        .unwrap_or_default();
+    let sub_langs: Vec<String> = flag_value(tail, "--subtitles").map_or_else(Vec::new, |s| {
+        s.split(',')
+            .map(|x| x.trim().to_owned())
+            .filter(|x| !x.is_empty())
+            .collect()
+    });
     let subtitles = SubtitleOptions {
         enabled: !sub_langs.is_empty(),
         languages: sub_langs,

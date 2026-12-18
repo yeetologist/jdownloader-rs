@@ -30,8 +30,7 @@ impl Kind {
     pub(crate) fn of(name: &str) -> Self {
         let ext = file(name)
             .rsplit_once('.')
-            .map(|(_, ext)| ext.to_ascii_lowercase())
-            .unwrap_or_default();
+            .map_or_else(String::new, |(_, ext)| ext.to_ascii_lowercase());
         match ext.as_str() {
             "zip" | "rar" | "7z" | "tar" | "gz" | "bz2" | "xz" | "zst" | "tgz" => Self::Archive,
             "mp4" | "mkv" | "webm" | "avi" | "mov" | "m4v" | "ts" => Self::Video,

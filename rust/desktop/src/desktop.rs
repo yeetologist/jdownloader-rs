@@ -195,8 +195,7 @@ pub fn changes(before: &BTreeMap<u64, String>, after: &BTreeMap<u64, Job>) -> Ve
 fn file_name(value: &str) -> String {
     let name: String = Path::new(value)
         .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default()
+        .map_or_else(String::new, |name| name.to_string_lossy().into_owned())
         .chars()
         .filter(|c| !c.is_control() && !matches!(c, '<' | '>' | '&'))
         .take(120)

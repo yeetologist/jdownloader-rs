@@ -146,8 +146,7 @@ fn group_key(job: &Job, group: Group) -> Cow<'_, str> {
             split(&job.name)
                 .1
                 .rsplit_once('.')
-                .map(|(_, ext)| ext.to_lowercase())
-                .unwrap_or_default(),
+                .map_or_else(String::new, |(_, ext)| ext.to_lowercase()),
         ),
     }
 }
@@ -195,8 +194,7 @@ impl Table {
         for chunk in jobs.chunk_by(|a, b| group_key(a, self.group) == group_key(b, self.group)) {
             let key = chunk
                 .first()
-                .map(|j| group_key(j, self.group).into_owned())
-                .unwrap_or_default();
+                .map_or_else(String::new, |j| group_key(j, self.group).into_owned());
             let collapsed = self.collapsed.contains(&key);
             items.push(Item::Head(Head {
                 ids: chunk.iter().map(|j| j.id).collect(),

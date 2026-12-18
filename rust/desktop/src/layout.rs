@@ -129,8 +129,7 @@ impl Layout {
             .and_then(|_| fs::read(&path).ok())
             .and_then(|bytes| serde_json::from_slice::<Self>(&bytes).ok())
             .filter(|layout| layout.version == VERSION)
-            .map(Self::sanitized)
-            .unwrap_or_default()
+            .map_or_else(Self::default, Self::sanitized)
     }
 
     fn sanitized(self) -> Self {

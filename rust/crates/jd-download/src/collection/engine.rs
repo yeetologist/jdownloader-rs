@@ -536,8 +536,7 @@ fn resolve_tag(
         "orgfilenamewithoutext" => link
             .filename
             .as_deref()
-            .map(filename_without_extension)
-            .unwrap_or_default()
+            .map_or("", filename_without_extension)
             .to_owned(),
         "orgfiletype" => link.extension.clone().unwrap_or_default(),
         "orgpackagename" => {

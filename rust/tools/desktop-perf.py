@@ -326,12 +326,15 @@ def exercise(s, n, samples, cli, move, change, log):
         return
     move(235, 136)
     change("open", tabs)
-    move(258, 303)
+    rows = (250, 296, 18, 36)
     for i in range(samples + 1):
-        change("link", (250, 294, 18, 18), warm=i == 0)
-        change("uncheck", (250, 294, 18, 18), warm=i == 0)
+        move(400, 301)
+        change("link", rows, warm=i == 0)
+        move(400, 327)
+        change("uncheck", rows, warm=i == 0)
     if cli:
-        change("select", (250, 294, 18, 18))
+        move(400, 301)
+        change("select", rows)
         queue_x, queue_marker = locate_queue_selected(s)
         move(queue_x, 976)
         change("queue", queue_marker)
@@ -353,7 +356,7 @@ def exercise(s, n, samples, cli, move, change, log):
     after_ungroup = s.pixels(*group_marker)
     if pixel_diff(after_ungroup, before_group_cb) >= pixel_diff(grouped_cb, before_group_cb):
         raise RuntimeError("second group toggle did not restore checkbox state")
-    move(600, 276)
+    move(254, 274)
     before_collapse = s.pixels(300, 318, 200, 18)
     collapsed = None
     for i in range(samples + 1):

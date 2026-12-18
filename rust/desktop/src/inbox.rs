@@ -4,6 +4,7 @@ mod check;
 pub(crate) mod clipboard;
 pub(crate) mod filtered;
 pub(crate) mod grid;
+pub(crate) mod layer;
 pub(crate) mod meta;
 mod naming;
 pub(crate) mod packages;
@@ -101,7 +102,7 @@ pub(crate) enum Msg {
     ResizeMove(f32),
     ResizeEnd,
     Click(u64),
-    SelectMany(Vec<u64>, bool),
+    ClickGroup(Vec<u64>),
     Menu(Option<Target>),
     Details(u64),
     More,
@@ -561,7 +562,7 @@ impl App {
             | Msg::ResizeMove(_)
             | Msg::ResizeEnd
             | Msg::Click(_)
-            | Msg::SelectMany(..)
+            | Msg::ClickGroup(_)
             | Msg::Menu(_)
             | Msg::Details(_)
             | Msg::More

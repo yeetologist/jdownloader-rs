@@ -71,6 +71,27 @@ For mixed input, `jd-cli grab - --expand` or `jd-cli grab FILE --expand` detects
 
 Package folders default to the current directory and are created if necessary. When assigning a package, `--output` must be a single filename. Higher signed priorities run first among eligible jobs; unpackaged jobs default to zero. Job limits still apply. Package bindings and the catalog use separate databases, not a shared transaction.
 
+## Add links with metadata (desktop pipeline)
+
+```sh
+printf '%s\n' 'https://gofile.io/d/CODE' 'https://www.youtube.com/watch?v=ID' | jd-cli grab - --expand --json
+jd-cli links --json
+jd-cli media-items set 1 --quality 720p --audio mp3_192 --subtitles en
+jd-cli media-items queue 1-3 --package Clips
+jd-cli media-items playlist 2
+jd-cli media-items retry all
+jd-cli media-items remove all
+jd-cli grab saved-listing.json --base https://gofile.io/d/CODE --json
+```
+
+`grab --json` prints the usual lines and then one JSON summary per batch: `added`, `refreshed`, `duplicates`, `filtered`, `replaced`, `folders` (`source`, `files`, `failed_subfolders`), `media_added`, `media_failed`, `media_offline_skipped` and `failures` (`source`, `reason`). With `--expand`, a folder whose crawl fails becomes an inbox row with the failure reason instead of disappearing, a failed GoFile subfolder keeps its siblings, and a raw folder row left by an earlier offline `grab` is replaced once its expansion succeeds. Without `--expand` nothing is contacted and media pages are only counted.
+
+Listing metadata is stored in `link_meta.db` (schema 1) next to `links.db`, keyed by the inbox URL: display name, exact size, package and relative folder, provider and provider ID, MIME type, availability (`unknown`, `online`, `offline`, `error`) with reason, MD5/SHA-256 when the provider lists one, the safe source page (no query, fragment or credentials), flagged state, variant, discovery and check times. Signed URLs and tokens are never stored. `links.db` is unchanged, so older binaries keep working and ignore the sidecar; deleting `link_meta.db` only drops the extra columns. GoFile, Pixeldrain, Filester and CyberFile listings fill it directly from the folder listing, without one request per file; online state is recorded only when the listing says so.
+
+Media pages, manifests and playlists on hosts that no native provider handles are inspected with yt-dlp (`media inspect` rules: public HTTP(S) only, no credentials, at most 256 per batch). Native providers always win. A URL with both a video and a playlist adds the single video and marks it so `media-items playlist ID` can add the whole list. Missing tools create an `error` row that says to set up Settings > Media tools; native links in the same batch are unaffected. `media-items queue` hands items to `media add` with the stored quality, audio and subtitles and removes them from the list; failed items are refused. `links --json` prints `{version, links:[{id,url,folder,meta}], media:[{id,url,meta}]}`; plain `links` output is unchanged.
+
+A saved GoFile folder response (`grab FILE --base https://gofile.io/d/CODE`) is parsed offline; nested folders stay as expandable rows.
+
 ## Transfer modes
 
 Queued downloads request `bytes=0-0` first. A server that ignores the range and returns a full 200 response is streamed directly. For a valid partial response with a usable validator and total length, transfers normally use conditional 1 MiB ranges. Single-connection GoFile and Bunkr file-page jobs without a supplied SHA-256 request the entire remaining range once and checkpoint each 1 MiB block locally. Restarting rechecks the durable prefix and requests only the remaining bytes. A missing or weak validator can require a fresh full GET. Changed range identities fail closed.

@@ -683,17 +683,7 @@ impl App {
                 return Task::none();
             }
             Msg::Click(id) => self.click(id),
-            Msg::SelectMany(ids, on) if m.idle() => {
-                let mut selected = std::mem::take(&mut state.selected);
-                for id in ids {
-                    if on {
-                        selected.insert(id);
-                    } else {
-                        selected.remove(&id);
-                    }
-                }
-                state.select(selected);
-            }
+            Msg::ClickGroup(ids) => self.click_group(&ids),
             Msg::Menu(target) => {
                 if target.is_none() {
                     state.details = None;
@@ -898,6 +888,28 @@ impl App {
             .collect()
     }
 
+    fn click_group(&mut self, ids: &[u64]) {
+        if !self.model.idle() || ids.is_empty() {
+            return;
+        }
+        self.inbox.menu = None;
+        let mut chosen = if self.table.modifiers.command() {
+            std::mem::take(&mut self.inbox.selected)
+        } else {
+            BTreeSet::new()
+        };
+        if self.table.modifiers.command() && ids.iter().all(|id| chosen.contains(id)) {
+            for id in ids {
+                chosen.remove(id);
+            }
+        } else {
+            chosen.extend(ids.iter().copied());
+        }
+        self.inbox.focus = ids.first().copied();
+        self.inbox.anchor = self.inbox.focus;
+        self.inbox.select(chosen);
+    }
+
     fn click(&mut self, id: u64) {
         if !self.model.idle() {
             return;
@@ -986,7 +998,7 @@ impl App {
             Nav::Toggle => {
                 if let Some(id) = self.inbox.focus {
                     let on = !self.inbox.selected.contains(&id);
-                    return self.update_screen(Msg::SelectMany(vec![id], on));
+                    return self.update_inbox(Msg::Toggle(id, on));
                 }
             }
             Nav::All => {

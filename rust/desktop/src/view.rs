@@ -43,7 +43,7 @@ impl App {
         .wrap();
         let body = match m.tab {
             Tab::Downloads => panel(self.downloads()),
-            Tab::Links => panel(self.inbox()),
+            Tab::Links => crate::inbox::layer::own(self.inbox()),
             Tab::Packages => self.packages(),
             Tab::Settings => iced::widget::scrollable(
                 column![

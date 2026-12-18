@@ -12,7 +12,7 @@ use crate::{
 use iced::{
     Alignment::Center,
     Color, Element, Fill, Length, Theme,
-    widget::{Space, button, checkbox, column, container, mouse_area, row, text, tooltip},
+    widget::{Space, button, column, container, mouse_area, row, text, tooltip},
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -477,11 +477,13 @@ fn badge(kind: Kind, media: bool) -> Element<'static, Message> {
             Kind::All | Kind::Other => "FILE",
         }
     };
-    container(text(tag).size(10))
-        .padding([1, 4])
-        .width(44)
-        .align_x(Center)
-        .style(|theme: &Theme| crate::style::badge(theme, false))
+    text(tag)
+        .size(10)
+        .font(crate::style::BOLD)
+        .width(36)
+        .style(|theme: &Theme| iced::widget::text::Style {
+            color: Some(theme.extended_palette().primary.base.color),
+        })
         .into()
 }
 
@@ -513,11 +515,6 @@ pub(crate) fn link_row<'a>(
     let selected = state.selected.contains(&id);
     let folder = is_folder_link(&link.name, info);
     let mut name_row = row![
-        checkbox(selected).size(14).on_toggle_maybe(
-            model
-                .idle()
-                .then_some(move |on| Message::Inbox(Msg::Toggle(id, on)))
-        ),
         badge(kind_of(link, info), info.is_some_and(Info::is_media)),
         label(display_name(link, info)).font(crate::style::BOLD),
     ]
@@ -538,9 +535,14 @@ pub(crate) fn link_row<'a>(
             Col::Name => name_cell
                 .take()
                 .map_or_else(|| label("").into(), Into::into),
-            Col::Variant => label(variant(link, info))
-                .style(iced::widget::text::secondary)
-                .into(),
+            Col::Variant => {
+                let value = variant(link, info);
+                if value.is_empty() {
+                    Space::new().into()
+                } else {
+                    label(value).style(iced::widget::text::secondary).into()
+                }
+            }
             Col::SaveTo => label(short_path(&state.save_to(r.base, link, info)))
                 .style(iced::widget::text::secondary)
                 .into(),
@@ -621,14 +623,13 @@ fn availability_cell<'a>(
 
 fn row_style(theme: &Theme, index: usize, selected: bool, focused: bool) -> container::Style {
     let p = theme.extended_palette();
-    let background = if selected {
-        p.primary.weak.color
+    let mut style = if selected {
+        container::background(p.primary.weak.color)
     } else if index % 2 == 1 {
-        p.background.weak.color
+        container::background(p.background.weak.color)
     } else {
-        p.background.base.color
+        container::Style::default()
     };
-    let mut style = container::background(background);
     if selected {
         style = style.color(p.primary.weak.text);
     }
@@ -643,7 +644,6 @@ fn row_style(theme: &Theme, index: usize, selected: bool, focused: bool) -> cont
 }
 
 pub(crate) fn group_row<'a>(
-    model: &'a Model,
     state: &'a State,
     name: &str,
     agg: &Agg,
@@ -652,14 +652,15 @@ pub(crate) fn group_row<'a>(
     let open = !state.collapsed.contains(name);
     let pkg = name.to_owned();
     let selected = !agg.ids.is_empty() && agg.ids.iter().all(|id| state.selected.contains(id));
-    let ids = agg.ids.clone();
+    let arrow = mouse_area(
+        container(label(if open { "▾" } else { "▸" }))
+            .width(18)
+            .align_x(Center),
+    )
+    .interaction(iced::mouse::Interaction::Pointer)
+    .on_press(Message::Inbox(Msg::TogglePackageCollapse(pkg.clone())));
     let mut title = row![
-        label(if open { "▾" } else { "▸" }),
-        checkbox(selected).size(14).on_toggle_maybe(
-            model
-                .idle()
-                .then_some(move |on| Message::Inbox(Msg::SelectMany(ids.clone(), on)))
-        ),
+        arrow,
         label(name.to_owned()).font(crate::style::BOLD),
         label(format!(
             "{} {}",
@@ -715,12 +716,18 @@ pub(crate) fn group_row<'a>(
     let body = container(cells)
         .height(HEAD)
         .width(Fill)
-        .style(|theme: &Theme| {
+        .style(move |theme: &Theme| {
             let p = theme.extended_palette();
-            container::background(p.background.neutral.color).color(p.background.neutral.text)
+            let pair = if selected {
+                p.primary.weak
+            } else {
+                p.background.neutral
+            };
+            container::background(pair.color).color(pair.text)
         });
     mouse_area(body)
-        .on_press(Message::Inbox(Msg::TogglePackageCollapse(pkg.clone())))
+        .on_press(Message::Inbox(Msg::ClickGroup(agg.ids.clone())))
+        .on_double_click(Message::Inbox(Msg::TogglePackageCollapse(pkg.clone())))
         .on_right_press(Message::Inbox(Msg::Menu(Some(super::Target::Package(pkg)))))
         .into()
 }

@@ -81,7 +81,7 @@ impl<'a> Rows<'a> {
                     base: self.base,
                 },
             ),
-            Item::Group(name, agg) => grid::group_row(self.model, self.state, name, agg, self.base),
+            Item::Group(name, agg) => grid::group_row(self.state, name, agg, self.base),
         }
     }
 
@@ -148,6 +148,16 @@ impl<'a> Rows<'a> {
             node,
         )
     }
+}
+
+impl Rows<'_> {
+    fn extent(&self) -> f32 {
+        self.offsets.last().copied().unwrap_or_default() * 0.37
+    }
+}
+
+fn scroll_marker(offset: f32) -> f32 {
+    (offset * 0.618_034).rem_euclid(1.0) / 1000.0
 }
 
 fn limits_for(width: f32) -> layout::Limits {
@@ -266,20 +276,31 @@ impl Widget<Message, Theme, Renderer> for Rows<'_> {
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        for (&i, row) in self.window(tree, layout, viewport, renderer).iter() {
-            let position = self.position(layout, i, &row.node);
-            if position.bounds().intersects(viewport) {
-                row.element.as_widget().draw(
-                    &row.tree.borrow(),
-                    renderer,
-                    theme,
-                    style,
-                    position,
-                    cursor,
-                    viewport,
-                );
+        let bounds = layout.bounds();
+        let Some(clip) = bounds.intersection(viewport) else {
+            return;
+        };
+        let clip = Rectangle {
+            height: (clip.height - scroll_marker(viewport.y - bounds.y + self.extent())).max(0.0),
+            ..clip
+        };
+        let rows = self.window(tree, layout, viewport, renderer);
+        iced::advanced::Renderer::with_layer(renderer, clip, |renderer| {
+            for (&i, row) in rows.iter() {
+                let position = self.position(layout, i, &row.node);
+                if position.bounds().intersects(viewport) {
+                    row.element.as_widget().draw(
+                        &row.tree.borrow(),
+                        renderer,
+                        theme,
+                        style,
+                        position,
+                        cursor,
+                        viewport,
+                    );
+                }
             }
-        }
+        });
     }
 }
 
@@ -288,6 +309,20 @@ mod tests {
     use super::*;
     use crate::inbox::check::Status;
     use iced::{Font, Pixels, widget::column};
+
+    #[test]
+    fn scroll_marker_is_invisible_and_changes_with_each_offset() {
+        let marks: Vec<f32> = (0..20_000u16)
+            .map(|y| scroll_marker(f32::from(y) * 0.5))
+            .collect();
+        assert!(marks.iter().all(|m| (0.0..0.001).contains(m)));
+        assert!(marks.windows(2).all(|w| w[0].to_bits() != w[1].to_bits()));
+        for step in [26u16, 40, 120, 251] {
+            assert!((0..2000u16).all(|y| scroll_marker(f32::from(y)).to_bits()
+                != scroll_marker(f32::from(y + step)).to_bits()));
+        }
+        assert!(scroll_marker(-3.0) >= 0.0);
+    }
 
     #[test]
     fn scrolling_is_bounded_and_keeps_both_edges() {

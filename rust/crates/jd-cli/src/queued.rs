@@ -1709,7 +1709,8 @@ async fn enqueue(
     if !folder.as_os_str().is_empty()
         && let Some(parent) = output.parent()
     {
-        fs::create_dir_all(env::current_dir()?.join(parent))?;
+        let auth = authorized_destinations(root, binding.as_ref().map(|(_, n)| n.as_str())).await?;
+        jd_download::destination::ensure_safe_subdir(&auth, root, parent, None)?;
     }
     let slot = reserve(&output)?;
     if slot.path().starts_with(root.canonicalize()?) {
@@ -1776,6 +1777,30 @@ async fn package_name(root: &Path, job: JobId) -> Result<Option<String>> {
         .map(|p| p.name))
 }
 
+async fn authorized_destinations(root: &Path, package_name: Option<&str>) -> Result<Vec<PathBuf>> {
+    let mut roots = Vec::new();
+    let packages = Packages::open(&root.join("packages.db")).await?;
+    let list = packages.list().await?;
+    if let Some(name) = package_name
+        && let Some(pkg) = list.iter().find(|p| p.name == name)
+    {
+        roots.push(pkg.folder.clone());
+        return Ok(roots);
+    }
+    if let Ok(raw) = fs::read_to_string(root.join("desktop-settings.json"))
+        && let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw)
+        && let Some(dir) = val.get("directory").and_then(serde_json::Value::as_str)
+        && !dir.is_empty()
+    {
+        roots.push(PathBuf::from(dir));
+    }
+    roots.push(env::current_dir()?);
+    for pkg in list {
+        roots.push(pkg.folder);
+    }
+    Ok(roots)
+}
+
 async fn placed(
     root: &Path,
     placement: Option<&collection::Placement>,
@@ -1790,20 +1815,31 @@ async fn placed(
         .clone()
         .filter(|name| name.file_name() == Some(name.as_os_str()));
     let Some(name) = placement.package.clone() else {
-        let folder = match (&placement.folder, folder) {
+        let combined = match (&placement.folder, folder) {
             (Some(base), Some(sub)) => Some(base.join(sub)),
             (Some(base), None) => Some(base.clone()),
             (None, sub) => sub,
         };
-        return Ok((None, folder, renamed));
+        let resolved = match combined {
+            Some(target) => {
+                let auth = authorized_destinations(root, None).await?;
+                Some(jd_download::destination::ensure_safe_subdir(
+                    &auth, root, &target, None,
+                )?)
+            }
+            None => None,
+        };
+        return Ok((None, resolved, renamed));
     };
     let packages = Packages::open(&root.join("packages.db")).await?;
     let exists = packages.list().await?.iter().any(|p| p.name == name);
     if !exists {
-        let Some(base) = placement.folder.clone().filter(|f| f.is_absolute()) else {
-            eprintln!("packagizer: package {name} does not exist and has no absolute folder");
+        let Some(raw_base) = placement.folder.clone() else {
+            eprintln!("packagizer: package {name} does not exist and has no folder");
             return Ok((None, folder, renamed));
         };
+        let auth = authorized_destinations(root, None).await?;
+        let base = jd_download::destination::ensure_safe_subdir(&auth, root, &raw_base, None)?;
         packages
             .add(&Package {
                 name: name.clone(),

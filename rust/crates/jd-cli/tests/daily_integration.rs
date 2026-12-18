@@ -436,3 +436,103 @@ fn package_resume_and_retry_now_preserve_host_waits_and_server_deadlines() -> io
     );
     Ok(())
 }
+
+#[test]
+fn packagizer_auto_creates_safe_missing_subdirs_and_blocks_escapes() -> io::Result<()> {
+    use std::io::Write;
+    let dir = tempfile::tempdir()?;
+    let outside = tempfile::tempdir()?;
+    let root = dir.path();
+    let state_dir = state(root)?;
+    let out = root.join("out");
+    fs::create_dir_all(&out)?;
+
+    let safe_sub = out.join("Archives").join("Nested");
+    let rules = serde_json::json!({
+        "schema_version": 2,
+        "packagizer": [{
+            "id": "safe-sub",
+            "name": "Safe sub",
+            "enabled": true,
+            "conditions": {"source_url": {"op": "contains", "pattern": "safe.zip"}},
+            "action": {
+                "package_name": "AutoPkg",
+                "download_folder": safe_sub.to_string_lossy()
+            }
+        }]
+    });
+    fs::write(root.join("rules.json"), rules.to_string())?;
+    run(root, &["collection", "import", "rules.json"])?;
+
+    let mut grab = Command::new(env!("CARGO_BIN_EXE_jd-cli"))
+        .current_dir(root)
+        .args(["--state", state_dir.to_str().unwrap(), "grab", "-"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()?;
+    grab.stdin
+        .take()
+        .unwrap()
+        .write_all(b"http://127.0.0.1:9/safe.zip\n")?;
+    let grabbed = grab.wait_with_output()?;
+    assert!(grabbed.status.success());
+    assert!(
+        !safe_sub.exists(),
+        "must not create folder before promotion"
+    );
+
+    run(root, &["add-links", "1"])?;
+    assert!(
+        safe_sub.is_dir(),
+        "safe missing Packagizer subdir should be created at promotion"
+    );
+    let list = run(root, &["list"])?;
+    assert!(
+        list.contains(&*safe_sub.join("safe.zip").to_string_lossy()),
+        "{list}"
+    );
+
+    let unauth = outside.path().join("unauth-sub");
+    let bad_rules = serde_json::json!({
+        "schema_version": 2,
+        "packagizer": [{
+            "id": "unauth-sub",
+            "name": "Unauth sub",
+            "enabled": true,
+            "conditions": {"source_url": {"op": "contains", "pattern": "unauth.zip"}},
+            "action": {
+                "package_name": "UnauthPkg",
+                "download_folder": unauth.to_string_lossy()
+            }
+        }]
+    });
+    fs::write(root.join("bad.json"), bad_rules.to_string())?;
+    run(root, &["collection", "import", "bad.json"])?;
+    let mut grab2 = Command::new(env!("CARGO_BIN_EXE_jd-cli"))
+        .current_dir(root)
+        .args(["--state", state_dir.to_str().unwrap(), "grab", "-"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()?;
+    grab2
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"http://127.0.0.1:9/unauth.zip\n")?;
+    assert!(grab2.wait_with_output()?.status.success());
+    let fail = Command::new(env!("CARGO_BIN_EXE_jd-cli"))
+        .current_dir(root)
+        .args(["--state", state_dir.to_str().unwrap(), "add-links", "2"])
+        .output()?;
+    assert!(
+        !fail.status.success(),
+        "unauthorized missing folder must fail"
+    );
+    assert!(
+        !unauth.exists(),
+        "unauthorized missing folder must not be created"
+    );
+    Ok(())
+}

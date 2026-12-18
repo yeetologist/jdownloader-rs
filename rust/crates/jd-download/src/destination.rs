@@ -3,6 +3,7 @@ use crate::{
     publish::{self, Collision, NameError, PublishErrorKind, validate_name},
     staging::{self, Stage},
 };
+use std::fs;
 use std::{
     collections::HashSet,
     fmt,
@@ -280,4 +281,208 @@ impl Staged {
         let sealed = self.stage.seal(self.expected).map_err(Error::Stage)?;
         self.reservation.publish(sealed)
     }
+}
+
+const MAX_SUBDIR_DEPTH: usize = 16;
+
+fn canonical_authorized_roots(
+    authorized: &[PathBuf],
+    state_canon: Option<&Path>,
+) -> Vec<(PathBuf, PathBuf)> {
+    let mut out = Vec::new();
+    for raw in authorized {
+        if !raw.is_absolute() {
+            continue;
+        }
+        let Ok(meta) = fs::symlink_metadata(raw) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() || !meta.is_dir() {
+            continue;
+        }
+        let Ok(canon) = fs::canonicalize(raw) else {
+            continue;
+        };
+        if state_canon.is_some_and(|s| canon.starts_with(s)) {
+            continue;
+        }
+        out.push((raw.clone(), canon));
+    }
+    out
+}
+
+fn validate_subdir_segments(rel: &Path) -> io::Result<Vec<String>> {
+    let mut segments = Vec::new();
+    for comp in rel.components() {
+        match comp {
+            std::path::Component::Normal(part) => {
+                let seg = part
+                    .to_str()
+                    .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "non-UTF-8 path"))?;
+                if seg.starts_with('.') {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        "hidden or dot subdirectory segment rejected",
+                    ));
+                }
+                crate::publish::validate_name(seg)
+                    .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e.to_string()))?;
+                segments.push(seg.to_owned());
+            }
+            _ => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "unsafe path component in Packagizer subdirectory",
+                ));
+            }
+        }
+    }
+    if segments.len() > MAX_SUBDIR_DEPTH {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Packagizer subdirectory nesting exceeds limit",
+        ));
+    }
+    Ok(segments)
+}
+
+fn verify_writable_and_space(dir: &Path, known_size: Option<u64>) -> io::Result<()> {
+    let _root = Root::approve_trusted(dir)
+        .map_err(|e| io::Error::new(io::ErrorKind::PermissionDenied, e.to_string()))?;
+    let probe = tempfile::Builder::new()
+        .prefix(".jd-dir-probe-")
+        .tempfile_in(dir)?;
+    drop(probe);
+    let required = crate::space::FORCED_FREE.saturating_add(known_size.unwrap_or(0));
+    crate::space::ensure(dir, required)
+}
+
+fn step_subdir(
+    current: &Path,
+    seg: &str,
+    auth_canon: &Path,
+    state_canon: Option<&Path>,
+) -> io::Result<PathBuf> {
+    let next = current.join(seg);
+    match fs::symlink_metadata(&next) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "symlink traversal rejected in Packagizer folder",
+            ));
+        }
+        Ok(meta) if !meta.is_dir() => {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "Packagizer folder collides with an existing file",
+            ));
+        }
+        Ok(_) => (),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => match fs::create_dir(&next) {
+            Ok(()) => (),
+            Err(race) if race.kind() == io::ErrorKind::AlreadyExists => {
+                let meta = fs::symlink_metadata(&next)?;
+                if meta.file_type().is_symlink() || !meta.is_dir() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::PermissionDenied,
+                        "unsafe path created concurrently in Packagizer folder",
+                    ));
+                }
+            }
+            Err(other) => return Err(other),
+        },
+        Err(err) => return Err(err),
+    }
+    let canon = fs::canonicalize(&next)?;
+    if !canon.starts_with(auth_canon) || state_canon.is_some_and(|s| canon.starts_with(s)) {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "Packagizer folder escapes authorized destination",
+        ));
+    }
+    Ok(canon)
+}
+
+pub fn ensure_safe_subdir(
+    authorized: &[PathBuf],
+    state_root: &Path,
+    target: &Path,
+    known_size: Option<u64>,
+) -> io::Result<PathBuf> {
+    let raw = target
+        .to_str()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "non-UTF-8 folder path"))?;
+    if raw.is_empty()
+        || raw.chars().any(char::is_control)
+        || target
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "unsafe Packagizer folder path",
+        ));
+    }
+    let state_canon = fs::canonicalize(state_root).ok();
+    let roots = canonical_authorized_roots(authorized, state_canon.as_deref());
+
+    let (auth_canon, rel) = if target.is_relative() {
+        let Some((_, canon)) = roots.first() else {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "no authorized destination available",
+            ));
+        };
+        (canon.clone(), target.to_path_buf())
+    } else {
+        let matched = roots
+            .iter()
+            .filter_map(|(orig, canon)| {
+                target
+                    .strip_prefix(canon)
+                    .or_else(|_| target.strip_prefix(orig))
+                    .ok()
+                    .map(|tail| {
+                        (
+                            canon.clone(),
+                            tail.to_path_buf(),
+                            canon.components().count(),
+                        )
+                    })
+            })
+            .max_by_key(|(_, _, depth)| *depth);
+        if let Some((canon, tail, _)) = matched {
+            (canon, tail)
+        } else {
+            let meta = fs::symlink_metadata(target).map_err(|_| {
+                io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "Packagizer folder is outside authorized destination",
+                )
+            })?;
+            if meta.file_type().is_symlink() || !meta.is_dir() {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "Packagizer folder is not a real directory",
+                ));
+            }
+            let canon = fs::canonicalize(target)?;
+            if state_canon.as_deref().is_some_and(|s| canon.starts_with(s)) {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "Packagizer folder cannot target state directory",
+                ));
+            }
+            verify_writable_and_space(&canon, known_size)?;
+            return Ok(canon);
+        }
+    };
+
+    let segments = validate_subdir_segments(&rel)?;
+    let mut current = auth_canon.clone();
+    for seg in &segments {
+        current = step_subdir(&current, seg, &auth_canon, state_canon.as_deref())?;
+    }
+    verify_writable_and_space(&current, known_size)?;
+    Ok(current)
 }

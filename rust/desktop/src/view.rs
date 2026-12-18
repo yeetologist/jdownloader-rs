@@ -340,3 +340,38 @@ fn tab(m: &Model, tab: Tab, name: &'static str, count: usize) -> Button<'static,
     .on_press(Message::Select(tab))
     .style(move |theme, status| style::tab(theme, status, selected))
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::{App, cli::Cli, insights::diagnostics::SubView, model::Tab};
+
+    #[test]
+    fn every_tab_and_diagnostics_view_builds_in_the_merged_app() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut app, _) = App::boot(Cli::isolated(dir.path()));
+        for tab in [
+            Tab::Downloads,
+            Tab::Links,
+            Tab::Packages,
+            Tab::Settings,
+            Tab::Activity,
+            Tab::Logs,
+            Tab::Extraction,
+            Tab::Automation,
+            Tab::Mirrors,
+        ] {
+            app.model.tab = tab;
+            let _ = app.view();
+        }
+        app.model.tab = Tab::Logs;
+        for view in [
+            SubView::Troubleshoot,
+            SubView::Disk,
+            SubView::Conflicts,
+            SubView::RawLog,
+        ] {
+            app.insights.diagnostics.subview = view;
+            let _ = app.view();
+        }
+    }
+}

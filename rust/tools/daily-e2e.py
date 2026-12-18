@@ -42,6 +42,7 @@ FILES = {
     "m.bin": blob("mirror", 32768),
     "late.bin": blob("late", 16384),
     "watch.bin": blob("watch", 4096),
+    "conflict.bin": blob("conflict", 12288),
 }
 SLOW = {"big.bin"}
 
@@ -300,6 +301,23 @@ def interrupt_and_resume(run, a, out):
     return proc, waits
 
 
+def conflicts(run, a, out):
+    policy = json.loads(run.out("policy", "--json"))
+    run.check("existing-file default is ask", policy.get("if_exists") == "ask", policy)
+    target = out / "conflict.bin"
+    run.jd("add", f"{a}/f/conflict.bin", "--output", str(target))
+    target.write_bytes(b"user data")
+    ident = jobs(run)["conflict.bin"][0]
+    rows = run.wait("daemon defers the existing-file conflict",
+                    lambda: json.loads(run.out("conflicts", "--json"))["conflicts"], 60)
+    run.check("conflicted file kept untouched", target.read_bytes() == b"user data", rows)
+    refused = run.jd("conflicts", str(ident), "replace", ok=False)
+    run.check("replace without confirmation is refused", refused.returncode != 0 and target.read_bytes() == b"user data", refused.stderr)
+    run.jd("conflicts", str(ident), "replace", "--confirm")
+    run.wait("confirmed replacement completes", lambda: jobs(run)["conflict.bin"][1] == "Completed", 60)
+    run.check("replacement published the verified download", sha(target) == hashlib.sha256(FILES["conflict.bin"]).hexdigest())
+
+
 def extraction(run, out):
     target = out / "archives"
     done = run.wait("extraction queue finished", lambda: "done" in run.out("extraction", "list"), 90)
@@ -352,6 +370,7 @@ def main():
         collect(run, a, out)
         promote(run, a, c, down, out)
         proc, _ = interrupt_and_resume(run, a, out)
+        conflicts(run, a, out)
         extraction(run, out)
         insights(run, a)
         automation(run, a, out)

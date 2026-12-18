@@ -2,6 +2,7 @@ mod activity;
 mod automation;
 mod automation_hub;
 mod cli;
+mod cyberfile;
 mod decisions;
 mod desktop;
 mod extraction;
@@ -84,10 +85,12 @@ struct App {
     monitor: monitor::Monitor,
     closing: bool,
     stale: bool,
+    cyberfile: Option<cyberfile::Prompt>,
 }
 
 #[derive(Clone)]
 enum Message {
+    Cyberfile(cyberfile::Msg),
     Activity(activity::Msg),
     Desktop(desktop::Msg),
     Extraction(extraction::Msg),
@@ -148,6 +151,7 @@ impl App {
             monitor: monitor::Monitor::default(),
             closing: false,
             stale: false,
+            cyberfile: None,
         };
         app.table.widths = app.shell.layout.columns;
         app.table.load_collapsed(&app.cli.state);
@@ -321,6 +325,7 @@ impl App {
             Message::Logs(msg) => return self.update_logs(msg),
             Message::Decisions(msg) => return self.update_decisions(msg),
             Message::Extraction(msg) => return self.update_extraction(msg),
+            Message::Cyberfile(msg) => return self.update_cyberfile(msg),
             Message::Automation(msg) => return self.update_automation(msg),
             Message::AutomationHub(msg) => return self.update_automation_hub(msg),
             Message::Mirrors(msg) => return self.update_mirrors(msg),
@@ -372,7 +377,12 @@ impl App {
                 );
             }
             Message::Collected(input, result) => {
+                let locked = matches!(result, Err(Error::CyberfilePassword));
                 model.collected(&input, result);
+                if locked {
+                    let urls = cyberfile::links(&input);
+                    self.ask_cyberfile(urls, cyberfile::Retry::Collect(input));
+                }
                 return self.refresh();
             }
             Message::Run(command) if model.begin(command) => {
@@ -383,7 +393,9 @@ impl App {
                 );
             }
             Message::Finished(command, result) => {
+                let locked = matches!(result, Err(Error::CyberfilePassword));
                 model.finish(command, result);
+                self.offer_cyberfile(command, locked);
                 return self.refresh();
             }
             Message::Tick if model.running && !model.polling => {

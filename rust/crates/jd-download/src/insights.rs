@@ -14,6 +14,7 @@ pub enum Provider {
     Bunkr,
     Pixeldrain,
     Filester,
+    Cyberfile,
     Media,
 }
 
@@ -28,6 +29,9 @@ impl Provider {
         }
         if crate::filester::is_file(&parsed) || crate::filester::is_folder(&parsed) {
             return Self::Filester;
+        }
+        if crate::cyberfile::is_supported(&parsed) {
+            return Self::Cyberfile;
         }
         if crate::gofile::is_share(&parsed) || crate::gofile::is_entry(&parsed).unwrap_or(false) {
             return Self::GoFile;
@@ -52,6 +56,9 @@ impl Provider {
             if host == "filester.me" || host.ends_with(".filester.me") {
                 return Self::Filester;
             }
+            if crate::cyberfile::media_host(&host) {
+                return Self::Cyberfile;
+            }
         }
         Self::Direct
     }
@@ -64,6 +71,7 @@ impl Provider {
             Self::Bunkr => "bunkr",
             Self::Pixeldrain => "pixeldrain",
             Self::Filester => "filester",
+            Self::Cyberfile => "cyberfile",
             Self::Media => "media",
         }
     }
@@ -76,6 +84,7 @@ impl Provider {
             "bunkr" => Some(Self::Bunkr),
             "pixeldrain" => Some(Self::Pixeldrain),
             "filester" => Some(Self::Filester),
+            "cyberfile" => Some(Self::Cyberfile),
             "media" => Some(Self::Media),
             _ => None,
         }

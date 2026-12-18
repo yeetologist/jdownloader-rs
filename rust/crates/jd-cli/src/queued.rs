@@ -215,6 +215,16 @@ async fn inbox(root: &Path, command: Command) -> Result {
                 let canon = jd_download::pixeldrain::canonical(&url).unwrap_or(url);
                 return collect(root, vec![canon.into()]).await;
             }
+            if jd_download::cyberfile::is_collection(&url) {
+                let (entries, partial) = cyberfile_items(&url)?;
+                remember_cyberfile(root, &entries).await?;
+                collect(root, entries.into_iter().map(Collected::from).collect()).await?;
+                return partial.map_or(Ok(()), Err);
+            }
+            if jd_download::cyberfile::is_file(&url) {
+                let canon = jd_download::cyberfile::canonical(&url).unwrap_or(url);
+                return collect(root, vec![canon.into()]).await;
+            }
             if jd_download::filester::is_folder(&url) {
                 return collect(root, filester_items(&url)?).await;
             }
@@ -257,7 +267,16 @@ async fn inbox(root: &Path, command: Command) -> Result {
         Command::Check(id) => {
             let urls = links(root).await?;
             let stored = link(&urls, id)?.clone();
-            let url = resolve_page(stored.clone())?;
+            let url = if jd_download::cyberfile::is_file(&stored) {
+                Resolved {
+                    stored: stored.clone(),
+                    dynamic: None,
+                    filename: None,
+                    digest: None,
+                }
+            } else {
+                resolve_page(stored.clone())?
+            };
             let info = match url.dynamic {
                 Some(file) => jd_download::metadata::check_bunkr(&file)?,
                 None => jd_download::metadata::check(&url.stored)?,
@@ -1299,6 +1318,22 @@ pub fn resolve_page(url: Url) -> Result<Resolved> {
             digest: file.sha256().and_then(|s| s.parse().ok()),
         });
     }
+    if jd_download::cyberfile::is_collection(&url) {
+        return Err(jd_download::cyberfile::Error::Page.into());
+    }
+    if jd_download::cyberfile::is_file(&url) {
+        let file = jd_download::cyberfile::File::resolve(
+            &url,
+            crate::secrets::book(),
+            &CancelToken::default(),
+        )?;
+        return Ok(Resolved {
+            stored: jd_download::cyberfile::canonical(&url).unwrap_or(url),
+            dynamic: None,
+            filename: file.name().map(str::to_owned),
+            digest: None,
+        });
+    }
     if jd_download::filester::is_folder(&url) {
         return Err(jd_download::filester::Error::Page.into());
     }
@@ -1342,6 +1377,7 @@ fn header_name(url: &Url) -> Option<PathBuf> {
         || jd_download::gofile::is_entry(url).unwrap_or(true)
         || jd_download::pixeldrain::is_entry(url)
         || jd_download::filester::is_file(url)
+        || jd_download::cyberfile::is_supported(url)
     {
         return None;
     }
@@ -1380,7 +1416,16 @@ async fn grab_file(
     } else {
         jd_download::pixeldrain::Selection::All
     };
+    let mut crawled = Vec::new();
+    let mut partial = None;
     let gathered = crate::unified::gather(urls, |kind, url| match kind {
+        crate::unified::Kind::CyberfileCollection => {
+            let (entries, failed) = cyberfile_items(url)?;
+            partial = partial.take().or(failed);
+            let items = entries.iter().cloned().map(Collected::from).collect();
+            crawled.extend(entries);
+            Ok(items)
+        }
         crate::unified::Kind::GoFileShare => shared_folder(url),
         crate::unified::Kind::PixeldrainList
         | crate::unified::Kind::PixeldrainAltAlbum
@@ -1389,8 +1434,9 @@ async fn grab_file(
         _ => Ok(plain(album_links(url)?)),
     });
     println!("{}", gathered.summary);
+    remember_cyberfile(root, &crawled).await?;
     collect(root, gathered.urls).await?;
-    gathered.failure.map_or(Ok(()), Err)
+    gathered.failure.or(partial).map_or(Ok(()), Err)
 }
 
 pub(crate) struct Collected {
@@ -1435,6 +1481,70 @@ fn pixeldrain_items(
             url: entry.stored,
         })
         .collect())
+}
+
+impl From<jd_download::cyberfile::Entry> for Collected {
+    fn from(entry: jd_download::cyberfile::Entry) -> Self {
+        Self {
+            folder: (!entry.folder.is_empty()).then(|| entry.folder.join("/")),
+            url: entry.stored,
+        }
+    }
+}
+
+type Crawled = (Vec<jd_download::cyberfile::Entry>, Option<Error>);
+
+fn cyberfile_items(url: &Url) -> Result<Crawled> {
+    use jd_download::cyberfile::{Error as Cyberfile, collect};
+    let crawl = collect(url, crate::secrets::book(), &CancelToken::default())?;
+    for entry in &crawl.entries {
+        if let Some(origin) = entry.unlocked_by {
+            println!("cyberfile-protected {} {origin}", entry.stored);
+        }
+    }
+    for failure in &crawl.failures {
+        eprintln!(
+            "cyberfile: folder {:?} failed: {}",
+            failure.folder.join("/"),
+            failure.error
+        );
+    }
+    let partial = if !crawl.failures.is_empty() {
+        Some(Cyberfile::Partial(crawl.failures.len()).into())
+    } else if crawl.truncated {
+        eprintln!("cyberfile: collection stopped at import bounds");
+        Some(Cyberfile::Limit.into())
+    } else {
+        None
+    };
+    Ok((crawl.entries, partial))
+}
+
+async fn remember_cyberfile(root: &Path, entries: &[jd_download::cyberfile::Entry]) -> Result {
+    if entries.is_empty() {
+        return Ok(());
+    }
+    let store = collection::facts(root).await?;
+    let now = std::time::SystemTime::UNIX_EPOCH
+        .elapsed()
+        .map_or(0, |d| d.as_secs());
+    for entry in entries {
+        let known = jd_download::collection::facts::Facts {
+            filename: entry
+                .name
+                .clone()
+                .filter(|n| jd_download::publish::validate_name(n).is_ok()),
+            size: entry.size,
+            available: true,
+            sha256: None,
+            checked_at: now,
+        };
+        store
+            .record(entry.stored.as_str(), &known)
+            .await
+            .map_err(|e| io::Error::other(e.to_string()))?;
+    }
+    Ok(())
 }
 
 fn filester_items(url: &Url) -> Result<Vec<Collected>> {

@@ -82,6 +82,9 @@ impl App {
                     .width(Fill),
             );
         }
+        if let Some(prompt) = self.cyberfile_prompt() {
+            layout = layout.push(prompt);
+        }
         if let Some(notice) = self.shell_notice() {
             layout = layout.push(
                 container(text(notice).size(14))

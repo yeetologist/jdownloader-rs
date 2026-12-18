@@ -382,6 +382,7 @@ pub enum Provider {
     GoFile,
     Pixeldrain,
     Filester,
+    Cyberfile,
 }
 
 const fn mins(n: u64) -> Duration {
@@ -394,9 +395,10 @@ pub fn status(provider: Provider, code: u16) -> Option<Deferral> {
     let (cause, wait) = match (provider, code) {
         (Provider::Bunkr, 403) => (File, mins(10)),
         (Provider::Bunkr, 416) => (Host, Duration::from_secs(30)),
-        (Provider::Bunkr, 429) => (File, mins(1)),
+        (Provider::Bunkr, 429) | (Provider::Cyberfile, 503) => (File, mins(1)),
         (Provider::Bunkr, 502) | (Provider::Filester, 429) => (Host, mins(1)),
-        (Provider::Bunkr, 503) => (File, mins(2)),
+        (Provider::Bunkr, 503) | (Provider::Cyberfile, 416) => (File, mins(2)),
+        (Provider::Cyberfile, 403 | 404) => (File, mins(5)),
         (_, 429) => (Host, mins(5)),
         (_, 408 | 503 | 504) => (File, mins(15)),
         _ => return None,

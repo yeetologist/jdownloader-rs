@@ -11,6 +11,7 @@ pub mod checkpoint;
 pub mod collection;
 pub mod conflicts;
 pub mod contentrange;
+pub mod cyberfile;
 pub mod destination;
 pub mod direct;
 pub mod engine;

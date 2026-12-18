@@ -15,6 +15,7 @@ pub const HARD_MAX_CHUNKS_BUNKR: usize = 1;
 pub const HARD_MAX_CHUNKS_PIXELDRAIN: usize = 1;
 pub const HARD_MAX_SIMULTAN_PIXELDRAIN: usize = 5;
 pub const HARD_MAX_CHUNKS_FILESTER: usize = 4;
+pub const HARD_MAX_CHUNKS_CYBERFILE: usize = crate::cyberfile::MAX_CHUNKS;
 const MAX_PROFILES: usize = 64;
 const MAX_HOST_RULES: usize = 128;
 const MAX_FILE_BYTES: u64 = 256 * 1024;
@@ -85,6 +86,11 @@ impl ProviderCaps {
             Provider::Filester => Self {
                 provider,
                 max_connections: HARD_MAX_CHUNKS_FILESTER,
+                max_simultaneous: HARD_MAX_DOWNLOADS,
+            },
+            Provider::Cyberfile => Self {
+                provider,
+                max_connections: HARD_MAX_CHUNKS_CYBERFILE,
                 max_simultaneous: HARD_MAX_DOWNLOADS,
             },
             Provider::Direct | Provider::Media => Self {

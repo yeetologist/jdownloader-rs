@@ -98,6 +98,34 @@ pub enum Error {
     FilesterPassword,
     #[error("This Filester folder is empty.")]
     FilesterEmpty,
+    #[error("CyberFile did not respond successfully. Check your connection and retry.")]
+    CyberfileRequest,
+    #[error("CyberFile returned an unexpected page instead of file details or a file.")]
+    CyberfileInvalid,
+    #[error("This CyberFile file or folder was not found.")]
+    CyberfileMissing,
+    #[error(
+        "This CyberFile link is password-protected. Enter the password when asked; it is kept only for this session."
+    )]
+    CyberfilePassword,
+    #[error("This CyberFile folder is empty.")]
+    CyberfileEmpty,
+    #[error("CyberFile is limiting downloads. Wait before retrying.")]
+    CyberfileRateLimited,
+    #[error("This CyberFile file is temporarily unavailable. Retry later.")]
+    CyberfileUnavailable,
+    #[error("This CyberFile folder exceeds the import limits. Try a smaller subfolder.")]
+    CyberfileLimit,
+    #[error("Paste a CyberFile folder or shared link into LinkGrabber and choose Grab all.")]
+    CyberfilePage,
+    #[error(
+        "This CyberFile item is private or needs an account or premium; it was not downloaded."
+    )]
+    CyberfilePrivate,
+    #[error("CyberFile requires a CAPTCHA in a browser; JDownloader does not solve it.")]
+    CyberfileCaptcha,
+    #[error("Some CyberFile folders could not be read; the others were collected. Retry later.")]
+    CyberfilePartial,
     #[error("Filester is limiting requests. Wait before retrying.")]
     FilesterRateLimited,
     #[error("Filester file download is temporarily unavailable. Retry later.")]
@@ -188,6 +216,18 @@ impl Error {
             Some(57) => Self::FilesterUnavailable,
             Some(58) => Self::FilesterLimit,
             Some(59) => Self::FilesterPage,
+            Some(60) => Self::CyberfileRequest,
+            Some(61) => Self::CyberfileInvalid,
+            Some(62) => Self::CyberfileMissing,
+            Some(63) => Self::CyberfilePassword,
+            Some(64) => Self::CyberfileEmpty,
+            Some(65) => Self::CyberfileRateLimited,
+            Some(66) => Self::CyberfileUnavailable,
+            Some(67) => Self::CyberfileLimit,
+            Some(68) => Self::CyberfilePage,
+            Some(69) => Self::CyberfilePrivate,
+            Some(70) => Self::CyberfileCaptcha,
+            Some(71) => Self::CyberfilePartial,
             _ => self,
         }
     }
@@ -199,6 +239,7 @@ pub struct Cli {
     pub state: PathBuf,
     pub defaults: Defaults,
     cwd: PathBuf,
+    pub secrets: crate::cyberfile::Book,
 }
 
 impl Cli {
@@ -210,6 +251,7 @@ impl Cli {
             state,
             defaults: Defaults::default(),
             cwd,
+            secrets: crate::cyberfile::Book::default(),
         }
     }
 
@@ -229,6 +271,7 @@ impl Cli {
             cwd: root.into(),
             defaults: Defaults::default(),
             state: root.join("private state"),
+            secrets: crate::cyberfile::Book::default(),
         }
     }
 
@@ -255,6 +298,7 @@ impl Cli {
             state: std::path::absolute(state).map_err(|_| Error::Usage)?,
             defaults: Defaults::default(),
             cwd,
+            secrets: crate::cyberfile::Book::default(),
         })
     }
 
@@ -284,8 +328,16 @@ impl Cli {
         input: Option<&str>,
         failure: Error,
     ) -> Result<String, Error> {
+        let preamble = self.secrets.preamble(args);
+        let mut full: Vec<&str> = Vec::with_capacity(args.len() + 1);
+        if preamble.is_some() {
+            full.push(crate::cyberfile::FLAG);
+        }
+        full.extend_from_slice(args);
+        let joined = preamble.map(|p| p + input.unwrap_or_default());
+        let input = joined.as_deref().or(input);
         let mut child = self
-            .process(args, input.is_some())
+            .process(&full, input.is_some())
             .spawn()
             .map_err(|_| Error::Launch)?;
         if let Some(input) = input {
@@ -299,7 +351,33 @@ impl Cli {
         if !output.status.success() {
             return Err(failure.diagnostic(output.status.code()));
         }
-        String::from_utf8(output.stdout).map_err(|_| Error::Format)
+        let stdout = String::from_utf8(output.stdout).map_err(|_| Error::Format)?;
+        if joined.is_some() {
+            self.secrets.absorb(&stdout);
+        }
+        Ok(stdout)
+    }
+
+    async fn spawn_worker(&self, args: &[&str]) -> Result<tokio::process::Child, Error> {
+        let preamble = self.secrets.preamble(args);
+        let mut full: Vec<&str> = Vec::with_capacity(args.len() + 1);
+        if preamble.is_some() {
+            full.push(crate::cyberfile::FLAG);
+        }
+        full.extend_from_slice(args);
+        let mut child = self
+            .process(&full, preamble.is_some())
+            .stdout(Stdio::null())
+            .spawn()
+            .map_err(|_| Error::Launch)?;
+        if let Some(preamble) = preamble {
+            let mut stdin = child.stdin.take().ok_or(Error::Pipe)?;
+            stdin
+                .write_all(preamble.as_bytes())
+                .await
+                .map_err(|_| Error::Pipe)?;
+        }
+        Ok(child)
     }
 
     pub(crate) async fn check(&self, id: u64) -> Result<String, Error> {
@@ -333,11 +411,7 @@ impl Cli {
         if verb != "daemon" {
             return Worker::parse(&self.call(&[verb], None, Error::Control).await?);
         }
-        let mut child = self
-            .process(&["daemon"], false)
-            .stdout(Stdio::null())
-            .spawn()
-            .map_err(|_| Error::Launch)?;
+        let mut child = self.spawn_worker(&["daemon"]).await?;
         for _ in 0..40 {
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
             if child.try_wait().map_err(|_| Error::Pipe)?.is_some() {
@@ -363,11 +437,7 @@ impl Cli {
         if polled.0 != crate::activity::Worker::Stopped {
             return Ok(polled);
         }
-        let mut child = self
-            .process(&["daemon", "--auto"], false)
-            .stdout(Stdio::null())
-            .spawn()
-            .map_err(|_| Error::Launch)?;
+        let mut child = self.spawn_worker(&["daemon", "--auto"]).await?;
         for _ in 0..40 {
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
             if let Some(status) = child.try_wait().map_err(|_| Error::Pipe)? {
@@ -758,6 +828,9 @@ mod tests {
             assert_eq!(action.diagnostic(Some(52)), Error::FilesterInvalid);
             assert_eq!(action.diagnostic(Some(53)), Error::FilesterMissing);
             assert_eq!(action.diagnostic(Some(54)), Error::FilesterPassword);
+            assert_eq!(action.diagnostic(Some(63)), Error::CyberfilePassword);
+            assert_eq!(action.diagnostic(Some(70)), Error::CyberfileCaptcha);
+            assert_eq!(action.diagnostic(Some(71)), Error::CyberfilePartial);
             assert_eq!(action.diagnostic(Some(55)), Error::FilesterEmpty);
             assert_eq!(action.diagnostic(Some(56)), Error::FilesterRateLimited);
             assert_eq!(action.diagnostic(Some(57)), Error::FilesterUnavailable);
@@ -1200,6 +1273,7 @@ mod tests {
             state,
             cwd: dir.path().to_path_buf(),
             defaults: crate::settings::Defaults::default(),
+            secrets: crate::cyberfile::Book::default(),
         };
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {

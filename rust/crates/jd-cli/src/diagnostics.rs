@@ -221,7 +221,33 @@ impl Failure {
             }
             Some(backoff::Error::Cancelled) => Self::new(Category::Cancelled, "-"),
             Some(backoff::Error::Policy(_)) => Self::new(Category::Network, "retry"),
-            None => Self::kind(error.kind()),
+            None => match error
+                .get_ref()
+                .and_then(|e| e.downcast_ref::<jd_download::cyberfile::Error>())
+            {
+                Some(e) => Self::cyberfile(*e),
+                None => Self::kind(error.kind()),
+            },
+        }
+    }
+
+    fn cyberfile(error: jd_download::cyberfile::Error) -> Self {
+        use jd_download::cyberfile::Error as Cyberfile;
+        match error {
+            Cyberfile::Request | Cyberfile::Unavailable(_) => Self::new(Category::Network, "-"),
+            Cyberfile::RateLimited(_) => Self::new(Category::RateLimited, "-"),
+            Cyberfile::Captcha => Self::new(Category::Captcha, "-"),
+            Cyberfile::Password => Self::new(Category::Password, "-"),
+            Cyberfile::Private => Self::new(Category::Account, "-"),
+            Cyberfile::Missing => Self::new(Category::NotFound, "removed"),
+            Cyberfile::Cancelled => Self::new(Category::Cancelled, "-"),
+            Cyberfile::Fatal => Self::new(Category::Http, "html"),
+            Cyberfile::Invalid
+            | Cyberfile::Empty
+            | Cyberfile::Unsupported
+            | Cyberfile::Limit
+            | Cyberfile::Page
+            | Cyberfile::Partial(_) => Self::new(Category::Link, "-"),
         }
     }
 
@@ -247,6 +273,7 @@ impl Failure {
             Error::Status(status) => Self::status(*status),
             Error::Get(kind) => Self::new(Category::Network, format!("io-{kind:?}")),
             Error::PageRequest(e) | Error::Io(e) => Self::io(e),
+            Error::Cyberfile(e) => Self::cyberfile(*e),
             Error::GoFile(
                 jd_download::gofile::Error::Request
                 | jd_download::gofile::Error::RateLimited
@@ -665,6 +692,26 @@ mod tests {
                 Error::Filester(filester::Error::Password),
                 Category::Password,
                 "-",
+            ),
+            (
+                Error::Cyberfile(jd_download::cyberfile::Error::Password),
+                Category::Password,
+                "-",
+            ),
+            (
+                Error::Cyberfile(jd_download::cyberfile::Error::Captcha),
+                Category::Captcha,
+                "-",
+            ),
+            (
+                Error::Cyberfile(jd_download::cyberfile::Error::Private),
+                Category::Account,
+                "-",
+            ),
+            (
+                Error::Io(std::io::Error::other(jd_download::cyberfile::Error::Fatal)),
+                Category::Http,
+                "html",
             ),
             (
                 Error::GoFile(gofile::Error::Restricted),

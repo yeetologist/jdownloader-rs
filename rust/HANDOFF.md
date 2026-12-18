@@ -1,5 +1,7 @@
 # Checkpoint — 2026-12-18
 
+Wave 2 automation (`daily/automation-59X4kHZJ`): dedicated desktop Automation tab (Scheduler with next execution/timezone/missed runs/speed-profile contract, Folder Watch defaulting new roots to LinkGrabber with v1→v2 DirectQueue preservation and self-loop guard, Event Rules, Safe History) and Mirrors screen over real CLI/daemon operations. See [daily automation evidence](evidence/daily-automation.md).
+
 Desktop responsiveness: local `feature/desktop-performance` on `18df29a5`, not promoted. See [matched Wayland measurements and preview](evidence/desktop-performance.md). Keep tiny-skia and the CLI path. Follow up on link checkbox and active tails, wrapped-card cold layout, small windows and frame pacing; GPU and Swing timing not verified.
 
 Live UI (`2f808b05`): visible multiline LinkGrabber input, collection and queue edits during transfers, running batches admit newly queued jobs. See [live UI evidence](evidence/live-ui.md).

@@ -59,6 +59,8 @@ struct Target {
     pixeldrain: Option<jd_download::pixeldrain::File>,
     filester: Option<jd_download::filester::File>,
     cyberfile: Option<jd_download::cyberfile::File>,
+    k2s: Option<jd_download::k2s::File>,
+    turbobit: Option<jd_download::turbobit::File>,
 }
 
 impl Target {
@@ -72,6 +74,8 @@ impl Target {
                 pixeldrain: None,
                 filester: None,
                 cyberfile: None,
+                k2s: None,
+                turbobit: None,
             })
         } else {
             Ok(Self {
@@ -94,6 +98,22 @@ impl Target {
                     Some(jd_download::cyberfile::File::resolve(
                         &page,
                         crate::secrets::book(),
+                        &jd_form::cancel::CancelToken::default(),
+                    )?)
+                } else {
+                    None
+                },
+                k2s: if jd_download::k2s::is_file(&page) {
+                    Some(jd_download::k2s::File::resolve(
+                        &page,
+                        &jd_form::cancel::CancelToken::default(),
+                    )?)
+                } else {
+                    None
+                },
+                turbobit: if jd_download::turbobit::is_file(&page) {
+                    Some(jd_download::turbobit::File::resolve(
+                        &page,
                         &jd_form::cancel::CancelToken::default(),
                     )?)
                 } else {
@@ -125,6 +145,12 @@ impl Target {
         }
         if let Some(file) = &self.cyberfile {
             return session.get_cyberfile(file, headers);
+        }
+        if let Some(file) = &self.k2s {
+            return session.get_k2s(file, headers);
+        }
+        if let Some(file) = &self.turbobit {
+            return session.get_turbobit(file, headers);
         }
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -272,9 +298,27 @@ impl Transfer<'_> {
             && self.target.gofile.is_none()
             && self.target.pixeldrain.is_none()
             && self.target.filester.is_none()
-            && self.target.cyberfile.is_none();
+            && self.target.cyberfile.is_none()
+            && self.target.k2s.is_none()
+            && self.target.turbobit.is_none();
         if direct && expect::looks_like_page(headers) {
             return Err(Error::WebPage);
+        }
+        if let Some(file) = &self.target.k2s {
+            self.checks.add(file.md5().and_then(Expected::provider_md5));
+            if let (Probe::Full(response), Some(size)) = (probe, file.size())
+                && !response.headers().contains_key(header::CONTENT_LENGTH)
+            {
+                self.expected_size = Some(size);
+            }
+        }
+        if let Some(file) = &self.target.turbobit {
+            self.checks.add(file.md5().and_then(Expected::provider_md5));
+            if let (Probe::Full(response), Some(size)) = (probe, file.size())
+                && !response.headers().contains_key(header::CONTENT_LENGTH)
+            {
+                self.expected_size = Some(size);
+            }
         }
         if let Some(file) = &self.target.gofile {
             self.checks.add(file.md5().and_then(Expected::provider_md5));
@@ -320,6 +364,12 @@ impl Transfer<'_> {
             return file.max_chunks(requested);
         }
         if let Some(file) = &self.target.cyberfile {
+            return file.max_chunks(requested);
+        }
+        if let Some(file) = &self.target.k2s {
+            return file.max_chunks(requested);
+        }
+        if let Some(file) = &self.target.turbobit {
             return file.max_chunks(requested);
         }
         provider_limit(
@@ -461,12 +511,16 @@ impl Transfer<'_> {
             .gofile
             .as_ref()
             .and_then(|file| file.md5())
+            .or_else(|| self.target.k2s.as_ref().and_then(|file| file.md5()))
+            .or_else(|| self.target.turbobit.as_ref().and_then(|file| file.md5()))
             .map(str::to_owned);
         let stream = (self.target.gofile.is_some()
             || self.target.page.is_some()
             || self.target.pixeldrain.is_some()
             || self.target.filester.is_some()
-            || self.target.cyberfile.is_some())
+            || self.target.cyberfile.is_some()
+            || self.target.k2s.is_some()
+            || self.target.turbobit.is_some())
             && expected.is_none();
         let fetch = |headers: &HeaderMap| {
             if stream {
@@ -718,6 +772,8 @@ mod tests {
             pixeldrain: None,
             filester: None,
             cyberfile: None,
+            k2s: None,
+            turbobit: None,
             url: Url::parse(&url).unwrap(),
         }
     }
@@ -824,6 +880,8 @@ mod tests {
             pixeldrain: None,
             filester: None,
             cyberfile: None,
+            k2s: None,
+            turbobit: None,
             url: Url::parse("https://example.test/a.html").unwrap(),
         };
         let response = direct
@@ -1011,6 +1069,8 @@ mod tests {
                 pixeldrain: None,
                 filester: None,
                 cyberfile: None,
+                k2s: None,
+                turbobit: None,
             },
             checks,
             expected_size,

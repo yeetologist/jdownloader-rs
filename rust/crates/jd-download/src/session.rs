@@ -120,6 +120,22 @@ impl Session {
         file.get(&self.client, headers)
     }
 
+    pub fn get_k2s(
+        &self,
+        file: &crate::k2s::File,
+        headers: &HeaderMap,
+    ) -> io::Result<crate::probe::Response> {
+        file.get(&self.client, headers)
+    }
+
+    pub fn get_turbobit(
+        &self,
+        file: &crate::turbobit::File,
+        headers: &HeaderMap,
+    ) -> io::Result<crate::probe::Response> {
+        file.get(&self.client, headers)
+    }
+
     pub fn get(
         &mut self,
         url: &str,

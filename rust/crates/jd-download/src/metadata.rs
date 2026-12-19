@@ -116,6 +116,52 @@ pub fn check(url: &Url) -> Result<Metadata, Error> {
             Err(_) => Err(Error::Fetch),
         };
     }
+    if crate::k2s::is_file(url) {
+        return match crate::k2s::check(url, &CancelToken::default()) {
+            Ok(info) => Ok(Metadata {
+                status: if info.available {
+                    StatusCode::OK
+                } else {
+                    StatusCode::NOT_FOUND
+                },
+                available: info.available,
+                length: info.size,
+                content_type: info.mime,
+                filename: safe_name(&info.name).then_some(info.name),
+            }),
+            Err(crate::k2s::Error::Missing) => Ok(Metadata {
+                status: StatusCode::NOT_FOUND,
+                available: false,
+                length: None,
+                content_type: None,
+                filename: None,
+            }),
+            Err(_) => Err(Error::Fetch),
+        };
+    }
+    if crate::turbobit::is_file(url) {
+        return match crate::turbobit::check(url, &CancelToken::default()) {
+            Ok(info) => Ok(Metadata {
+                status: if info.available {
+                    StatusCode::OK
+                } else {
+                    StatusCode::NOT_FOUND
+                },
+                available: info.available,
+                length: info.size,
+                content_type: None,
+                filename: safe_name(&info.name).then_some(info.name),
+            }),
+            Err(crate::turbobit::Error::Missing) => Ok(Metadata {
+                status: StatusCode::NOT_FOUND,
+                available: false,
+                length: None,
+                content_type: None,
+                filename: None,
+            }),
+            Err(_) => Err(Error::Fetch),
+        };
+    }
     let plan = Direct
         .resolve(url, &CancelToken::default())
         .map_err(|_| Error::InvalidUrl)?;

@@ -75,12 +75,28 @@ fn provider_wait(error: &Error) -> Option<Deferral> {
         Error::Pixeldrain(pixeldrain::Error::Blocked) => Some(waits::host_blocked()),
         Error::Filester(filester::Error::RateLimited) => waits::status(Provider::Filester, 429),
         Error::Cyberfile(e) => cyberfile_wait(*e),
+        Error::K2s(e) => k2s_wait(*e),
+        Error::Turbobit(e) => turbobit_wait(*e),
         Error::Io(e)
             if let Some(found) = e
                 .get_ref()
                 .and_then(|e| e.downcast_ref::<jd_download::cyberfile::Error>()) =>
         {
             cyberfile_wait(*found)
+        }
+        Error::Io(e)
+            if let Some(found) = e
+                .get_ref()
+                .and_then(|e| e.downcast_ref::<jd_download::k2s::Error>()) =>
+        {
+            k2s_wait(*found)
+        }
+        Error::Io(e)
+            if let Some(found) = e
+                .get_ref()
+                .and_then(|e| e.downcast_ref::<jd_download::turbobit::Error>()) =>
+        {
+            turbobit_wait(*found)
         }
         _ if bunkr_page(error) => Some(waits::maintenance()),
         _ => None,
@@ -95,6 +111,32 @@ fn cyberfile_wait(error: jd_download::cyberfile::Error) -> Option<Deferral> {
         _ => return None,
     };
     error.wait().map(|wait| Deferral { cause, wait })
+}
+
+fn k2s_wait(error: jd_download::k2s::Error) -> Option<Deferral> {
+    use jd_download::k2s::Error as K2s;
+    let cause = match error {
+        K2s::RateLimited(_) => waits::Cause::HostUnavailable,
+        K2s::Unavailable(_) => waits::Cause::FileUnavailable,
+        _ => return None,
+    };
+    error.wait_seconds().map(|s| Deferral {
+        cause,
+        wait: Duration::from_secs(s),
+    })
+}
+
+fn turbobit_wait(error: jd_download::turbobit::Error) -> Option<Deferral> {
+    use jd_download::turbobit::Error as Turbobit;
+    let cause = match error {
+        Turbobit::RateLimited(_) => waits::Cause::HostUnavailable,
+        Turbobit::Unavailable(_) => waits::Cause::FileUnavailable,
+        _ => return None,
+    };
+    error.wait_seconds().map(|s| Deferral {
+        cause,
+        wait: Duration::from_secs(s),
+    })
 }
 
 #[must_use]

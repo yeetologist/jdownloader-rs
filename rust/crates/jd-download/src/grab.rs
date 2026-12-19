@@ -37,16 +37,16 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 fn parse(value: &str, base: Option<&Url>) -> Option<Url> {
-    if value.is_empty() || value.starts_with('#') || value.contains(['\\', '?']) {
+    if value.is_empty() || value.starts_with('#') || value.contains('\\') {
         return None;
     }
-    let absolute = value.split(['/', '#']).next()?.contains(':');
+    let absolute = value.split(['/', '#', '?']).next()?.contains(':');
     let authority = if absolute {
         value.split_once("://")?.1
     } else {
         value.strip_prefix("//").unwrap_or_default()
     };
-    if authority.split(['/', '#']).next()?.ends_with(':') {
+    if authority.split(['/', '#', '?']).next()?.ends_with(':') {
         return None;
     }
     let violation = Cell::new(false);
@@ -60,7 +60,7 @@ fn parse(value: &str, base: Option<&Url>) -> Option<Url> {
         || !url.has_host()
         || !url.username().is_empty()
         || url.password().is_some()
-        || url.query().is_some()
+        || (url.query().is_some() && !crate::k2s::is_supported(&url))
     {
         return None;
     }

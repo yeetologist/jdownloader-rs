@@ -15,6 +15,8 @@ pub enum Provider {
     Pixeldrain,
     Filester,
     Cyberfile,
+    Keep2Share,
+    Turbobit,
     Media,
 }
 
@@ -43,6 +45,8 @@ impl Provider {
             Self::Pixeldrain => "pixeldrain",
             Self::Filester => "filester",
             Self::Cyberfile => "cyberfile",
+            Self::Keep2Share => "keep2share",
+            Self::Turbobit => "turbobit",
             Self::Media => "media",
         }
     }
@@ -56,6 +60,8 @@ impl Provider {
             "pixeldrain" => Some(Self::Pixeldrain),
             "filester" => Some(Self::Filester),
             "cyberfile" => Some(Self::Cyberfile),
+            "keep2share" | "k2s" => Some(Self::Keep2Share),
+            "turbobit" => Some(Self::Turbobit),
             "media" => Some(Self::Media),
             _ => None,
         }
@@ -72,6 +78,8 @@ impl From<crate::collection::ProviderKind> for Provider {
             Kind::Pixeldrain => Self::Pixeldrain,
             Kind::Filester => Self::Filester,
             Kind::Cyberfile => Self::Cyberfile,
+            Kind::Keep2Share => Self::Keep2Share,
+            Kind::Turbobit => Self::Turbobit,
             Kind::Media => Self::Media,
         }
     }

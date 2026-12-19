@@ -354,13 +354,53 @@ impl Client {
         body: String,
         cookie: Option<HeaderValue>,
     ) -> io::Result<crate::probe::Response> {
+        self.post_json_as(url, body, cookie, None, None)
+    }
+
+    pub(crate) fn post_json_as(
+        &self,
+        url: &str,
+        body: String,
+        cookie: Option<HeaderValue>,
+        referer: Option<&str>,
+        accept: Option<&str>,
+    ) -> io::Result<crate::probe::Response> {
         let mut req = self
             .0
             .http
-            .post(url)
+            .post(checked_url(url)?)
             .header(http::header::CONTENT_TYPE, "application/json")
             .body(body);
-        if let Some(cookie) = cookie {
+        if let Some(accept) = accept {
+            req = req.header(http::header::ACCEPT, accept);
+        }
+        if let Some(referer) = referer {
+            req = req.header(http::header::REFERER, referer);
+        }
+        if let Some(mut cookie) = cookie {
+            cookie.set_sensitive(true);
+            req = req.header(http::header::COOKIE, cookie);
+        }
+        self.pooled(req)
+    }
+
+    pub(crate) fn get_xhr(
+        &self,
+        url: &str,
+        cookie: Option<HeaderValue>,
+        accept: Option<&str>,
+    ) -> io::Result<crate::probe::Response> {
+        let mut req = self
+            .0
+            .http
+            .get(checked_url(url)?)
+            .header(ACCEPT_ENCODING, "identity")
+            .header("X-Requested-With", "XMLHttpRequest");
+        if let Some(accept) = accept {
+            req = req.header(http::header::ACCEPT, accept);
+        }
+        if let Some(mut cookie) = cookie {
+            cookie.set_sensitive(true);
             req = req.header(http::header::COOKIE, cookie);
         }
         self.pooled(req)

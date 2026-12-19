@@ -390,7 +390,11 @@ pub fn status(provider: Provider, code: u16) -> Option<Deferral> {
         (Provider::Bunkr, 429) | (Provider::Cyberfile, 503) => (File, mins(1)),
         (Provider::Bunkr, 502) | (Provider::Filester, 429) => (Host, mins(1)),
         (Provider::Bunkr, 503) | (Provider::Cyberfile, 416) => (File, mins(2)),
-        (Provider::Cyberfile, 403 | 404) => (File, mins(5)),
+        (Provider::Cyberfile, 403 | 404)
+        | (Provider::Keep2Share, 503)
+        | (Provider::Turbobit, 403 | 404 | 503) => (File, mins(5)),
+        (Provider::Keep2Share | Provider::Turbobit, 429) => (Host, mins(3)),
+        (Provider::Keep2Share, 404) => (File, mins(30)),
         (_, 429) => (Host, mins(5)),
         (_, 408 | 503 | 504) => (File, mins(15)),
         _ => return None,

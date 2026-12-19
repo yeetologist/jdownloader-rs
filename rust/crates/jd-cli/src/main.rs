@@ -141,6 +141,10 @@ enum Error {
     #[error(transparent)]
     Cyberfile(#[from] jd_download::cyberfile::Error),
     #[error(transparent)]
+    K2s(#[from] jd_download::k2s::Error),
+    #[error(transparent)]
+    Turbobit(#[from] jd_download::turbobit::Error),
+    #[error(transparent)]
     LegacyImport(#[from] jd_download::legacy_import::Error),
     #[error("{0}")]
     LegacyImportUsage(String),
@@ -415,7 +419,8 @@ impl Error {
     fn desktop_code(&self) -> u8 {
         use jd_download::{
             cyberfile::Error as Cyberfile, filester::Error as Filester, gofile::Error as GoFile,
-            grab::Error as Grab, pixeldrain::Error as Pixeldrain,
+            grab::Error as Grab, k2s::Error as K2s, pixeldrain::Error as Pixeldrain,
+            turbobit::Error as Turbobit,
         };
         match self {
             Self::Promotion(code) => *code,
@@ -460,18 +465,40 @@ impl Error {
             Self::Filester(Filester::Unavailable) => 57,
             Self::Filester(Filester::Limit) => 58,
             Self::Filester(Filester::Page) => 59,
-            Self::Cyberfile(Cyberfile::Request) => 60,
-            Self::Cyberfile(Cyberfile::Invalid | Cyberfile::Unsupported | Cyberfile::Fatal) => 61,
-            Self::Cyberfile(Cyberfile::Missing) => 62,
+            Self::Cyberfile(Cyberfile::Request)
+            | Self::K2s(K2s::Request)
+            | Self::Turbobit(Turbobit::Request) => 60,
+            Self::Cyberfile(Cyberfile::Invalid | Cyberfile::Unsupported | Cyberfile::Fatal)
+            | Self::K2s(K2s::Invalid | K2s::Fatal)
+            | Self::Turbobit(Turbobit::Invalid | Turbobit::Fatal) => 61,
+            Self::Cyberfile(Cyberfile::Missing)
+            | Self::K2s(K2s::Missing)
+            | Self::Turbobit(Turbobit::Missing) => 62,
             Self::Cyberfile(Cyberfile::Password) => 63,
-            Self::Cyberfile(Cyberfile::Empty) => 64,
-            Self::Cyberfile(Cyberfile::RateLimited(_)) => 65,
-            Self::Cyberfile(Cyberfile::Unavailable(_)) => 66,
-            Self::Cyberfile(Cyberfile::Limit) => 67,
-            Self::Cyberfile(Cyberfile::Page) => 68,
-            Self::Cyberfile(Cyberfile::Private) => 69,
-            Self::Cyberfile(Cyberfile::Captcha) => 70,
-            Self::Cyberfile(Cyberfile::Partial(_)) => 71,
+            Self::Cyberfile(Cyberfile::Empty)
+            | Self::K2s(K2s::Empty)
+            | Self::Turbobit(Turbobit::Empty) => 64,
+            Self::Cyberfile(Cyberfile::RateLimited(_))
+            | Self::K2s(K2s::RateLimited(_))
+            | Self::Turbobit(Turbobit::RateLimited(_)) => 65,
+            Self::Cyberfile(Cyberfile::Unavailable(_))
+            | Self::K2s(K2s::Unavailable(_))
+            | Self::Turbobit(Turbobit::Unavailable(_)) => 66,
+            Self::Cyberfile(Cyberfile::Limit)
+            | Self::K2s(K2s::Limit)
+            | Self::Turbobit(Turbobit::Limit) => 67,
+            Self::Cyberfile(Cyberfile::Page)
+            | Self::K2s(K2s::Page)
+            | Self::Turbobit(Turbobit::Page) => 68,
+            Self::Cyberfile(Cyberfile::Private)
+            | Self::K2s(K2s::Premium | K2s::Private)
+            | Self::Turbobit(Turbobit::Premium) => 69,
+            Self::Cyberfile(Cyberfile::Captcha)
+            | Self::K2s(K2s::Captcha)
+            | Self::Turbobit(Turbobit::Captcha) => 70,
+            Self::Cyberfile(Cyberfile::Partial(_))
+            | Self::K2s(K2s::Partial(_))
+            | Self::Turbobit(Turbobit::Partial(_)) => 71,
             _ => 1,
         }
     }

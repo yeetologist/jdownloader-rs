@@ -250,6 +250,9 @@ async fn remote_page(root: &Path, url: Url) -> Result {
         )
         .await;
     }
+    if let Some(res) = remote_api_page(root, &url).await {
+        return res;
+    }
     if jd_download::filester::is_folder(&url) {
         return collect(
             root,
@@ -1387,6 +1390,30 @@ pub fn resolve_page(url: Url) -> Result<Resolved> {
             digest: None,
         });
     }
+    if jd_download::k2s::is_folder(&url) {
+        return Err(jd_download::k2s::Error::Page.into());
+    }
+    if jd_download::k2s::is_file(&url) {
+        let file = jd_download::k2s::File::resolve(&url, &CancelToken::default())?;
+        return Ok(Resolved {
+            stored: jd_download::k2s::canonical(&url).unwrap_or(url),
+            dynamic: None,
+            filename: Some(file.name().to_owned()),
+            digest: None,
+        });
+    }
+    if jd_download::turbobit::is_folder(&url) {
+        return Err(jd_download::turbobit::Error::Page.into());
+    }
+    if jd_download::turbobit::is_file(&url) {
+        let file = jd_download::turbobit::File::resolve(&url, &CancelToken::default())?;
+        return Ok(Resolved {
+            stored: jd_download::turbobit::canonical(&url).unwrap_or(url),
+            dynamic: None,
+            filename: Some(file.name().to_owned()),
+            digest: None,
+        });
+    }
     if jd_download::filester::is_folder(&url) {
         return Err(jd_download::filester::Error::Page.into());
     }
@@ -1431,6 +1458,8 @@ fn header_name(url: &Url) -> Option<PathBuf> {
         || jd_download::pixeldrain::is_entry(url)
         || jd_download::filester::is_file(url)
         || jd_download::cyberfile::is_supported(url)
+        || jd_download::k2s::is_supported(url)
+        || jd_download::turbobit::is_supported(url)
     {
         return None;
     }
@@ -1494,6 +1523,8 @@ async fn grab_file(
         jd_download::pixeldrain::Selection::All
     };
     let mut crawled = Vec::new();
+    let mut crawled_k2s = Vec::new();
+    let mut crawled_tb = Vec::new();
     let mut partial = None;
     let mut expanded = Vec::new();
     let gathered = crate::unified::gather(urls, |kind, url| {
@@ -1506,6 +1537,18 @@ async fn grab_file(
                     items
                 })
             }
+            crate::unified::Kind::K2sFolder => k2s_items(url).map(|(entries, failed)| {
+                partial = partial.take().or(failed);
+                let items = entries.iter().cloned().map(Collected::from).collect();
+                crawled_k2s.extend(entries);
+                items
+            }),
+            crate::unified::Kind::TurbobitFolder => turbobit_items(url).map(|(entries, failed)| {
+                partial = partial.take().or(failed);
+                let items = entries.iter().cloned().map(Collected::from).collect();
+                crawled_tb.extend(entries);
+                items
+            }),
             crate::unified::Kind::GoFileShare => shared_folder(url, &mut batch),
             crate::unified::Kind::PixeldrainList
             | crate::unified::Kind::PixeldrainAltAlbum
@@ -1530,6 +1573,8 @@ async fn grab_file(
         println!("{}", gathered.summary);
     }
     remember_cyberfile(root, &crawled).await?;
+    remember_k2s(root, &crawled_k2s).await?;
+    remember_turbobit(root, &crawled_tb).await?;
     collect(root, gathered.urls, &mut batch).await?;
     replace_stale(root, &expanded, &mut batch).await?;
     crate::grabber::stage_media(root, &crate::grabber::media_candidates(&text), &mut batch).await?;
@@ -1723,6 +1768,202 @@ impl From<jd_download::cyberfile::Entry> for Collected {
     }
 }
 
+impl From<jd_download::k2s::Entry> for Collected {
+    fn from(entry: jd_download::k2s::Entry) -> Self {
+        use jd_download::{k2s::Access, providers::Restriction};
+        let mut meta =
+            jd_download::linkmeta::Meta::listed("keep2share", Some(entry.name), entry.size)
+                .with_folder(&entry.folder);
+        if let Some(md5) = entry.md5 {
+            meta.checksum = jd_download::linkmeta::Checksum::new("md5", &md5);
+        }
+        if entry.available {
+            meta = meta.online();
+            meta.restriction = match entry.access {
+                Access::Public => None,
+                Access::Premium => Some(Restriction::Premium),
+                Access::Private => Some(Restriction::Private),
+            };
+        } else {
+            meta.availability = jd_download::linkmeta::Availability::Offline;
+            meta.reason = Some("Keep2Share file is offline".to_owned());
+            meta.restriction = Some(Restriction::Removed);
+        }
+        Self {
+            folder: folder_of(&entry.folder),
+            url: entry.stored,
+            meta: Some(meta),
+        }
+    }
+}
+
+impl From<jd_download::turbobit::Entry> for Collected {
+    fn from(entry: jd_download::turbobit::Entry) -> Self {
+        let mut meta =
+            jd_download::linkmeta::Meta::listed("turbobit", Some(entry.name), entry.estimated_size)
+                .with_folder(&entry.folder)
+                .online();
+        if entry.estimated_size.is_some() {
+            meta.reason = Some("estimated size from folder listing".to_owned());
+        }
+        Self {
+            folder: folder_of(&entry.folder),
+            url: entry.stored,
+            meta: Some(meta),
+        }
+    }
+}
+
+async fn remote_api_page(root: &Path, url: &Url) -> Option<Result> {
+    if jd_download::k2s::is_folder(url) {
+        let res = async {
+            let (entries, partial) = k2s_items(url)?;
+            remember_k2s(root, &entries).await?;
+            collect(
+                root,
+                entries.into_iter().map(Collected::from).collect(),
+                &mut crate::grabber::Batch::default(),
+            )
+            .await?;
+            partial.map_or(Ok(()), Err)
+        }
+        .await;
+        return Some(res);
+    }
+    if jd_download::k2s::is_file(url) {
+        let canon = jd_download::k2s::canonical(url).unwrap_or_else(|| url.clone());
+        return Some(
+            collect(
+                root,
+                vec![canon.into()],
+                &mut crate::grabber::Batch::default(),
+            )
+            .await,
+        );
+    }
+    if jd_download::turbobit::is_folder(url) {
+        let res = async {
+            let (entries, partial) = turbobit_items(url)?;
+            remember_turbobit(root, &entries).await?;
+            collect(
+                root,
+                entries.into_iter().map(Collected::from).collect(),
+                &mut crate::grabber::Batch::default(),
+            )
+            .await?;
+            partial.map_or(Ok(()), Err)
+        }
+        .await;
+        return Some(res);
+    }
+    if jd_download::turbobit::is_file(url) {
+        let canon = jd_download::turbobit::canonical(url).unwrap_or_else(|| url.clone());
+        return Some(
+            collect(
+                root,
+                vec![canon.into()],
+                &mut crate::grabber::Batch::default(),
+            )
+            .await,
+        );
+    }
+    None
+}
+
+fn k2s_items(url: &Url) -> Result<(Vec<jd_download::k2s::Entry>, Option<Error>)> {
+    use jd_download::k2s::{Error as K2s, collect};
+    let crawl = collect(url, &CancelToken::default())?;
+    for failure in &crawl.failures {
+        eprintln!(
+            "keep2share: folder {:?} failed: {}",
+            failure.folder.join("/"),
+            failure.error
+        );
+    }
+    let partial = if !crawl.failures.is_empty() {
+        Some(K2s::Partial(crawl.failures.len()).into())
+    } else if crawl.truncated {
+        eprintln!("keep2share: folder stopped at import bounds");
+        Some(K2s::Limit.into())
+    } else {
+        None
+    };
+    Ok((crawl.entries, partial))
+}
+
+fn turbobit_items(url: &Url) -> Result<(Vec<jd_download::turbobit::Entry>, Option<Error>)> {
+    use jd_download::turbobit::{Error as Turbobit, collect};
+    let crawl = collect(url, &CancelToken::default())?;
+    for failure in &crawl.failures {
+        eprintln!(
+            "turbobit: folder {:?} failed: {}",
+            failure.folder.join("/"),
+            failure.error
+        );
+    }
+    let partial = if !crawl.failures.is_empty() {
+        Some(Turbobit::Partial(crawl.failures.len()).into())
+    } else if crawl.truncated {
+        eprintln!("turbobit: folder stopped at import bounds");
+        Some(Turbobit::Limit.into())
+    } else {
+        None
+    };
+    Ok((crawl.entries, partial))
+}
+
+async fn remember_k2s(root: &Path, entries: &[jd_download::k2s::Entry]) -> Result {
+    if entries.is_empty() {
+        return Ok(());
+    }
+    let store = collection::facts(root).await?;
+    let now = std::time::SystemTime::UNIX_EPOCH
+        .elapsed()
+        .map_or(0, |d| d.as_secs());
+    for entry in entries {
+        let known = jd_download::collection::facts::Facts {
+            filename: jd_download::publish::validate_name(&entry.name)
+                .ok()
+                .map(|()| entry.name.clone()),
+            size: entry.size,
+            available: entry.available,
+            sha256: None,
+            checked_at: now,
+        };
+        store
+            .record(entry.stored.as_str(), &known)
+            .await
+            .map_err(|e| io::Error::other(e.to_string()))?;
+    }
+    Ok(())
+}
+
+async fn remember_turbobit(root: &Path, entries: &[jd_download::turbobit::Entry]) -> Result {
+    if entries.is_empty() {
+        return Ok(());
+    }
+    let store = collection::facts(root).await?;
+    let now = std::time::SystemTime::UNIX_EPOCH
+        .elapsed()
+        .map_or(0, |d| d.as_secs());
+    for entry in entries {
+        let known = jd_download::collection::facts::Facts {
+            filename: jd_download::publish::validate_name(&entry.name)
+                .ok()
+                .map(|()| entry.name.clone()),
+            size: entry.estimated_size,
+            available: true,
+            sha256: None,
+            checked_at: now,
+        };
+        store
+            .record(entry.stored.as_str(), &known)
+            .await
+            .map_err(|e| io::Error::other(e.to_string()))?;
+    }
+    Ok(())
+}
+
 type Crawled = (Vec<jd_download::cyberfile::Entry>, Option<Error>);
 
 fn cyberfile_items(url: &Url) -> Result<Crawled> {
@@ -1819,6 +2060,10 @@ async fn collect(root: &Path, items: Vec<Collected>, batch: &mut crate::grabber:
             item.url.clone()
         } else if jd_download::pixeldrain::is_entry(&item.url) {
             jd_download::pixeldrain::canonical(&item.url).unwrap_or(item.url)
+        } else if jd_download::k2s::is_supported(&item.url) {
+            jd_download::k2s::canonical(&item.url).unwrap_or(item.url)
+        } else if jd_download::turbobit::is_supported(&item.url) {
+            jd_download::turbobit::canonical(&item.url).unwrap_or(item.url)
         } else {
             registry.resolve(&item.url, &CancelToken::default())?.url
         };

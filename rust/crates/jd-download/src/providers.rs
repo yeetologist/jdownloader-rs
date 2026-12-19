@@ -1,4 +1,6 @@
-use crate::{collection::ProviderKind, cyberfile, filester, gofile, grab, pixeldrain};
+use crate::{
+    collection::ProviderKind, cyberfile, filester, gofile, grab, k2s, pixeldrain, turbobit,
+};
 use serde::{Deserialize, Serialize, Serializer, ser::SerializeStruct};
 use std::fmt;
 use url::Url;
@@ -184,7 +186,57 @@ pub const CYBERFILE: Spec = Spec {
     passive_host: cyberfile::media_host,
 };
 
-pub const NATIVE: [&Spec; 5] = [&GOFILE, &BUNKR, &PIXELDRAIN, &FILESTER, &CYBERFILE];
+pub const KEEP2SHARE: Spec = Spec {
+    id: ProviderKind::Keep2Share,
+    name: "Keep2Share",
+    java: &["Keep2ShareCcDecrypter", "Keep2ShareCc", "K2SApi"],
+    domains: &k2s::DOMAINS,
+    max_chunks: k2s::MAX_CHUNKS,
+    max_simultaneous: Some(k2s::MAX_SIMULTANEOUS),
+    features: &[
+        Feature::Folders,
+        Feature::NestedFolders,
+        Feature::Md5,
+        Feature::SignedRenewal,
+        Feature::RetryAfter,
+        Feature::CaptchaSurfaced,
+    ],
+    file: k2s::is_file,
+    container: k2s::is_folder,
+    link_id: k2s::link_id,
+    passive_host: k2s::media_host,
+};
+
+pub const TURBOBIT: Spec = Spec {
+    id: ProviderKind::Turbobit,
+    name: "Turbobit",
+    java: &["TurboBitNetFolder", "TurboBitNet", "TurbobitCore"],
+    domains: &turbobit::DOMAINS,
+    max_chunks: turbobit::MAX_CHUNKS,
+    max_simultaneous: Some(turbobit::MAX_SIMULTANEOUS),
+    features: &[
+        Feature::Folders,
+        Feature::NestedFolders,
+        Feature::Md5,
+        Feature::SignedRenewal,
+        Feature::RetryAfter,
+        Feature::CaptchaSurfaced,
+    ],
+    file: turbobit::is_file,
+    container: turbobit::is_folder,
+    link_id: turbobit::link_id,
+    passive_host: turbobit::media_host,
+};
+
+pub const NATIVE: [&Spec; 7] = [
+    &GOFILE,
+    &BUNKR,
+    &PIXELDRAIN,
+    &FILESTER,
+    &CYBERFILE,
+    &KEEP2SHARE,
+    &TURBOBIT,
+];
 
 pub const PASSIVE_MEDIA_HOSTS: [&str; 8] = [
     "youtube.com",

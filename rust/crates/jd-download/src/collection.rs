@@ -65,6 +65,8 @@ pub enum ProviderKind {
     Pixeldrain,
     Filester,
     Cyberfile,
+    Keep2Share,
+    Turbobit,
     Media,
 }
 
@@ -78,6 +80,8 @@ impl ProviderKind {
             Self::Pixeldrain => "pixeldrain",
             Self::Filester => "filester",
             Self::Cyberfile => "cyberfile",
+            Self::Keep2Share => "keep2share",
+            Self::Turbobit => "turbobit",
             Self::Media => "media",
         }
     }

@@ -161,6 +161,99 @@ pub const CASES: &[Case] = &[
             "https://synthetic@cyberfile.me/AbCd",
         ],
     },
+    Case {
+        provider: "keep2share",
+        java: "Keep2ShareCc",
+        max_chunks: 1,
+        files: &[
+            (
+                "https://k2s.cc/file/aaa1111111111",
+                "k2s.cc://aaa1111111111",
+            ),
+            (
+                "https://keep2share.cc/f/BBB2222222222/demo.bin",
+                "k2s.cc://bbb2222222222",
+            ),
+            (
+                "https://www.k2share.cc/preview/info/Spec-Id_123456?site=ref.test",
+                "k2s.cc://Spec-Id_123456",
+            ),
+        ],
+        containers: &[
+            (
+                "https://k2s.cc/folder/fold111111111",
+                "k2s.cc://folder/fold111111111",
+            ),
+            (
+                "https://keep2.cc/folder/info/FOLD222222222",
+                "k2s.cc://folder/fold222222222",
+            ),
+        ],
+        aliases: &[
+            (
+                "https://keep2share.cc/f/CCC3333333333/name.bin",
+                "https://k2s.cc/file/ccc3333333333",
+            ),
+            (
+                "https://keep2s.cc/preview/ddd4444444444",
+                "https://keep2.cc/file/DDD4444444444",
+            ),
+        ],
+        distinct: &[(
+            "https://k2s.cc/file/eee5555555555",
+            "https://k2s.cc/file/fff6666666666",
+        )],
+        invalid: &[
+            "http://k2s.cc/file/aaa1111111111",
+            "https://k2s.cc/file/short12",
+            "https://k2s.cc.evil.test/file/aaa1111111111",
+            "https://fileboom.me/file/aaa1111111111",
+            "https://tezfiles.com/file/aaa1111111111",
+        ],
+    },
+    Case {
+        provider: "turbobit",
+        java: "TurboBitNet",
+        max_chunks: 1,
+        files: &[
+            (
+                "https://turbobit.net/AbCdEf123456.html",
+                "turbobit.net://AbCdEf123456",
+            ),
+            (
+                "https://www.turbo.to/XyZ987654321/demo.zip.html",
+                "turbobit.net://XyZ987654321",
+            ),
+            (
+                "https://turb.cc/download/free/abcdef123456",
+                "turbobit.net://abcdef123456",
+            ),
+        ],
+        containers: &[(
+            "https://turbobit.net/download/folder/12345",
+            "turbobit.net://folder/12345",
+        )],
+        aliases: &[
+            (
+                "https://turbobit.ru/AbCdEf123456.html",
+                "https://turbobit.net/AbCdEf123456.html",
+            ),
+            (
+                "https://www.trbt.cc/GhIjKl654321/other.bin.html",
+                "https://new.turbobit.net/GhIjKl654321.html",
+            ),
+        ],
+        distinct: &[(
+            "https://turbobit.net/DistCase0001.html",
+            "https://turbobit.net/distcase0001.html",
+        )],
+        invalid: &[
+            "http://turbobit.net/AbCdEf123456.html",
+            "https://turbobit.net/AbCdEf123456",
+            "https://turbobit.net.evil.test/AbCdEf123456.html",
+            "https://hitfile.net/AbCdEf123456",
+        ],
+    },
 ];
 
 pub const UNKNOWN: &[&str] = &[

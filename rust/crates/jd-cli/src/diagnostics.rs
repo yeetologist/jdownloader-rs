@@ -221,13 +221,26 @@ impl Failure {
             }
             Some(backoff::Error::Cancelled) => Self::new(Category::Cancelled, "-"),
             Some(backoff::Error::Policy(_)) => Self::new(Category::Network, "retry"),
-            None => match error
-                .get_ref()
-                .and_then(|e| e.downcast_ref::<jd_download::cyberfile::Error>())
-            {
-                Some(e) => Self::cyberfile(*e),
-                None => Self::kind(error.kind()),
-            },
+            None => {
+                if let Some(e) = error
+                    .get_ref()
+                    .and_then(|e| e.downcast_ref::<jd_download::cyberfile::Error>())
+                {
+                    Self::cyberfile(*e)
+                } else if let Some(e) = error
+                    .get_ref()
+                    .and_then(|e| e.downcast_ref::<jd_download::k2s::Error>())
+                {
+                    Self::k2s(*e)
+                } else if let Some(e) = error
+                    .get_ref()
+                    .and_then(|e| e.downcast_ref::<jd_download::turbobit::Error>())
+                {
+                    Self::turbobit(*e)
+                } else {
+                    Self::kind(error.kind())
+                }
+            }
         }
     }
 
@@ -248,6 +261,41 @@ impl Failure {
             | Cyberfile::Limit
             | Cyberfile::Page
             | Cyberfile::Partial(_) => Self::new(Category::Link, "-"),
+        }
+    }
+
+    fn k2s(error: jd_download::k2s::Error) -> Self {
+        use jd_download::k2s::Error as K2s;
+        match error {
+            K2s::Request | K2s::Unavailable(_) => Self::new(Category::Network, "-"),
+            K2s::RateLimited(_) => Self::new(Category::RateLimited, "-"),
+            K2s::Captcha => Self::new(Category::Captcha, "-"),
+            K2s::Premium => Self::new(Category::Account, "premium"),
+            K2s::Private => Self::new(Category::Denied, "private"),
+            K2s::Missing => Self::new(Category::NotFound, "removed"),
+            K2s::Cancelled => Self::new(Category::Cancelled, "-"),
+            K2s::Fatal => Self::new(Category::Http, "html"),
+            K2s::Invalid | K2s::Empty | K2s::Limit | K2s::Page | K2s::Partial(_) => {
+                Self::new(Category::Link, "-")
+            }
+        }
+    }
+
+    fn turbobit(error: jd_download::turbobit::Error) -> Self {
+        use jd_download::turbobit::Error as Turbobit;
+        match error {
+            Turbobit::Request | Turbobit::Unavailable(_) => Self::new(Category::Network, "-"),
+            Turbobit::RateLimited(_) => Self::new(Category::RateLimited, "-"),
+            Turbobit::Captcha => Self::new(Category::Captcha, "-"),
+            Turbobit::Premium => Self::new(Category::Account, "premium"),
+            Turbobit::Missing => Self::new(Category::NotFound, "removed"),
+            Turbobit::Cancelled => Self::new(Category::Cancelled, "-"),
+            Turbobit::Fatal => Self::new(Category::Http, "html"),
+            Turbobit::Invalid
+            | Turbobit::Empty
+            | Turbobit::Limit
+            | Turbobit::Page
+            | Turbobit::Partial(_) => Self::new(Category::Link, "-"),
         }
     }
 
@@ -274,6 +322,8 @@ impl Failure {
             Error::Get(kind) => Self::new(Category::Network, format!("io-{kind:?}")),
             Error::PageRequest(e) | Error::Io(e) => Self::io(e),
             Error::Cyberfile(e) => Self::cyberfile(*e),
+            Error::K2s(e) => Self::k2s(*e),
+            Error::Turbobit(e) => Self::turbobit(*e),
             Error::GoFile(
                 jd_download::gofile::Error::Request
                 | jd_download::gofile::Error::RateLimited
@@ -387,16 +437,23 @@ impl Failure {
 
 #[must_use]
 pub fn restriction(error: &Error) -> Option<Restriction> {
-    use jd_download::{cyberfile, filester, gofile, pixeldrain};
+    use jd_download::{cyberfile, filester, gofile, k2s, pixeldrain, turbobit};
     let typed = match error {
         Error::GoFile(gofile::Error::RateLimited | gofile::Error::Throttled(_))
         | Error::Pixeldrain(pixeldrain::Error::RateLimited)
         | Error::Filester(filester::Error::RateLimited) => Some(Restriction::RateLimited),
         Error::Pixeldrain(pixeldrain::Error::Blocked)
         | Error::Filester(filester::Error::Unavailable)
-        | Error::Cyberfile(cyberfile::Error::Unavailable(_)) => Some(Restriction::Unavailable),
-        Error::Cyberfile(cyberfile::Error::Private) => Some(Restriction::Private),
+        | Error::Cyberfile(cyberfile::Error::Unavailable(_))
+        | Error::K2s(k2s::Error::Unavailable(_))
+        | Error::Turbobit(turbobit::Error::Unavailable(_)) => Some(Restriction::Unavailable),
+        Error::Cyberfile(cyberfile::Error::Private) | Error::K2s(k2s::Error::Private) => {
+            Some(Restriction::Private)
+        }
         Error::Cyberfile(cyberfile::Error::Unsupported) => Some(Restriction::Unsupported),
+        Error::K2s(k2s::Error::Premium) | Error::Turbobit(turbobit::Error::Premium) => {
+            Some(Restriction::Premium)
+        }
         _ => None,
     };
     typed.or_else(|| match Failure::classify(error).category {

@@ -256,6 +256,20 @@ mod tests {
     }
 
     #[test]
+    fn k2s_and_turbobit_routes_and_restrictions_render_in_desktop() {
+        use crate::inbox::grid::is_folder_link;
+        let raw = r#"{"version":1,"links":[{"id":1,"url":"https://k2s.cc/folder/fold111111111","route":{"provider":"keep2share","kind":"container","backend":"native","id":"k2s.cc://folder/fold111111111","explain":"Native Keep2Share folder or album (Java Keep2ShareCcDecrypter/Keep2ShareCc/K2SApi), up to 1 connection"}},{"id":2,"url":"https://k2s.cc/file/bbb2222222222","meta":{"provider":"keep2share","name":"prem.bin","size":999,"availability":"online","restriction":"premium"},"route":{"provider":"keep2share","kind":"file","backend":"native","id":"k2s.cc://bbb2222222222","explain":"Native Keep2Share file"}},{"id":3,"url":"https://turbobit.net/download/folder/100","route":{"provider":"turbobit","kind":"container","backend":"native","id":"turbobit.net://folder/100","explain":"Native Turbobit folder or album (Java TurboBitNetFolder/TurboBitNet/TurbobitCore), up to 1 connection"}},{"id":4,"url":"https://turbobit.net/AbCdEf123456.html","meta":{"provider":"turbobit","name":"tb.bin","size":4000,"availability":"online","reason":"estimated size from folder listing"},"route":{"provider":"turbobit","kind":"file","backend":"native","id":"turbobit.net://AbCdEf123456","explain":"Native Turbobit file"}}]}"#;
+        let mut data = Data::default();
+        load(raw, &mut data).unwrap();
+        assert!(is_folder_link(&data.links[0].name, data.info.get(&1)));
+        assert!(!is_folder_link(&data.links[1].name, data.info.get(&2)));
+        assert_eq!(data.info[&2].restriction.as_deref(), Some("premium"));
+        assert!(is_folder_link(&data.links[2].name, data.info.get(&3)));
+        assert!(!is_folder_link(&data.links[3].name, data.info.get(&4)));
+        assert_eq!(data.info[&4].name.as_deref(), Some("tb.bin"));
+    }
+
+    #[test]
     fn sizes_follow_java_number_format_with_binary_units() {
         assert_eq!(java_bytes(140_580_000_000), "130.925 GiB");
         assert_eq!(java_bytes(154_518_518_259), "143.907 GiB");

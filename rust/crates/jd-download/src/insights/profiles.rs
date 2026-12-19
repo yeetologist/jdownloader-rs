@@ -99,6 +99,16 @@ impl ProviderCaps {
                 max_connections: HARD_MAX_CHUNKS_CYBERFILE,
                 max_simultaneous: HARD_MAX_DOWNLOADS,
             },
+            Provider::Keep2Share => Self {
+                provider,
+                max_connections: crate::providers::KEEP2SHARE.max_chunks,
+                max_simultaneous: crate::k2s::MAX_SIMULTANEOUS,
+            },
+            Provider::Turbobit => Self {
+                provider,
+                max_connections: crate::providers::TURBOBIT.max_chunks,
+                max_simultaneous: crate::turbobit::MAX_SIMULTANEOUS,
+            },
             Provider::Direct | Provider::Media => Self {
                 provider,
                 max_connections: HARD_MAX_CHUNKS_DIRECT,

@@ -1,5 +1,7 @@
 # Checkpoint — 2026-12-19
 
+Wave 1 shared API (`families/api-2jAsnFPf` from `faf84fc7`, local only, not promoted): added separate reusable `k2s` (`K2SApi`) and `turbobit` (`TurbobitCore`) provider families wired through `jd_download::providers`, enabling only Keep2Share and Turbobit (`FileBoomMe`, `TezFilesCom`, `HitFileNet` compared read-only and kept disabled). Covers public linkcheck, bounded nested folder crawling with partial-failure preservation, 1-connection resumable transfers with expired-URL renewal and MD5 verification, persistent waits, and typed CAPTCHA/premium/private/removed restrictions. Verified with 43 unmodified Java replay cases (`bash rust/tools/javafirst-api.sh`), synthetic loopback CLI/desktop tests, 24/24 port gates (`verify.sh`), and 42/42 `daily-e2e.py`. See [API families evidence](evidence/api-families.md).
+
 Provider foundation (`families/foundation-2jAsnFPf` from `b1fe43f5`, local only, not promoted): `jd_download::providers` is now the only provider classification for jd-download, jd-media, the CLI and (via `links --json` routes) the desktop. It gives typed routes (file/container/media/direct, native/media/direct backend), stable Java-style IDs, alias domains, caps and typed restrictions. Fixed on the app path: Bunkr mirror and GoFile entry aliases are re-added as duplicates, failed top-level folders are silently dropped, and desktop folder detection misses aliases. Adapter agents extend one `Spec` and one contract `Case`. See [provider foundation evidence](evidence/provider-foundation.md).
 
 # Checkpoint — 2026-12-18

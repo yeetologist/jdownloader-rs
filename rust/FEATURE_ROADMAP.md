@@ -55,3 +55,5 @@ Measure 100 pasted links, 1,000 imported links, 10,000 displayed entries, 50 act
 Defer unrelated host plugins, obsolete Java behavior, unrestricted scripting, CAPTCHA integrations, reconnect automation, premium accounts and proxy rotation. Prefer existing native providers and approved media tools.
 
 Wave 2 insights (`daily/insights-59X4kHZJ`): enriched persistent history, troubleshooting/diagnostics, disk overview and named speed/host profiles with automation interface ([evidence](evidence/daily-insights.md)).
+
+Wave 1 shared API (`families/api-2jAsnFPf`): reusable `K2SApi` (Keep2Share) and `TurbobitCore` (Turbobit) public families wired through the provider registry ([evidence](evidence/api-families.md)).

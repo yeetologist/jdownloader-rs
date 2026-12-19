@@ -555,6 +555,9 @@ fn queued_url(raw: &str) -> Result<Url, Error> {
         return Err(Error::Url);
     }
     let url = Url::parse(raw).map_err(|_| Error::Url)?;
+    if let Some(canon) = jd_download::rapidgator::canonical(&url) {
+        return Ok(canon);
+    }
     if !matches!(url.scheme(), "http" | "https")
         || !url.has_host()
         || !url.username().is_empty()

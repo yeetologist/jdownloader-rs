@@ -267,6 +267,15 @@ async fn remote_page(root: &Path, url: Url) -> Result {
         )
         .await;
     }
+    if jd_download::rapidgator::is_file(&url) {
+        let canon = jd_download::rapidgator::canonical(&url).unwrap_or(url);
+        return collect(
+            root,
+            vec![canon.into()],
+            &mut crate::grabber::Batch::default(),
+        )
+        .await;
+    }
     if grab::is_file_page(&url) {
         return collect(
             root,
@@ -320,7 +329,9 @@ async fn inbox(root: &Path, command: Command) -> Result {
         Command::Check(id) => {
             let urls = links(root).await?;
             let stored = link(&urls, id)?.clone();
-            let url = if jd_download::cyberfile::is_file(&stored) {
+            let url = if jd_download::cyberfile::is_file(&stored)
+                || jd_download::rapidgator::is_file(&stored)
+            {
                 Resolved {
                     stored: stored.clone(),
                     dynamic: None,
@@ -1399,6 +1410,15 @@ pub fn resolve_page(url: Url) -> Result<Resolved> {
             digest: file.sha256().and_then(|s| s.parse().ok()),
         });
     }
+    if jd_download::rapidgator::is_file(&url) {
+        let file = jd_download::rapidgator::File::resolve(&url, &CancelToken::default())?;
+        return Ok(Resolved {
+            stored: jd_download::rapidgator::canonical(&url).unwrap_or(url),
+            dynamic: None,
+            filename: file.name().map(str::to_owned),
+            digest: None,
+        });
+    }
     let url = grab::canonical(&url).unwrap_or(url);
     if grab::is_album(&url) {
         return Err(io::Error::other("album page: use grab ALBUM_URL").into());
@@ -1431,6 +1451,7 @@ fn header_name(url: &Url) -> Option<PathBuf> {
         || jd_download::pixeldrain::is_entry(url)
         || jd_download::filester::is_file(url)
         || jd_download::cyberfile::is_supported(url)
+        || jd_download::rapidgator::is_file(url)
     {
         return None;
     }
@@ -1530,13 +1551,74 @@ async fn grab_file(
         println!("{}", gathered.summary);
     }
     remember_cyberfile(root, &crawled).await?;
-    collect(root, gathered.urls, &mut batch).await?;
+    let mut items = gathered.urls;
+    for item in &mut items {
+        if item.meta.is_none()
+            && jd_download::rapidgator::is_file(&item.url)
+            && let Some(err) = enrich_rapidgator(item, &mut batch)
+        {
+            partial.get_or_insert(err);
+        }
+    }
+    collect(root, items, &mut batch).await?;
     replace_stale(root, &expanded, &mut batch).await?;
     crate::grabber::stage_media(root, &crate::grabber::media_candidates(&text), &mut batch).await?;
     if json {
         batch.emit()?;
     }
     gathered.failure.or(partial).map_or(Ok(()), Err)
+}
+
+fn enrich_rapidgator(item: &mut Collected, batch: &mut crate::grabber::Batch) -> Option<Error> {
+    let canon = jd_download::rapidgator::canonical(&item.url).unwrap_or_else(|| item.url.clone());
+    let id = jd_download::rapidgator::link_id(&item.url);
+    item.url = canon.clone();
+    match jd_download::rapidgator::check(&canon, &CancelToken::default()) {
+        Ok(info) => {
+            let mut meta = jd_download::linkmeta::Meta::listed("rapidgator", info.name, info.size)
+                .with_source(&canon);
+            meta.provider_id = id;
+            meta.checksum = info
+                .md5
+                .as_deref()
+                .and_then(|hex| jd_download::linkmeta::Checksum::new("md5", hex));
+            if let Some(err) = info.restriction {
+                let cli_err = Error::Rapidgator(err);
+                batch.fail(&canon, &cli_err);
+                meta.availability = jd_download::linkmeta::Availability::Error;
+                meta.restriction = crate::diagnostics::restriction(&cli_err);
+                meta.reason = Some(cli_err.to_string());
+                item.meta = Some(meta);
+                return Some(cli_err);
+            }
+            meta.availability = jd_download::linkmeta::Availability::Online;
+            if !info.size_exact && info.size.is_some() {
+                meta.reason = Some("estimated size".to_owned());
+            }
+            item.meta = Some(meta);
+            None
+        }
+        Err(err) => {
+            let cli_err = Error::Rapidgator(err);
+            batch.fail(&canon, &cli_err);
+            let mut meta = jd_download::linkmeta::Meta::listed(
+                "rapidgator",
+                jd_download::rapidgator::url_filename(&canon),
+                None,
+            )
+            .with_source(&canon);
+            meta.provider_id = id;
+            meta.availability = if err == jd_download::rapidgator::Error::Missing {
+                jd_download::linkmeta::Availability::Offline
+            } else {
+                jd_download::linkmeta::Availability::Error
+            };
+            meta.restriction = crate::diagnostics::restriction(&cli_err);
+            meta.reason = Some(cli_err.to_string());
+            item.meta = Some(meta);
+            Some(cli_err)
+        }
+    }
 }
 
 fn failed_folder(
@@ -1819,6 +1901,8 @@ async fn collect(root: &Path, items: Vec<Collected>, batch: &mut crate::grabber:
             item.url.clone()
         } else if jd_download::pixeldrain::is_entry(&item.url) {
             jd_download::pixeldrain::canonical(&item.url).unwrap_or(item.url)
+        } else if jd_download::rapidgator::is_file(&item.url) {
+            jd_download::rapidgator::canonical(&item.url).unwrap_or(item.url)
         } else {
             registry.resolve(&item.url, &CancelToken::default())?.url
         };

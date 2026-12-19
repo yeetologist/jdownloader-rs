@@ -1,5 +1,7 @@
 # Checkpoint — 2026-12-19
 
+RapidGator adapter (`families/rapid-2jAsnFPf` from `faf84fc7`, local only, not promoted): independent public anonymous `RapidGatorNet` adapter on `jd_download::providers` covering `/file/<32-alnum|digits>[/<name>.html]` across `.net`/`.asia`/`rg.to` with tracking/referral stripping, no arbitrary Referer forwarding, exact vs estimated size, MD5 verification, 1-connection/1-simultaneous cap, and typed removed/password/account/premium/captcha/rate-limit outcomes. Replays unmodified `RapidGatorNet.java` (21/21 cases) via `bash rust/tools/javafirst-rapidgator.sh`. See [RapidGator evidence](evidence/rapidgator.md).
+
 Provider foundation (`families/foundation-2jAsnFPf` from `b1fe43f5`, local only, not promoted): `jd_download::providers` is now the only provider classification for jd-download, jd-media, the CLI and (via `links --json` routes) the desktop. It gives typed routes (file/container/media/direct, native/media/direct backend), stable Java-style IDs, alias domains, caps and typed restrictions. Fixed on the app path: Bunkr mirror and GoFile entry aliases are re-added as duplicates, failed top-level folders are silently dropped, and desktop folder detection misses aliases. Adapter agents extend one `Spec` and one contract `Case`. See [provider foundation evidence](evidence/provider-foundation.md).
 
 # Checkpoint — 2026-12-18

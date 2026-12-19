@@ -141,6 +141,8 @@ enum Error {
     #[error(transparent)]
     Cyberfile(#[from] jd_download::cyberfile::Error),
     #[error(transparent)]
+    Rapidgator(#[from] jd_download::rapidgator::Error),
+    #[error(transparent)]
     LegacyImport(#[from] jd_download::legacy_import::Error),
     #[error("{0}")]
     LegacyImportUsage(String),
@@ -415,7 +417,7 @@ impl Error {
     fn desktop_code(&self) -> u8 {
         use jd_download::{
             cyberfile::Error as Cyberfile, filester::Error as Filester, gofile::Error as GoFile,
-            grab::Error as Grab, pixeldrain::Error as Pixeldrain,
+            grab::Error as Grab, pixeldrain::Error as Pixeldrain, rapidgator::Error as Rapidgator,
         };
         match self {
             Self::Promotion(code) => *code,
@@ -472,6 +474,17 @@ impl Error {
             Self::Cyberfile(Cyberfile::Private) => 69,
             Self::Cyberfile(Cyberfile::Captcha) => 70,
             Self::Cyberfile(Cyberfile::Partial(_)) => 71,
+            Self::Rapidgator(Rapidgator::Request) => 72,
+            Self::Rapidgator(Rapidgator::Invalid | Rapidgator::Unsupported | Rapidgator::Fatal) => {
+                73
+            }
+            Self::Rapidgator(Rapidgator::Missing) => 74,
+            Self::Rapidgator(Rapidgator::Password) => 75,
+            Self::Rapidgator(Rapidgator::Captcha) => 76,
+            Self::Rapidgator(Rapidgator::AccountRequired | Rapidgator::PremiumOnly) => 77,
+            Self::Rapidgator(Rapidgator::RateLimited(_)) => 78,
+            Self::Rapidgator(Rapidgator::Unavailable(_) | Rapidgator::RangeRejected) => 79,
+            Self::Rapidgator(Rapidgator::Page) => 80,
             _ => 1,
         }
     }

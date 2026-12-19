@@ -1,4 +1,4 @@
-use crate::{collection::ProviderKind, cyberfile, filester, gofile, grab, pixeldrain};
+use crate::{collection::ProviderKind, cyberfile, filester, gofile, grab, pixeldrain, rapidgator};
 use serde::{Deserialize, Serialize, Serializer, ser::SerializeStruct};
 use std::fmt;
 use url::Url;
@@ -184,7 +184,33 @@ pub const CYBERFILE: Spec = Spec {
     passive_host: cyberfile::media_host,
 };
 
-pub const NATIVE: [&Spec; 5] = [&GOFILE, &BUNKR, &PIXELDRAIN, &FILESTER, &CYBERFILE];
+pub const RAPIDGATOR: Spec = Spec {
+    id: ProviderKind::Rapidgator,
+    name: "RapidGator",
+    java: &["RapidGatorNet"],
+    domains: &rapidgator::DOMAINS,
+    max_chunks: rapidgator::MAX_CHUNKS,
+    max_simultaneous: Some(rapidgator::MAX_SIMULTANEOUS),
+    features: &[
+        Feature::Md5,
+        Feature::Password,
+        Feature::RetryAfter,
+        Feature::CaptchaSurfaced,
+    ],
+    file: rapidgator::is_file,
+    container: rapidgator::is_container,
+    link_id: rapidgator::link_id,
+    passive_host: rapidgator::media_host,
+};
+
+pub const NATIVE: [&Spec; 6] = [
+    &GOFILE,
+    &BUNKR,
+    &PIXELDRAIN,
+    &FILESTER,
+    &CYBERFILE,
+    &RAPIDGATOR,
+];
 
 pub const PASSIVE_MEDIA_HOSTS: [&str; 8] = [
     "youtube.com",

@@ -45,6 +45,7 @@ pub mod publish;
 pub mod queue;
 pub mod rangeget;
 pub mod ranges;
+pub mod rapidgator;
 pub mod reconcile;
 pub mod resume;
 pub mod retry;

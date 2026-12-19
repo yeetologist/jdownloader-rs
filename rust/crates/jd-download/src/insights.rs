@@ -15,6 +15,7 @@ pub enum Provider {
     Pixeldrain,
     Filester,
     Cyberfile,
+    Rapidgator,
     Media,
 }
 
@@ -43,6 +44,7 @@ impl Provider {
             Self::Pixeldrain => "pixeldrain",
             Self::Filester => "filester",
             Self::Cyberfile => "cyberfile",
+            Self::Rapidgator => "rapidgator",
             Self::Media => "media",
         }
     }
@@ -56,6 +58,7 @@ impl Provider {
             "pixeldrain" => Some(Self::Pixeldrain),
             "filester" => Some(Self::Filester),
             "cyberfile" => Some(Self::Cyberfile),
+            "rapidgator" => Some(Self::Rapidgator),
             "media" => Some(Self::Media),
             _ => None,
         }
@@ -72,6 +75,7 @@ impl From<crate::collection::ProviderKind> for Provider {
             Kind::Pixeldrain => Self::Pixeldrain,
             Kind::Filester => Self::Filester,
             Kind::Cyberfile => Self::Cyberfile,
+            Kind::Rapidgator => Self::Rapidgator,
             Kind::Media => Self::Media,
         }
     }

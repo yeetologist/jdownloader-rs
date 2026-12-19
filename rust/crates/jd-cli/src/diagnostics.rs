@@ -221,13 +221,21 @@ impl Failure {
             }
             Some(backoff::Error::Cancelled) => Self::new(Category::Cancelled, "-"),
             Some(backoff::Error::Policy(_)) => Self::new(Category::Network, "retry"),
-            None => match error
-                .get_ref()
-                .and_then(|e| e.downcast_ref::<jd_download::cyberfile::Error>())
-            {
-                Some(e) => Self::cyberfile(*e),
-                None => Self::kind(error.kind()),
-            },
+            None => {
+                if let Some(e) = error
+                    .get_ref()
+                    .and_then(|e| e.downcast_ref::<jd_download::cyberfile::Error>())
+                {
+                    Self::cyberfile(*e)
+                } else if let Some(e) = error
+                    .get_ref()
+                    .and_then(|e| e.downcast_ref::<jd_download::rapidgator::Error>())
+                {
+                    Self::rapidgator(*e)
+                } else {
+                    Self::kind(error.kind())
+                }
+            }
         }
     }
 
@@ -248,6 +256,25 @@ impl Failure {
             | Cyberfile::Limit
             | Cyberfile::Page
             | Cyberfile::Partial(_) => Self::new(Category::Link, "-"),
+        }
+    }
+
+    fn rapidgator(error: jd_download::rapidgator::Error) -> Self {
+        use jd_download::rapidgator::Error as Rapidgator;
+        match error {
+            Rapidgator::Request | Rapidgator::Unavailable(_) | Rapidgator::RangeRejected => {
+                Self::new(Category::Network, "-")
+            }
+            Rapidgator::RateLimited(_) => Self::new(Category::RateLimited, "-"),
+            Rapidgator::Captcha => Self::new(Category::Captcha, "-"),
+            Rapidgator::Password => Self::new(Category::Password, "-"),
+            Rapidgator::AccountRequired | Rapidgator::PremiumOnly => {
+                Self::new(Category::Account, "-")
+            }
+            Rapidgator::Missing => Self::new(Category::NotFound, "removed"),
+            Rapidgator::Cancelled => Self::new(Category::Cancelled, "-"),
+            Rapidgator::Fatal | Rapidgator::Page => Self::new(Category::Http, "html"),
+            Rapidgator::Invalid | Rapidgator::Unsupported => Self::new(Category::Link, "-"),
         }
     }
 
@@ -274,6 +301,7 @@ impl Failure {
             Error::Get(kind) => Self::new(Category::Network, format!("io-{kind:?}")),
             Error::PageRequest(e) | Error::Io(e) => Self::io(e),
             Error::Cyberfile(e) => Self::cyberfile(*e),
+            Error::Rapidgator(e) => Self::rapidgator(*e),
             Error::GoFile(
                 jd_download::gofile::Error::Request
                 | jd_download::gofile::Error::RateLimited
@@ -391,12 +419,28 @@ pub fn restriction(error: &Error) -> Option<Restriction> {
     let typed = match error {
         Error::GoFile(gofile::Error::RateLimited | gofile::Error::Throttled(_))
         | Error::Pixeldrain(pixeldrain::Error::RateLimited)
-        | Error::Filester(filester::Error::RateLimited) => Some(Restriction::RateLimited),
+        | Error::Filester(filester::Error::RateLimited)
+        | Error::Rapidgator(jd_download::rapidgator::Error::RateLimited(_)) => {
+            Some(Restriction::RateLimited)
+        }
         Error::Pixeldrain(pixeldrain::Error::Blocked)
         | Error::Filester(filester::Error::Unavailable)
-        | Error::Cyberfile(cyberfile::Error::Unavailable(_)) => Some(Restriction::Unavailable),
+        | Error::Cyberfile(cyberfile::Error::Unavailable(_))
+        | Error::Rapidgator(
+            jd_download::rapidgator::Error::Unavailable(_)
+            | jd_download::rapidgator::Error::RangeRejected,
+        ) => Some(Restriction::Unavailable),
         Error::Cyberfile(cyberfile::Error::Private) => Some(Restriction::Private),
-        Error::Cyberfile(cyberfile::Error::Unsupported) => Some(Restriction::Unsupported),
+        Error::Cyberfile(cyberfile::Error::Unsupported)
+        | Error::Rapidgator(jd_download::rapidgator::Error::Unsupported) => {
+            Some(Restriction::Unsupported)
+        }
+        Error::Rapidgator(jd_download::rapidgator::Error::PremiumOnly) => {
+            Some(Restriction::Premium)
+        }
+        Error::Rapidgator(jd_download::rapidgator::Error::AccountRequired) => {
+            Some(Restriction::Account)
+        }
         _ => None,
     };
     typed.or_else(|| match Failure::classify(error).category {

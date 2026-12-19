@@ -1,4 +1,4 @@
-use jd_download::{cyberfile, filester, gofile, grab, pixeldrain};
+use jd_download::{cyberfile, filester, gofile, grab, pixeldrain, rapidgator};
 use std::{collections::BTreeSet, fmt};
 use url::Url;
 
@@ -18,6 +18,7 @@ pub enum Kind {
     FilesterFolder,
     CyberfileFile,
     CyberfileCollection,
+    RapidgatorFile,
 }
 
 #[must_use]
@@ -46,6 +47,8 @@ pub fn kind(url: &Url) -> Kind {
         Kind::CyberfileCollection
     } else if cyberfile::is_file(url) {
         Kind::CyberfileFile
+    } else if rapidgator::is_file(url) {
+        Kind::RapidgatorFile
     } else {
         Kind::Direct
     }
@@ -59,6 +62,9 @@ fn key(url: &Url) -> String {
         return canon.as_str().to_owned();
     }
     if let Some(id) = cyberfile::link_id(url) {
+        return id;
+    }
+    if let Some(id) = rapidgator::link_id(url) {
         return id;
     }
     let raw = url.as_str();
@@ -85,6 +91,7 @@ pub struct Summary {
     pub pixeldrain: usize,
     pub filester: usize,
     pub cyberfile: usize,
+    pub rapidgator: usize,
     pub pages: usize,
     pub duplicates: usize,
     pub failed: usize,
@@ -103,24 +110,41 @@ impl Summary {
             | Kind::PixeldrainFsFile => self.pixeldrain += 1,
             Kind::FilesterFile | Kind::FilesterFolder => self.filester += 1,
             Kind::CyberfileFile | Kind::CyberfileCollection => self.cyberfile += 1,
+            Kind::RapidgatorFile => self.rapidgator += 1,
         }
     }
 }
 
 impl fmt::Display for Summary {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "Detected {} direct, {} Bunkr, {} GoFile, {} Pixeldrain, {} Filester and {} CyberFile links from {} expanded pages; skipped {} duplicates",
-            self.direct,
-            self.bunkr,
-            self.gofile,
-            self.pixeldrain,
-            self.filester,
-            self.cyberfile,
-            self.pages,
-            self.duplicates
-        )?;
+        if self.rapidgator > 0 {
+            write!(
+                f,
+                "Detected {} direct, {} Bunkr, {} GoFile, {} Pixeldrain, {} Filester, {} CyberFile and {} RapidGator links from {} expanded pages; skipped {} duplicates",
+                self.direct,
+                self.bunkr,
+                self.gofile,
+                self.pixeldrain,
+                self.filester,
+                self.cyberfile,
+                self.rapidgator,
+                self.pages,
+                self.duplicates
+            )?;
+        } else {
+            write!(
+                f,
+                "Detected {} direct, {} Bunkr, {} GoFile, {} Pixeldrain, {} Filester and {} CyberFile links from {} expanded pages; skipped {} duplicates",
+                self.direct,
+                self.bunkr,
+                self.gofile,
+                self.pixeldrain,
+                self.filester,
+                self.cyberfile,
+                self.pages,
+                self.duplicates
+            )?;
+        }
         if self.failed > 0 {
             write!(f, "; {} pages failed", self.failed)?;
         }
@@ -244,6 +268,7 @@ mod tests {
                 pixeldrain: 0,
                 filester: 0,
                 cyberfile: 0,
+                rapidgator: 0,
                 pages: 2,
                 duplicates: 4,
                 failed: 0

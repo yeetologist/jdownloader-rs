@@ -59,6 +59,7 @@ struct Target {
     pixeldrain: Option<jd_download::pixeldrain::File>,
     filester: Option<jd_download::filester::File>,
     cyberfile: Option<jd_download::cyberfile::File>,
+    rapidgator: Option<jd_download::rapidgator::File>,
 }
 
 impl Target {
@@ -72,6 +73,7 @@ impl Target {
                 pixeldrain: None,
                 filester: None,
                 cyberfile: None,
+                rapidgator: None,
             })
         } else {
             Ok(Self {
@@ -94,6 +96,14 @@ impl Target {
                     Some(jd_download::cyberfile::File::resolve(
                         &page,
                         crate::secrets::book(),
+                        &jd_form::cancel::CancelToken::default(),
+                    )?)
+                } else {
+                    None
+                },
+                rapidgator: if jd_download::rapidgator::is_file(&page) {
+                    Some(jd_download::rapidgator::File::resolve(
+                        &page,
                         &jd_form::cancel::CancelToken::default(),
                     )?)
                 } else {
@@ -125,6 +135,9 @@ impl Target {
         }
         if let Some(file) = &self.cyberfile {
             return session.get_cyberfile(file, headers);
+        }
+        if let Some(file) = &self.rapidgator {
+            return session.get_rapidgator(file, headers);
         }
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -272,9 +285,13 @@ impl Transfer<'_> {
             && self.target.gofile.is_none()
             && self.target.pixeldrain.is_none()
             && self.target.filester.is_none()
-            && self.target.cyberfile.is_none();
+            && self.target.cyberfile.is_none()
+            && self.target.rapidgator.is_none();
         if direct && expect::looks_like_page(headers) {
             return Err(Error::WebPage);
+        }
+        if let Some(file) = &self.target.rapidgator {
+            self.checks.add(file.md5().and_then(Expected::provider_md5));
         }
         if let Some(file) = &self.target.gofile {
             self.checks.add(file.md5().and_then(Expected::provider_md5));
@@ -320,6 +337,9 @@ impl Transfer<'_> {
             return file.max_chunks(requested);
         }
         if let Some(file) = &self.target.cyberfile {
+            return file.max_chunks(requested);
+        }
+        if let Some(file) = &self.target.rapidgator {
             return file.max_chunks(requested);
         }
         provider_limit(
@@ -466,7 +486,8 @@ impl Transfer<'_> {
             || self.target.page.is_some()
             || self.target.pixeldrain.is_some()
             || self.target.filester.is_some()
-            || self.target.cyberfile.is_some())
+            || self.target.cyberfile.is_some()
+            || self.target.rapidgator.is_some())
             && expected.is_none();
         let fetch = |headers: &HeaderMap| {
             if stream {
@@ -718,6 +739,7 @@ mod tests {
             pixeldrain: None,
             filester: None,
             cyberfile: None,
+            rapidgator: None,
             url: Url::parse(&url).unwrap(),
         }
     }
@@ -824,6 +846,7 @@ mod tests {
             pixeldrain: None,
             filester: None,
             cyberfile: None,
+            rapidgator: None,
             url: Url::parse("https://example.test/a.html").unwrap(),
         };
         let response = direct
@@ -1011,6 +1034,7 @@ mod tests {
                 pixeldrain: None,
                 filester: None,
                 cyberfile: None,
+                rapidgator: None,
             },
             checks,
             expected_size,

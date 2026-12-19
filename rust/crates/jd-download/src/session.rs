@@ -120,6 +120,14 @@ impl Session {
         file.get(&self.client, headers)
     }
 
+    pub fn get_rapidgator(
+        &self,
+        file: &crate::rapidgator::File,
+        headers: &HeaderMap,
+    ) -> io::Result<crate::probe::Response> {
+        file.get(&self.client, headers)
+    }
+
     pub fn get(
         &mut self,
         url: &str,

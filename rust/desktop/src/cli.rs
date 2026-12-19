@@ -126,6 +126,24 @@ pub enum Error {
     CyberfileCaptcha,
     #[error("Some CyberFile folders could not be read; the others were collected. Retry later.")]
     CyberfilePartial,
+    #[error("RapidGator did not respond successfully. Check your connection and retry.")]
+    RapidgatorRequest,
+    #[error("RapidGator link is invalid or unsupported.")]
+    RapidgatorInvalid,
+    #[error("This RapidGator file was removed or not found.")]
+    RapidgatorMissing,
+    #[error("This RapidGator file is password-protected.")]
+    RapidgatorPassword,
+    #[error("RapidGator requires a CAPTCHA in a browser; JDownloader does not solve it.")]
+    RapidgatorCaptcha,
+    #[error("This RapidGator file requires a premium account or publisher subscription.")]
+    RapidgatorAccount,
+    #[error("RapidGator rate or quota limit reached. Wait before retrying.")]
+    RapidgatorRateLimited,
+    #[error("This RapidGator file is temporarily unavailable. Retry later.")]
+    RapidgatorUnavailable,
+    #[error("RapidGator returned a web page instead of a downloadable file.")]
+    RapidgatorPage,
     #[error("Filester is limiting requests. Wait before retrying.")]
     FilesterRateLimited,
     #[error("Filester file download is temporarily unavailable. Retry later.")]
@@ -228,6 +246,15 @@ impl Error {
             Some(69) => Self::CyberfilePrivate,
             Some(70) => Self::CyberfileCaptcha,
             Some(71) => Self::CyberfilePartial,
+            Some(72) => Self::RapidgatorRequest,
+            Some(73) => Self::RapidgatorInvalid,
+            Some(74) => Self::RapidgatorMissing,
+            Some(75) => Self::RapidgatorPassword,
+            Some(76) => Self::RapidgatorCaptcha,
+            Some(77) => Self::RapidgatorAccount,
+            Some(78) => Self::RapidgatorRateLimited,
+            Some(79) => Self::RapidgatorUnavailable,
+            Some(80) => Self::RapidgatorPage,
             _ => self,
         }
     }
@@ -828,6 +855,15 @@ mod tests {
             assert_eq!(action.diagnostic(Some(63)), Error::CyberfilePassword);
             assert_eq!(action.diagnostic(Some(70)), Error::CyberfileCaptcha);
             assert_eq!(action.diagnostic(Some(71)), Error::CyberfilePartial);
+            assert_eq!(action.diagnostic(Some(72)), Error::RapidgatorRequest);
+            assert_eq!(action.diagnostic(Some(73)), Error::RapidgatorInvalid);
+            assert_eq!(action.diagnostic(Some(74)), Error::RapidgatorMissing);
+            assert_eq!(action.diagnostic(Some(75)), Error::RapidgatorPassword);
+            assert_eq!(action.diagnostic(Some(76)), Error::RapidgatorCaptcha);
+            assert_eq!(action.diagnostic(Some(77)), Error::RapidgatorAccount);
+            assert_eq!(action.diagnostic(Some(78)), Error::RapidgatorRateLimited);
+            assert_eq!(action.diagnostic(Some(79)), Error::RapidgatorUnavailable);
+            assert_eq!(action.diagnostic(Some(80)), Error::RapidgatorPage);
             assert_eq!(action.diagnostic(Some(55)), Error::FilesterEmpty);
             assert_eq!(action.diagnostic(Some(56)), Error::FilesterRateLimited);
             assert_eq!(action.diagnostic(Some(57)), Error::FilesterUnavailable);

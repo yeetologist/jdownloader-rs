@@ -14,7 +14,7 @@ mod contract {
             Provider,
             profiles::{HARD_MAX_CHUNKS_DIRECT, ProviderCaps},
         },
-        providers::{self, Backend, LinkKind, NATIVE},
+        providers::{self, Backend, Feature, LinkKind, NATIVE},
         waits,
     };
     use std::collections::BTreeSet;
@@ -65,10 +65,12 @@ mod contract {
                 case.java
             );
             assert_eq!(spec.max_chunks, case.max_chunks, "{label} Java chunk cap");
-            assert!(
-                !case.files.is_empty() && !case.containers.is_empty(),
-                "{label}"
-            );
+            assert!(!case.files.is_empty(), "{label}");
+            if spec.features.contains(&Feature::Folders) {
+                assert!(!case.containers.is_empty(), "{label}");
+            } else {
+                assert!(case.containers.is_empty(), "{label}");
+            }
             assert!(
                 !case.invalid.is_empty() && !case.aliases.is_empty(),
                 "{label}"

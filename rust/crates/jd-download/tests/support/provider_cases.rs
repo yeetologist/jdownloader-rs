@@ -161,6 +161,44 @@ pub const CASES: &[Case] = &[
             "https://synthetic@cyberfile.me/AbCd",
         ],
     },
+    Case {
+        provider: "rapidgator",
+        java: "RapidGatorNet",
+        max_chunks: 1,
+        files: &[
+            (
+                "https://rapidgator.net/file/0123456789abcdef0123456789abcdef/synth.zip.html",
+                "rapidgator.net://0123456789abcdef0123456789abcdef",
+            ),
+            (
+                "https://rg.to/file/987654321?referer=https://tracker.example.test/x",
+                "rapidgator.net://987654321",
+            ),
+        ],
+        containers: &[],
+        aliases: &[
+            (
+                "https://rapidgator.asia/file/0123456789abcdef0123456789abcdef/a.zip.html?utm_source=s1",
+                "https://www.rg.to/file/0123456789abcdef0123456789abcdef/b.zip.html?referer=https://evil.example.test/",
+            ),
+            (
+                "http://rapidgator.net/file/12345678",
+                "https://www.rapidgator.net/file/12345678/name.bin.html#top",
+            ),
+        ],
+        distinct: &[(
+            "https://rapidgator.net/file/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "https://rapidgator.net/file/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        )],
+        invalid: &[
+            "https://rapidgator.net/folder/12345/demo.html",
+            "https://rapidgator.net/article/premium",
+            "https://rapidgator.net/file/short",
+            "https://rapidgator.net.evil.test/file/0123456789abcdef0123456789abcdef",
+            "https://synthetic@rapidgator.net/file/0123456789abcdef0123456789abcdef",
+            "https://rapidgator.net:8443/file/0123456789abcdef0123456789abcdef",
+        ],
+    },
 ];
 
 pub const UNKNOWN: &[&str] = &[

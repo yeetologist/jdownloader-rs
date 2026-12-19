@@ -65,6 +65,7 @@ pub enum ProviderKind {
     Pixeldrain,
     Filester,
     Cyberfile,
+    Rapidgator,
     Media,
 }
 
@@ -78,6 +79,7 @@ impl ProviderKind {
             Self::Pixeldrain => "pixeldrain",
             Self::Filester => "filester",
             Self::Cyberfile => "cyberfile",
+            Self::Rapidgator => "rapidgator",
             Self::Media => "media",
         }
     }

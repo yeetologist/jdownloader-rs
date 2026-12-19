@@ -22,6 +22,11 @@ pub const HARD_MAX_SIMULTAN_PIXELDRAIN: usize = match providers::PIXELDRAIN.max_
 };
 pub const HARD_MAX_CHUNKS_FILESTER: usize = providers::FILESTER.max_chunks;
 pub const HARD_MAX_CHUNKS_CYBERFILE: usize = providers::CYBERFILE.max_chunks;
+pub const HARD_MAX_CHUNKS_RAPIDGATOR: usize = providers::RAPIDGATOR.max_chunks;
+pub const HARD_MAX_SIMULTAN_RAPIDGATOR: usize = match providers::RAPIDGATOR.max_simultaneous {
+    Some(limit) => limit,
+    None => HARD_MAX_DOWNLOADS,
+};
 const MAX_PROFILES: usize = 64;
 const MAX_HOST_RULES: usize = 128;
 const MAX_FILE_BYTES: u64 = 256 * 1024;
@@ -98,6 +103,11 @@ impl ProviderCaps {
                 provider,
                 max_connections: HARD_MAX_CHUNKS_CYBERFILE,
                 max_simultaneous: HARD_MAX_DOWNLOADS,
+            },
+            Provider::Rapidgator => Self {
+                provider,
+                max_connections: HARD_MAX_CHUNKS_RAPIDGATOR,
+                max_simultaneous: HARD_MAX_SIMULTAN_RAPIDGATOR,
             },
             Provider::Direct | Provider::Media => Self {
                 provider,

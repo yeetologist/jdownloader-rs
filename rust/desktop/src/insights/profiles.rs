@@ -201,7 +201,7 @@ impl App {
             ]
             .spacing(10)
             .align_y(Center),
-            text("Hard provider caps are always enforced: Bunkr <= 1 conn, Pixeldrain <= 1 conn / 5 jobs, GoFile <= 3 conn, Filester <= 4 conn, CyberFile <= 1 conn, Global <= 40 jobs.")
+            text("Hard provider caps are always enforced: Bunkr <= 1 conn, Pixeldrain <= 1 conn / 5 jobs, GoFile <= 3 conn, Filester <= 4 conn, CyberFile <= 1 conn, RapidGator <= 1 conn / 1 job, Global <= 40 jobs.")
                 .size(12),
             row![
                 text_input("Profile name", &st.name)

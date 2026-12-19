@@ -75,12 +75,20 @@ fn provider_wait(error: &Error) -> Option<Deferral> {
         Error::Pixeldrain(pixeldrain::Error::Blocked) => Some(waits::host_blocked()),
         Error::Filester(filester::Error::RateLimited) => waits::status(Provider::Filester, 429),
         Error::Cyberfile(e) => cyberfile_wait(*e),
+        Error::Rapidgator(e) => rapidgator_wait(*e),
         Error::Io(e)
             if let Some(found) = e
                 .get_ref()
                 .and_then(|e| e.downcast_ref::<jd_download::cyberfile::Error>()) =>
         {
             cyberfile_wait(*found)
+        }
+        Error::Io(e) | Error::PageRequest(e)
+            if let Some(found) = e
+                .get_ref()
+                .and_then(|e| e.downcast_ref::<jd_download::rapidgator::Error>()) =>
+        {
+            rapidgator_wait(*found)
         }
         _ if bunkr_page(error) => Some(waits::maintenance()),
         _ => None,
@@ -92,6 +100,16 @@ fn cyberfile_wait(error: jd_download::cyberfile::Error) -> Option<Deferral> {
     let cause = match error {
         Cyberfile::RateLimited(_) => waits::Cause::HostUnavailable,
         Cyberfile::Unavailable(_) => waits::Cause::FileUnavailable,
+        _ => return None,
+    };
+    error.wait().map(|wait| Deferral { cause, wait })
+}
+
+fn rapidgator_wait(error: jd_download::rapidgator::Error) -> Option<Deferral> {
+    use jd_download::rapidgator::Error as Rapidgator;
+    let cause = match error {
+        Rapidgator::RateLimited(_) => waits::Cause::HostUnavailable,
+        Rapidgator::Unavailable(_) => waits::Cause::FileUnavailable,
         _ => return None,
     };
     error.wait().map(|wait| Deferral { cause, wait })

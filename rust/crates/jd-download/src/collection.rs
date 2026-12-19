@@ -65,6 +65,8 @@ pub enum ProviderKind {
     Pixeldrain,
     Filester,
     Cyberfile,
+    GoogleDrive,
+    Mediafire,
     Media,
 }
 
@@ -78,6 +80,8 @@ impl ProviderKind {
             Self::Pixeldrain => "pixeldrain",
             Self::Filester => "filester",
             Self::Cyberfile => "cyberfile",
+            Self::GoogleDrive => "google_drive",
+            Self::Mediafire => "mediafire",
             Self::Media => "media",
         }
     }
@@ -446,7 +450,26 @@ pub fn sanitize_url(url: &Url) -> Result<Url, CollectionError> {
     }
     let mut cleaned = url.clone();
     cleaned.set_fragment(None);
-    if !is_media_handoff_url(&cleaned) {
+    if crate::googledrive::is_supported(&cleaned) {
+        let safe_pairs: Vec<(String, String)> = cleaned
+            .query_pairs()
+            .filter(|(k, _)| matches!(k.as_ref(), "id" | "resourcekey" | "export"))
+            .map(|(k, v)| (k.into_owned(), v.into_owned()))
+            .collect();
+        cleaned.set_query(None);
+        if !safe_pairs.is_empty() {
+            let mut qp = cleaned.query_pairs_mut();
+            for (k, v) in safe_pairs {
+                qp.append_pair(&k, &v);
+            }
+        }
+    } else if crate::mediafire::is_supported(&cleaned) {
+        if let Some(canon) = crate::mediafire::canonical(&cleaned) {
+            cleaned = canon;
+        } else {
+            cleaned.set_query(None);
+        }
+    } else if !is_media_handoff_url(&cleaned) {
         cleaned.set_query(None);
     } else if cleaned.query().is_some() {
         let safe_pairs: Vec<(String, String)> = cleaned

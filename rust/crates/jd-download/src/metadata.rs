@@ -116,6 +116,44 @@ pub fn check(url: &Url) -> Result<Metadata, Error> {
             Err(_) => Err(Error::Fetch),
         };
     }
+    if crate::googledrive::is_file(url) {
+        return match crate::googledrive::check(url, &CancelToken::default()) {
+            Ok(info) => Ok(Metadata {
+                status: StatusCode::OK,
+                available: true,
+                length: info.size,
+                content_type: info.mime,
+                filename: info.name.filter(|n| safe_name(n)),
+            }),
+            Err(crate::googledrive::Error::Missing) => Ok(Metadata {
+                status: StatusCode::NOT_FOUND,
+                available: false,
+                length: None,
+                content_type: None,
+                filename: None,
+            }),
+            Err(_) => Err(Error::Fetch),
+        };
+    }
+    if crate::mediafire::is_file(url) {
+        return match crate::mediafire::check(url, &CancelToken::default()) {
+            Ok(info) => Ok(Metadata {
+                status: StatusCode::OK,
+                available: !info.deleted,
+                length: info.size,
+                content_type: None,
+                filename: info.name.filter(|n| safe_name(n)),
+            }),
+            Err(crate::mediafire::Error::Missing) => Ok(Metadata {
+                status: StatusCode::NOT_FOUND,
+                available: false,
+                length: None,
+                content_type: None,
+                filename: None,
+            }),
+            Err(_) => Err(Error::Fetch),
+        };
+    }
     let plan = Direct
         .resolve(url, &CancelToken::default())
         .map_err(|_| Error::InvalidUrl)?;

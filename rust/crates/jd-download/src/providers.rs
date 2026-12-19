@@ -1,4 +1,6 @@
-use crate::{collection::ProviderKind, cyberfile, filester, gofile, grab, pixeldrain};
+use crate::{
+    collection::ProviderKind, cyberfile, filester, gofile, googledrive, grab, mediafire, pixeldrain,
+};
 use serde::{Deserialize, Serialize, Serializer, ser::SerializeStruct};
 use std::fmt;
 use url::Url;
@@ -184,7 +186,60 @@ pub const CYBERFILE: Spec = Spec {
     passive_host: cyberfile::media_host,
 };
 
-pub const NATIVE: [&Spec; 5] = [&GOFILE, &BUNKR, &PIXELDRAIN, &FILESTER, &CYBERFILE];
+pub const GOOGLE_DRIVE: Spec = Spec {
+    id: ProviderKind::GoogleDrive,
+    name: "Google Drive",
+    java: &["GoogleDriveCrawler", "GoogleDrive"],
+    domains: &googledrive::DOMAINS,
+    max_chunks: googledrive::MAX_CHUNKS,
+    max_simultaneous: None,
+    features: &[
+        Feature::Folders,
+        Feature::NestedFolders,
+        Feature::Md5,
+        Feature::Sha256,
+        Feature::SignedRenewal,
+        Feature::CaptchaSurfaced,
+        Feature::MalwareFlag,
+    ],
+    file: googledrive::is_file,
+    container: googledrive::is_folder,
+    link_id: googledrive::link_id,
+    passive_host: googledrive::media_host,
+};
+
+pub const MEDIAFIRE: Spec = Spec {
+    id: ProviderKind::Mediafire,
+    name: "MediaFire",
+    java: &["MediafireComFolder", "MediafireCom"],
+    domains: &mediafire::DOMAINS,
+    max_chunks: mediafire::MAX_CHUNKS,
+    max_simultaneous: None,
+    features: &[
+        Feature::Folders,
+        Feature::NestedFolders,
+        Feature::Md5,
+        Feature::Sha256,
+        Feature::Password,
+        Feature::SignedRenewal,
+        Feature::CaptchaSurfaced,
+        Feature::MalwareFlag,
+    ],
+    file: mediafire::is_file,
+    container: mediafire::is_folder,
+    link_id: mediafire::link_id,
+    passive_host: mediafire::media_host,
+};
+
+pub const NATIVE: [&Spec; 7] = [
+    &GOFILE,
+    &BUNKR,
+    &PIXELDRAIN,
+    &FILESTER,
+    &CYBERFILE,
+    &GOOGLE_DRIVE,
+    &MEDIAFIRE,
+];
 
 pub const PASSIVE_MEDIA_HOSTS: [&str; 8] = [
     "youtube.com",

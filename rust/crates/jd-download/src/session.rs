@@ -120,6 +120,22 @@ impl Session {
         file.get(&self.client, headers)
     }
 
+    pub fn get_googledrive(
+        &self,
+        file: &crate::googledrive::File,
+        headers: &HeaderMap,
+    ) -> io::Result<crate::probe::Response> {
+        file.get(&self.client, headers)
+    }
+
+    pub fn get_mediafire(
+        &self,
+        file: &crate::mediafire::File,
+        headers: &HeaderMap,
+    ) -> io::Result<crate::probe::Response> {
+        file.get(&self.client, headers)
+    }
+
     pub fn get(
         &mut self,
         url: &str,

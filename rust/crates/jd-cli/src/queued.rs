@@ -203,6 +203,52 @@ pub(crate) async fn locked_with(root: &Path, command: Command, global: Control) 
     dispatch(root, command, global, held).await
 }
 
+async fn remote_cloud_page(root: &Path, url: &Url) -> Option<Result> {
+    if jd_download::googledrive::is_folder(url) {
+        let mut batch = crate::grabber::Batch::default();
+        return Some(match googledrive_items(url, &mut batch) {
+            Ok((items, partial)) => match collect(root, items, &mut batch).await {
+                Ok(()) => partial.map_or(Ok(()), Err),
+                Err(e) => Err(e),
+            },
+            Err(e) => Err(e),
+        });
+    }
+    if jd_download::googledrive::is_file(url) {
+        let canon = jd_download::googledrive::canonical(url).unwrap_or_else(|| url.clone());
+        return Some(
+            collect(
+                root,
+                vec![canon.into()],
+                &mut crate::grabber::Batch::default(),
+            )
+            .await,
+        );
+    }
+    if jd_download::mediafire::is_folder(url) {
+        let mut batch = crate::grabber::Batch::default();
+        return Some(match mediafire_items(url, &mut batch) {
+            Ok((items, partial)) => match collect(root, items, &mut batch).await {
+                Ok(()) => partial.map_or(Ok(()), Err),
+                Err(e) => Err(e),
+            },
+            Err(e) => Err(e),
+        });
+    }
+    if jd_download::mediafire::is_file(url) {
+        let canon = jd_download::mediafire::canonical(url).unwrap_or_else(|| url.clone());
+        return Some(
+            collect(
+                root,
+                vec![canon.into()],
+                &mut crate::grabber::Batch::default(),
+            )
+            .await,
+        );
+    }
+    None
+}
+
 async fn remote_page(root: &Path, url: Url) -> Result {
     let batch = &mut crate::grabber::Batch::default();
     if jd_download::gofile::is_share(&url) {
@@ -267,6 +313,9 @@ async fn remote_page(root: &Path, url: Url) -> Result {
         )
         .await;
     }
+    if let Some(res) = remote_cloud_page(root, &url).await {
+        return res;
+    }
     if grab::is_file_page(&url) {
         return collect(
             root,
@@ -320,7 +369,10 @@ async fn inbox(root: &Path, command: Command) -> Result {
         Command::Check(id) => {
             let urls = links(root).await?;
             let stored = link(&urls, id)?.clone();
-            let url = if jd_download::cyberfile::is_file(&stored) {
+            let url = if jd_download::cyberfile::is_file(&stored)
+                || jd_download::googledrive::is_file(&stored)
+                || jd_download::mediafire::is_file(&stored)
+            {
                 Resolved {
                     stored: stored.clone(),
                     dynamic: None,
@@ -1399,6 +1451,30 @@ pub fn resolve_page(url: Url) -> Result<Resolved> {
             digest: file.sha256().and_then(|s| s.parse().ok()),
         });
     }
+    if jd_download::googledrive::is_folder(&url) {
+        return Err(jd_download::googledrive::Error::Page.into());
+    }
+    if jd_download::googledrive::is_file(&url) {
+        let file = jd_download::googledrive::File::resolve(&url, &CancelToken::default())?;
+        return Ok(Resolved {
+            stored: jd_download::googledrive::canonical(&url).unwrap_or(url),
+            dynamic: None,
+            filename: file.name().map(str::to_owned),
+            digest: file.sha256().and_then(|s| s.parse().ok()),
+        });
+    }
+    if jd_download::mediafire::is_folder(&url) {
+        return Err(jd_download::mediafire::Error::Page.into());
+    }
+    if jd_download::mediafire::is_file(&url) {
+        let file = jd_download::mediafire::File::resolve(&url, &CancelToken::default())?;
+        return Ok(Resolved {
+            stored: jd_download::mediafire::canonical(&url).unwrap_or(url),
+            dynamic: None,
+            filename: file.name().map(str::to_owned),
+            digest: file.sha256().and_then(|s| s.parse().ok()),
+        });
+    }
     let url = grab::canonical(&url).unwrap_or(url);
     if grab::is_album(&url) {
         return Err(io::Error::other("album page: use grab ALBUM_URL").into());
@@ -1431,6 +1507,8 @@ fn header_name(url: &Url) -> Option<PathBuf> {
         || jd_download::pixeldrain::is_entry(url)
         || jd_download::filester::is_file(url)
         || jd_download::cyberfile::is_supported(url)
+        || jd_download::googledrive::is_supported(url)
+        || jd_download::mediafire::is_supported(url)
     {
         return None;
     }
@@ -1511,6 +1589,18 @@ async fn grab_file(
             | crate::unified::Kind::PixeldrainAltAlbum
             | crate::unified::Kind::PixeldrainDir => pixeldrain_items(url, selection),
             crate::unified::Kind::FilesterFolder => filester_items(url),
+            crate::unified::Kind::GoogleDriveFolder => {
+                googledrive_items(url, &mut batch).map(|(items, failed)| {
+                    partial = partial.take().or(failed);
+                    items
+                })
+            }
+            crate::unified::Kind::MediafireFolder => {
+                mediafire_items(url, &mut batch).map(|(items, failed)| {
+                    partial = partial.take().or(failed);
+                    items
+                })
+            }
             _ => album_links(url).map(plain),
         };
         match found {
@@ -1778,6 +1868,99 @@ async fn remember_cyberfile(root: &Path, entries: &[jd_download::cyberfile::Entr
     Ok(())
 }
 
+fn googledrive_items(
+    url: &Url,
+    batch: &mut crate::grabber::Batch,
+) -> Result<(Vec<Collected>, Option<Error>)> {
+    let crawl = jd_download::googledrive::collect(url, &CancelToken::default())?;
+    let mut out: Vec<Collected> = crawl
+        .entries
+        .into_iter()
+        .map(|entry| {
+            let mut meta = jd_download::linkmeta::Meta::listed(
+                "google_drive",
+                Some(entry.name),
+                entry.size.filter(|s| *s > 0),
+            )
+            .with_folder(&entry.folder)
+            .with_source(url)
+            .with_checksum("md5", entry.md5.as_deref())
+            .with_checksum("sha256", entry.sha256.as_deref());
+            if let Some(mime) = entry.mime {
+                meta.mime = Some(mime);
+            }
+            if entry.can_download {
+                meta = meta.online();
+            } else {
+                meta.availability = jd_download::linkmeta::Availability::Offline;
+                meta.reason = Some("download disabled by owner".to_owned());
+                meta.restriction = Some(jd_download::providers::Restriction::Private);
+            }
+            Collected {
+                folder: folder_of(&entry.folder),
+                url: entry.stored,
+                meta: Some(meta),
+            }
+        })
+        .collect();
+    let mut partial = None;
+    for (failed_url, err) in crawl.failures {
+        let cli_err = Error::GoogleDrive(err);
+        batch.fail(&failed_url, &cli_err);
+        let restriction = crate::diagnostics::restriction(&cli_err);
+        out.push(failed_folder(&failed_url, batch, restriction));
+        partial.get_or_insert(cli_err);
+    }
+    Ok((out, partial))
+}
+
+fn mediafire_items(
+    url: &Url,
+    batch: &mut crate::grabber::Batch,
+) -> Result<(Vec<Collected>, Option<Error>)> {
+    let crawl = jd_download::mediafire::collect(url, &CancelToken::default())?;
+    let mut out: Vec<Collected> = crawl
+        .entries
+        .into_iter()
+        .map(|entry| {
+            let mut meta = jd_download::linkmeta::Meta::listed(
+                "mediafire",
+                Some(entry.name),
+                entry.size.filter(|s| *s > 0),
+            )
+            .with_folder(&entry.folder)
+            .with_source(url)
+            .with_checksum("md5", entry.md5.as_deref())
+            .with_checksum("sha256", entry.sha256.as_deref());
+            if entry.private {
+                meta.availability = jd_download::linkmeta::Availability::Offline;
+                meta.reason = Some("private file".to_owned());
+                meta.restriction = Some(jd_download::providers::Restriction::Private);
+            } else if entry.password_protected {
+                meta.availability = jd_download::linkmeta::Availability::Offline;
+                meta.reason = Some("password required".to_owned());
+                meta.restriction = Some(jd_download::providers::Restriction::Password);
+            } else {
+                meta = meta.online();
+            }
+            Collected {
+                folder: folder_of(&entry.folder),
+                url: entry.stored,
+                meta: Some(meta),
+            }
+        })
+        .collect();
+    let mut partial = None;
+    for (failed_url, err) in crawl.failures {
+        let cli_err = Error::Mediafire(err);
+        batch.fail(&failed_url, &cli_err);
+        let restriction = crate::diagnostics::restriction(&cli_err);
+        out.push(failed_folder(&failed_url, batch, restriction));
+        partial.get_or_insert(cli_err);
+    }
+    Ok((out, partial))
+}
+
 fn filester_items(url: &Url) -> Result<Vec<Collected>> {
     Ok(jd_download::filester::collect(url)?
         .into_iter()
@@ -1819,6 +2002,10 @@ async fn collect(root: &Path, items: Vec<Collected>, batch: &mut crate::grabber:
             item.url.clone()
         } else if jd_download::pixeldrain::is_entry(&item.url) {
             jd_download::pixeldrain::canonical(&item.url).unwrap_or(item.url)
+        } else if jd_download::googledrive::is_supported(&item.url) {
+            jd_download::googledrive::canonical(&item.url).unwrap_or(item.url)
+        } else if jd_download::mediafire::is_supported(&item.url) {
+            jd_download::mediafire::canonical(&item.url).unwrap_or(item.url)
         } else {
             registry.resolve(&item.url, &CancelToken::default())?.url
         };
@@ -2072,7 +2259,16 @@ async fn enqueue(
     let (package, folder, renamed) = placed(root, placement.as_ref(), package, folder).await?;
     let page = stored_page(&url);
     let url = resolve_page(url)?;
-    let plan = commands::registry()?.resolve(&url.stored, &CancelToken::default())?;
+    let plan = if jd_download::googledrive::is_file(&url.stored)
+        || jd_download::mediafire::is_file(&url.stored)
+    {
+        jd_download::plugin::Plan {
+            url: url.stored.clone(),
+            filename: None,
+        }
+    } else {
+        commands::registry()?.resolve(&url.stored, &CancelToken::default())?
+    };
     let digest = digest.or(url.digest);
     let mut output = output
         .or(renamed)

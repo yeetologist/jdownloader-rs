@@ -59,6 +59,8 @@ struct Target {
     pixeldrain: Option<jd_download::pixeldrain::File>,
     filester: Option<jd_download::filester::File>,
     cyberfile: Option<jd_download::cyberfile::File>,
+    googledrive: Option<jd_download::googledrive::File>,
+    mediafire: Option<jd_download::mediafire::File>,
 }
 
 impl Target {
@@ -72,6 +74,8 @@ impl Target {
                 pixeldrain: None,
                 filester: None,
                 cyberfile: None,
+                googledrive: None,
+                mediafire: None,
             })
         } else {
             Ok(Self {
@@ -99,6 +103,22 @@ impl Target {
                 } else {
                     None
                 },
+                googledrive: if jd_download::googledrive::is_file(&page) {
+                    Some(jd_download::googledrive::File::resolve(
+                        &page,
+                        &jd_form::cancel::CancelToken::default(),
+                    )?)
+                } else {
+                    None
+                },
+                mediafire: if jd_download::mediafire::is_file(&page) {
+                    Some(jd_download::mediafire::File::resolve(
+                        &page,
+                        &jd_form::cancel::CancelToken::default(),
+                    )?)
+                } else {
+                    None
+                },
                 url: page,
                 page: None,
             })
@@ -110,6 +130,8 @@ impl Target {
             .as_ref()
             .and_then(|f| f.sha256())
             .or_else(|| self.filester.as_ref().and_then(|f| f.sha256()))
+            .or_else(|| self.googledrive.as_ref().and_then(|f| f.sha256()))
+            .or_else(|| self.mediafire.as_ref().and_then(|f| f.sha256()))
             .and_then(|s| s.parse().ok())
     }
 
@@ -125,6 +147,12 @@ impl Target {
         }
         if let Some(file) = &self.cyberfile {
             return session.get_cyberfile(file, headers);
+        }
+        if let Some(file) = &self.googledrive {
+            return session.get_googledrive(file, headers);
+        }
+        if let Some(file) = &self.mediafire {
+            return session.get_mediafire(file, headers);
         }
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -272,7 +300,9 @@ impl Transfer<'_> {
             && self.target.gofile.is_none()
             && self.target.pixeldrain.is_none()
             && self.target.filester.is_none()
-            && self.target.cyberfile.is_none();
+            && self.target.cyberfile.is_none()
+            && self.target.googledrive.is_none()
+            && self.target.mediafire.is_none();
         if direct && expect::looks_like_page(headers) {
             return Err(Error::WebPage);
         }
@@ -284,6 +314,12 @@ impl Transfer<'_> {
                 self.expected_size = Some(size);
             }
         }
+        if let Some(file) = &self.target.googledrive {
+            self.checks.add(file.md5().and_then(Expected::provider_md5));
+        }
+        if let Some(file) = &self.target.mediafire {
+            self.checks.add(file.md5().and_then(Expected::provider_md5));
+        }
         if let Some(size) = self
             .target
             .pixeldrain
@@ -294,6 +330,18 @@ impl Transfer<'_> {
                     .filester
                     .as_ref()
                     .and_then(jd_download::filester::File::size)
+            })
+            .or_else(|| {
+                self.target
+                    .googledrive
+                    .as_ref()
+                    .and_then(jd_download::googledrive::File::size)
+            })
+            .or_else(|| {
+                self.target
+                    .mediafire
+                    .as_ref()
+                    .and_then(jd_download::mediafire::File::size)
             })
             && let Probe::Full(response) = probe
             && !response.headers().contains_key(header::CONTENT_LENGTH)
@@ -320,6 +368,12 @@ impl Transfer<'_> {
             return file.max_chunks(requested);
         }
         if let Some(file) = &self.target.cyberfile {
+            return file.max_chunks(requested);
+        }
+        if let Some(file) = &self.target.googledrive {
+            return file.max_chunks(requested);
+        }
+        if let Some(file) = &self.target.mediafire {
             return file.max_chunks(requested);
         }
         provider_limit(
@@ -718,6 +772,8 @@ mod tests {
             pixeldrain: None,
             filester: None,
             cyberfile: None,
+            googledrive: None,
+            mediafire: None,
             url: Url::parse(&url).unwrap(),
         }
     }
@@ -824,6 +880,8 @@ mod tests {
             pixeldrain: None,
             filester: None,
             cyberfile: None,
+            googledrive: None,
+            mediafire: None,
             url: Url::parse("https://example.test/a.html").unwrap(),
         };
         let response = direct
@@ -1011,6 +1069,8 @@ mod tests {
                 pixeldrain: None,
                 filester: None,
                 cyberfile: None,
+                googledrive: None,
+                mediafire: None,
             },
             checks,
             expected_size,

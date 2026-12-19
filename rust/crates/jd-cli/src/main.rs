@@ -141,6 +141,10 @@ enum Error {
     #[error(transparent)]
     Cyberfile(#[from] jd_download::cyberfile::Error),
     #[error(transparent)]
+    GoogleDrive(#[from] jd_download::googledrive::Error),
+    #[error(transparent)]
+    Mediafire(#[from] jd_download::mediafire::Error),
+    #[error(transparent)]
     LegacyImport(#[from] jd_download::legacy_import::Error),
     #[error("{0}")]
     LegacyImportUsage(String),
@@ -301,6 +305,10 @@ async fn download(job: Download) -> Result<(), Error> {
         jd_download::pixeldrain::File::resolve(&url)?.get(&client, &HeaderMap::new())
     } else if jd_download::filester::is_file(&url) {
         jd_download::filester::File::resolve(&url)?.get(&client, &HeaderMap::new())
+    } else if jd_download::googledrive::is_file(&url) {
+        jd_download::googledrive::File::resolve(&url, &token)?.get(&client, &HeaderMap::new())
+    } else if jd_download::mediafire::is_file(&url) {
+        jd_download::mediafire::File::resolve(&url, &token)?.get(&client, &HeaderMap::new())
     } else {
         client.get(url.as_str(), &HeaderMap::new())
     }

@@ -37,9 +37,10 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 fn parse(value: &str, base: Option<&Url>) -> Option<Url> {
-    if value.is_empty() || value.starts_with('#') || value.contains(['\\', '?']) {
+    if value.is_empty() || value.starts_with('#') || value.contains('\\') {
         return None;
     }
+    let has_query = value.contains('?');
     let absolute = value.split(['/', '#']).next()?.contains(':');
     let authority = if absolute {
         value.split_once("://")?.1
@@ -60,8 +61,16 @@ fn parse(value: &str, base: Option<&Url>) -> Option<Url> {
         || !url.has_host()
         || !url.username().is_empty()
         || url.password().is_some()
-        || url.query().is_some()
     {
+        return None;
+    }
+    if has_query || url.query().is_some() {
+        if crate::googledrive::is_supported(&url) {
+            return crate::googledrive::canonical(&url);
+        }
+        if crate::mediafire::is_supported(&url) {
+            return crate::mediafire::canonical(&url);
+        }
         return None;
     }
     if !crate::pixeldrain::has_selected_item(&url) && !crate::pixeldrain::is_alt_album(&url) {

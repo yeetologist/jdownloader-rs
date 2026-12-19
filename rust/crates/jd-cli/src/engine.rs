@@ -75,12 +75,28 @@ fn provider_wait(error: &Error) -> Option<Deferral> {
         Error::Pixeldrain(pixeldrain::Error::Blocked) => Some(waits::host_blocked()),
         Error::Filester(filester::Error::RateLimited) => waits::status(Provider::Filester, 429),
         Error::Cyberfile(e) => cyberfile_wait(*e),
+        Error::GoogleDrive(e) => googledrive_wait(*e),
+        Error::Mediafire(e) => mediafire_wait(*e),
         Error::Io(e)
             if let Some(found) = e
                 .get_ref()
                 .and_then(|e| e.downcast_ref::<jd_download::cyberfile::Error>()) =>
         {
             cyberfile_wait(*found)
+        }
+        Error::Io(e)
+            if let Some(found) = e
+                .get_ref()
+                .and_then(|e| e.downcast_ref::<jd_download::googledrive::Error>()) =>
+        {
+            googledrive_wait(*found)
+        }
+        Error::Io(e)
+            if let Some(found) = e
+                .get_ref()
+                .and_then(|e| e.downcast_ref::<jd_download::mediafire::Error>()) =>
+        {
+            mediafire_wait(*found)
         }
         _ if bunkr_page(error) => Some(waits::maintenance()),
         _ => None,
@@ -95,6 +111,36 @@ fn cyberfile_wait(error: jd_download::cyberfile::Error) -> Option<Deferral> {
         _ => return None,
     };
     error.wait().map(|wait| Deferral { cause, wait })
+}
+
+fn googledrive_wait(error: jd_download::googledrive::Error) -> Option<Deferral> {
+    use jd_download::googledrive::Error as Drive;
+    match error {
+        Drive::Quota(secs) => Some(Deferral {
+            cause: waits::Cause::FileUnavailable,
+            wait: Duration::from_secs(secs.max(1)),
+        }),
+        Drive::RateLimited(secs) => Some(Deferral {
+            cause: waits::Cause::HostUnavailable,
+            wait: Duration::from_secs(secs.max(1)),
+        }),
+        _ => None,
+    }
+}
+
+fn mediafire_wait(error: jd_download::mediafire::Error) -> Option<Deferral> {
+    use jd_download::mediafire::Error as Mediafire;
+    match error {
+        Mediafire::RateLimited(secs) => Some(Deferral {
+            cause: waits::Cause::HostUnavailable,
+            wait: Duration::from_secs(secs.max(1)),
+        }),
+        Mediafire::Unavailable(secs) => Some(Deferral {
+            cause: waits::Cause::FileUnavailable,
+            wait: Duration::from_secs(secs.max(1)),
+        }),
+        _ => None,
+    }
 }
 
 #[must_use]

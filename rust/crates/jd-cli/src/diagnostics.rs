@@ -221,13 +221,26 @@ impl Failure {
             }
             Some(backoff::Error::Cancelled) => Self::new(Category::Cancelled, "-"),
             Some(backoff::Error::Policy(_)) => Self::new(Category::Network, "retry"),
-            None => match error
-                .get_ref()
-                .and_then(|e| e.downcast_ref::<jd_download::cyberfile::Error>())
-            {
-                Some(e) => Self::cyberfile(*e),
-                None => Self::kind(error.kind()),
-            },
+            None => {
+                if let Some(e) = error
+                    .get_ref()
+                    .and_then(|e| e.downcast_ref::<jd_download::cyberfile::Error>())
+                {
+                    Self::cyberfile(*e)
+                } else if let Some(e) = error
+                    .get_ref()
+                    .and_then(|e| e.downcast_ref::<jd_download::googledrive::Error>())
+                {
+                    Self::googledrive(*e)
+                } else if let Some(e) = error
+                    .get_ref()
+                    .and_then(|e| e.downcast_ref::<jd_download::mediafire::Error>())
+                {
+                    Self::mediafire(*e)
+                } else {
+                    Self::kind(error.kind())
+                }
+            }
         }
     }
 
@@ -248,6 +261,41 @@ impl Failure {
             | Cyberfile::Limit
             | Cyberfile::Page
             | Cyberfile::Partial(_) => Self::new(Category::Link, "-"),
+        }
+    }
+
+    fn googledrive(error: jd_download::googledrive::Error) -> Self {
+        use jd_download::googledrive::Error as Drive;
+        match error {
+            Drive::Request => Self::new(Category::Network, "-"),
+            Drive::Quota(_) | Drive::RateLimited(_) => Self::new(Category::RateLimited, "-"),
+            Drive::Captcha => Self::new(Category::Captcha, "-"),
+            Drive::Private | Drive::Restricted => Self::new(Category::Account, "-"),
+            Drive::Missing => Self::new(Category::NotFound, "removed"),
+            Drive::Infected => Self::new(Category::Denied, "infected"),
+            Drive::Cancelled => Self::new(Category::Cancelled, "-"),
+            Drive::Fatal => Self::new(Category::Http, "html"),
+            Drive::Invalid | Drive::Empty | Drive::Limit | Drive::Page => {
+                Self::new(Category::Link, "-")
+            }
+        }
+    }
+
+    fn mediafire(error: jd_download::mediafire::Error) -> Self {
+        use jd_download::mediafire::Error as Mediafire;
+        match error {
+            Mediafire::Request | Mediafire::Unavailable(_) => Self::new(Category::Network, "-"),
+            Mediafire::RateLimited(_) => Self::new(Category::RateLimited, "-"),
+            Mediafire::Captcha => Self::new(Category::Captcha, "-"),
+            Mediafire::Password => Self::new(Category::Password, "-"),
+            Mediafire::Private | Mediafire::AccountRestriction => Self::new(Category::Account, "-"),
+            Mediafire::Missing => Self::new(Category::NotFound, "removed"),
+            Mediafire::Malware => Self::new(Category::Denied, "malware"),
+            Mediafire::Cancelled => Self::new(Category::Cancelled, "-"),
+            Mediafire::Fatal => Self::new(Category::Http, "html"),
+            Mediafire::Invalid | Mediafire::Empty | Mediafire::Limit | Mediafire::Page => {
+                Self::new(Category::Link, "-")
+            }
         }
     }
 
@@ -274,6 +322,8 @@ impl Failure {
             Error::Get(kind) => Self::new(Category::Network, format!("io-{kind:?}")),
             Error::PageRequest(e) | Error::Io(e) => Self::io(e),
             Error::Cyberfile(e) => Self::cyberfile(*e),
+            Error::GoogleDrive(e) => Self::googledrive(*e),
+            Error::Mediafire(e) => Self::mediafire(*e),
             Error::GoFile(
                 jd_download::gofile::Error::Request
                 | jd_download::gofile::Error::RateLimited
@@ -387,15 +437,22 @@ impl Failure {
 
 #[must_use]
 pub fn restriction(error: &Error) -> Option<Restriction> {
-    use jd_download::{cyberfile, filester, gofile, pixeldrain};
+    use jd_download::{cyberfile, filester, gofile, googledrive, mediafire, pixeldrain};
     let typed = match error {
         Error::GoFile(gofile::Error::RateLimited | gofile::Error::Throttled(_))
         | Error::Pixeldrain(pixeldrain::Error::RateLimited)
-        | Error::Filester(filester::Error::RateLimited) => Some(Restriction::RateLimited),
+        | Error::Filester(filester::Error::RateLimited)
+        | Error::GoogleDrive(googledrive::Error::Quota(_) | googledrive::Error::RateLimited(_))
+        | Error::Mediafire(mediafire::Error::RateLimited(_)) => Some(Restriction::RateLimited),
         Error::Pixeldrain(pixeldrain::Error::Blocked)
         | Error::Filester(filester::Error::Unavailable)
-        | Error::Cyberfile(cyberfile::Error::Unavailable(_)) => Some(Restriction::Unavailable),
-        Error::Cyberfile(cyberfile::Error::Private) => Some(Restriction::Private),
+        | Error::Cyberfile(cyberfile::Error::Unavailable(_))
+        | Error::Mediafire(mediafire::Error::Unavailable(_) | mediafire::Error::Malware)
+        | Error::GoogleDrive(googledrive::Error::Infected) => Some(Restriction::Unavailable),
+        Error::Cyberfile(cyberfile::Error::Private)
+        | Error::GoogleDrive(googledrive::Error::Private | googledrive::Error::Restricted)
+        | Error::Mediafire(mediafire::Error::Private) => Some(Restriction::Private),
+        Error::Mediafire(mediafire::Error::AccountRestriction) => Some(Restriction::Account),
         Error::Cyberfile(cyberfile::Error::Unsupported) => Some(Restriction::Unsupported),
         _ => None,
     };

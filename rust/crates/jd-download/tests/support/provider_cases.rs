@@ -161,6 +161,102 @@ pub const CASES: &[Case] = &[
             "https://synthetic@cyberfile.me/AbCd",
         ],
     },
+    Case {
+        provider: "google_drive",
+        java: "GoogleDrive",
+        max_chunks: 6,
+        files: &[
+            (
+                "https://drive.google.com/file/d/SynthDriveFile01/view?usp=sharing",
+                "drive.google.com://SynthDriveFile01",
+            ),
+            (
+                "https://drive.usercontent.google.com/download?id=SynthDriveFile02&export=download",
+                "drive.google.com://SynthDriveFile02",
+            ),
+            (
+                "https://docs.google.com/document/d/SynthDriveDoc001/edit",
+                "drive.google.com://SynthDriveDoc001",
+            ),
+        ],
+        containers: &[
+            (
+                "https://drive.google.com/drive/folders/SynthDriveFold01?resourcekey=0-RkSynth",
+                "drive.google.com://folder/SynthDriveFold01",
+            ),
+            (
+                "https://drive.google.com/open?id=SynthDriveOpen01",
+                "drive.google.com://open/SynthDriveOpen01",
+            ),
+        ],
+        aliases: &[
+            (
+                "https://drive.google.com/uc?id=SynthDriveFile03&export=download",
+                "https://drive.google.com/file/d/SynthDriveFile03/view",
+            ),
+            (
+                "https://docs.google.com/file/d/SynthDriveFile04/edit",
+                "https://drive.usercontent.google.com/download?id=SynthDriveFile04",
+            ),
+        ],
+        distinct: &[(
+            "https://drive.google.com/file/d/SynthDriveFile05/view",
+            "https://drive.google.com/file/d/SynthDriveFile06/view",
+        )],
+        invalid: &[
+            "http://drive.google.com/file/d/SynthDriveFile01/view",
+            "https://drive.google.com.evil.test/file/d/SynthDriveFile01/view",
+            "https://synthetic@drive.google.com/file/d/SynthDriveFile01/view",
+            "https://drive.google.com:8443/file/d/SynthDriveFile01/view",
+            "https://drive.google.com/drive/my-drive",
+        ],
+    },
+    Case {
+        provider: "mediafire",
+        java: "MediafireCom",
+        max_chunks: 15,
+        files: &[
+            (
+                "https://www.mediafire.com/file/synthfile000001/archive.bin/file",
+                "mediafire.com://synthfile000001",
+            ),
+            (
+                "https://mfi.re/download/synthfile000002",
+                "mediafire.com://synthfile000002",
+            ),
+        ],
+        containers: &[
+            (
+                "https://www.mediafire.com/folder/synthfold0001/Pack",
+                "mediafire.com://folder/synthfold0001",
+            ),
+            (
+                "https://mfi.re/?synthfold0002",
+                "mediafire.com://folder/synthfold0002",
+            ),
+        ],
+        aliases: &[
+            (
+                "https://mfi.re/file/synthfile000003/renamed.bin",
+                "https://www.mediafire.com/download/synthfile000003",
+            ),
+            (
+                "https://mediafire.com/?synthfile000004",
+                "https://www.mediafire.com/view/synthfile000004/clip.bin",
+            ),
+        ],
+        distinct: &[(
+            "https://www.mediafire.com/file/synthfile000005/a.bin",
+            "https://www.mediafire.com/file/synthfile000006/a.bin",
+        )],
+        invalid: &[
+            "http://www.mediafire.com/file/synthfile000001/a.bin",
+            "https://mediafire.com.evil.test/file/synthfile000001/a.bin",
+            "https://synthetic@www.mediafire.com/file/synthfile000001/a.bin",
+            "https://www.mediafire.com:8443/file/synthfile000001/a.bin",
+            "https://www.mediafire.com/file/short",
+        ],
+    },
 ];
 
 pub const UNKNOWN: &[&str] = &[

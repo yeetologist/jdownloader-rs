@@ -1,0 +1,24 @@
+GoogleDriveCases policy domains=drive.google.com,docs.google.com,googledrive f1LinkID=drive.google.com://SynthDriveFile01 f2LinkID=drive.google.com://SynthDriveFile01 docLinkID=drive.google.com://SynthDriveDoc001 f1Resume=true docResume=false f1Chunks=-6 docChunks=1 maxFree=2147483647
+GoogleDriveCases info SynthDriveFile01 status=TRUE name=alpha.bin size=4096 disp=null
+GoogleDriveCases info SynthDriveQuota1 status=TRUE name=quota.bin size=2048 disp=QUOTA_EXCEEDED
+GoogleDriveCases info SynthDriveVirus1 status=TRUE name=virus.bin size=512 disp=FILE_INFECTED_NOT_OWNER
+GoogleDriveCases info SynthDrivePriv01 status=TRUE name=null size=-1 disp=null
+GoogleDriveCases info SynthDriveMiss01 error=PluginException:null
+GoogleDriveCases crawl https://drive.google.com/drive/folders/SynthDriveRoot01 -> https://drive.google.com/file/d/SynthDriveFile01?resourcekey=0-RkA name=alpha.bin size=4096 path=Drive Root
+GoogleDriveCases crawl https://drive.google.com/drive/folders/SynthDriveRoot01 -> https://drive.google.com/drive/folders/SynthDriveSub001 name=null size=-1 path=Drive Root/SubDir
+GoogleDriveCases crawl https://drive.google.com/drive/folders/SynthDriveRoot01 -> https://drive.google.com/file/d/SynthDriveFile02 name=beta.bin size=2048 path=Drive Root
+GoogleDriveCases crawl https://drive.google.com/drive/folders/SynthDriveEmpty1 error=DecrypterRetryException:null
+GoogleDriveCases crawl https://drive.google.com/drive/folders/SynthDrivePrivF1 error=DecrypterRetryException:null
+GoogleDriveCases crawl https://drive.google.com/drive/folders/SynthDriveMissF1 error=NullPointerException:Cannot invoke "jd.plugins.DownloadLink.getPluginPatternMatcher()" because "<local15>" is null
+MediafireCases policy domains=mediafire.com,mfi.re f1LinkID=mediafire.com://synthfile000001 f2LinkID=mediafire.com://synthfile000001 resume=true chunks=-15 maxFree=2147483647
+MediafireCases info synthfile000001 status=TRUE name=alpha.bin size=2048 sha256=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa priv=false
+MediafireCases info synthpriv000001 status=TRUE name=priv.bin size=1024 sha256=null priv=true
+MediafireCases info synthdel0000001 error=PluginException:null
+MediafireCases info synthmiss000001 error=PluginException:null
+MediafireCases crawl https://www.mediafire.com/folder/rootmf1234567/MFRoot -> https://www.mediafire.com/file/synthfile000001/alpha.bin name=alpha.bin size=2048 path=MFRoot pw=false
+MediafireCases crawl https://www.mediafire.com/folder/rootmf1234567/MFRoot -> https://www.mediafire.com/file/synthfile000002/beta.bin name=beta.bin size=512 path=MFRoot pw=true
+MediafireCases crawl https://www.mediafire.com/folder/rootmf1234567/MFRoot -> https://www.mediafire.com/folder/submf12345678 name=null size=-1 path=MFRoot pw=false
+MediafireCases crawl https://www.mediafire.com/folder/emptymf123456 error=DecrypterRetryException:null
+MediafireCases crawl https://www.mediafire.com/folder/missmf1234567 error=PluginException:null
+MediafireCases crawl https://www.mediafire.com/folder/synthfile000001,submf12345678/shared -> https://www.mediafire.com/file/synthfile000001 name=null size=-1 path=null pw=false
+MediafireCases crawl https://www.mediafire.com/folder/synthfile000001,submf12345678/shared -> https://www.mediafire.com/folder/submf12345678 name=null size=-1 path=null pw=false

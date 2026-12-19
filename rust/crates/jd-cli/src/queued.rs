@@ -1,3 +1,4 @@
+pub(crate) mod providers;
 use crate::{
     Error,
     activation::Live,
@@ -203,15 +204,56 @@ pub(crate) async fn locked_with(root: &Path, command: Command, global: Control) 
     dispatch(root, command, global, held).await
 }
 
+async fn remote_cloud_page(root: &Path, url: &Url) -> Option<Result> {
+    if jd_download::googledrive::is_folder(url) {
+        let mut batch = crate::grabber::Batch::default();
+        return Some(match googledrive_items(url, &mut batch) {
+            Ok((items, partial)) => match collect(root, items, &mut batch).await {
+                Ok(()) => partial.map_or(Ok(()), Err),
+                Err(e) => Err(e),
+            },
+            Err(e) => Err(e),
+        });
+    }
+    if jd_download::googledrive::is_file(url) {
+        let canon = jd_download::googledrive::canonical(url).unwrap_or_else(|| url.clone());
+        return Some(
+            collect(
+                root,
+                vec![canon.into()],
+                &mut crate::grabber::Batch::default(),
+            )
+            .await,
+        );
+    }
+    if jd_download::mediafire::is_folder(url) {
+        let mut batch = crate::grabber::Batch::default();
+        return Some(match mediafire_items(url, &mut batch) {
+            Ok((items, partial)) => match collect(root, items, &mut batch).await {
+                Ok(()) => partial.map_or(Ok(()), Err),
+                Err(e) => Err(e),
+            },
+            Err(e) => Err(e),
+        });
+    }
+    if jd_download::mediafire::is_file(url) {
+        let canon = jd_download::mediafire::canonical(url).unwrap_or_else(|| url.clone());
+        return Some(
+            collect(
+                root,
+                vec![canon.into()],
+                &mut crate::grabber::Batch::default(),
+            )
+            .await,
+        );
+    }
+    None
+}
+
 async fn remote_page(root: &Path, url: Url) -> Result {
     let batch = &mut crate::grabber::Batch::default();
     if jd_download::gofile::is_share(&url) {
-        return collect(
-            root,
-            shared_folder(&url, batch)?,
-            &mut crate::grabber::Batch::default(),
-        )
-        .await;
+        return collect(root, shared_folder(&url, batch)?, batch).await;
     }
     if jd_download::pixeldrain::is_expandable(&url) {
         return collect(
@@ -223,12 +265,7 @@ async fn remote_page(root: &Path, url: Url) -> Result {
     }
     if jd_download::pixeldrain::is_entry(&url) {
         let canon = jd_download::pixeldrain::canonical(&url).unwrap_or(url);
-        return collect(
-            root,
-            vec![canon.into()],
-            &mut crate::grabber::Batch::default(),
-        )
-        .await;
+        return collect(root, vec![canon.into()], batch).await;
     }
     if jd_download::cyberfile::is_collection(&url) {
         let (entries, partial) = cyberfile_items(&url)?;
@@ -236,51 +273,43 @@ async fn remote_page(root: &Path, url: Url) -> Result {
         collect(
             root,
             entries.into_iter().map(Collected::from).collect(),
-            &mut crate::grabber::Batch::default(),
+            batch,
         )
         .await?;
         return partial.map_or(Ok(()), Err);
     }
     if jd_download::cyberfile::is_file(&url) {
         let canon = jd_download::cyberfile::canonical(&url).unwrap_or(url);
-        return collect(
-            root,
-            vec![canon.into()],
-            &mut crate::grabber::Batch::default(),
-        )
-        .await;
+        return collect(root, vec![canon.into()], batch).await;
+    }
+    if jd_download::xfs::is_folder(&url) {
+        let (items, partial) = xfs_items(&url, batch)?;
+        collect(root, items, batch).await?;
+        return partial.map_or(Ok(()), Err);
+    }
+    if let Some(canon) = canonical_video(&url) {
+        return collect(root, vec![canon.into()], batch).await;
+    }
+    if let Some(res) = remote_api_page(root, &url).await {
+        return res;
     }
     if jd_download::filester::is_folder(&url) {
-        return collect(
-            root,
-            filester_items(&url)?,
-            &mut crate::grabber::Batch::default(),
-        )
-        .await;
+        return collect(root, filester_items(&url)?, batch).await;
     }
     if jd_download::filester::is_file(&url) {
         let canon = jd_download::filester::canonical(&url).unwrap_or(url);
-        return collect(
-            root,
-            vec![canon.into()],
-            &mut crate::grabber::Batch::default(),
-        )
-        .await;
+        return collect(root, vec![canon.into()], batch).await;
+    }
+    if let Some(res) = remote_cloud_page(root, &url).await {
+        return res;
+    }
+    if let Some(canon) = jd_download::rapidgator::canonical(&url) {
+        return collect(root, vec![canon.into()], batch).await;
     }
     if grab::is_file_page(&url) {
-        return collect(
-            root,
-            vec![resolve_page(url)?.stored.into()],
-            &mut crate::grabber::Batch::default(),
-        )
-        .await;
+        return collect(root, vec![resolve_page(url)?.stored.into()], batch).await;
     }
-    collect(
-        root,
-        plain(album_links(&url)?),
-        &mut crate::grabber::Batch::default(),
-    )
-    .await
+    collect(root, plain(album_links(&url)?), batch).await
 }
 
 async fn inbox(root: &Path, command: Command) -> Result {
@@ -320,6 +349,9 @@ async fn inbox(root: &Path, command: Command) -> Result {
         Command::Check(id) => {
             let urls = links(root).await?;
             let stored = link(&urls, id)?.clone();
+            if providers::supported(&stored) || jd_download::providers::unsupported_page(&stored) {
+                return providers::check(root, &stored, id).await;
+            }
             let url = if jd_download::cyberfile::is_file(&stored) {
                 Resolved {
                     stored: stored.clone(),
@@ -750,10 +782,8 @@ impl Hosts {
         let mut tasks = Vec::new();
         for job in jobs.into_iter().filter(|j| j.state == State::Queued) {
             let url = Url::parse(&job.url).map_err(|_| Error::Url)?;
-            let name = url
-                .host_str()
+            let name = jd_download::providers::scheduling_host(&url)
                 .ok_or(Error::Url)?
-                .trim_end_matches('.')
                 .to_owned();
             let key = HostKey(hosts.len() as u64);
             let host = *hosts.entry(name).or_insert(key);
@@ -796,6 +826,16 @@ fn forced_extra(max_forced: u16, limit: usize, connections: usize) -> usize {
     usize::from(max_forced).min(ceiling.saturating_sub(limit))
 }
 
+fn wants_extraction(root: &Path) -> bool {
+    std::thread::scope(|scope| {
+        scope
+            .spawn(|| blocking(collection::extraction_prefs(root)))
+            .join()
+    })
+    .ok()
+    .and_then(std::result::Result::ok)
+    .is_some_and(|preferred| preferred.values().any(|extract| *extract))
+}
 fn start(
     root: &Path,
     catalog: &Catalog,
@@ -816,7 +856,9 @@ fn start(
         linger: std::time::Duration::ZERO,
     };
     let is_forced = |id| plan.live.is_forced(id);
+    let policies = jd_download::insights::profiles::ProfileStore::load(root).ok();
     let forced = parallel::Forced {
+        cap: &|job| providers::cap(job, policies.as_ref(), limit, per_host),
         extra: forced_extra(
             crate::existing::policy(root)?.max_forced,
             limit,
@@ -832,14 +874,7 @@ fn start(
         },
         ..feed
     };
-    let wanted = std::thread::scope(|scope| {
-        scope
-            .spawn(|| blocking(collection::extraction_prefs(root)))
-            .join()
-    })
-    .ok()
-    .and_then(std::result::Result::ok)
-    .is_some_and(|preferred| preferred.values().any(|extract| *extract));
+    let wanted = wants_extraction(root);
     let done = std::sync::atomic::AtomicBool::new(false);
     let (results, extracted) = std::thread::scope(|scope| {
         scope.spawn(|| drain_while_running(root, catalog, plan, &done));
@@ -1351,13 +1386,105 @@ impl Resolved {
     }
 }
 
-pub fn resolve_page(url: Url) -> Result<Resolved> {
-    let direct = |stored| Resolved {
+fn canonical_video(url: &Url) -> Option<Url> {
+    if jd_download::xfs::is_file(url) {
+        Some(jd_download::xfs::canonical(url).unwrap_or_else(|| url.clone()))
+    } else if jd_download::kvs::is_file(url) {
+        Some(jd_download::kvs::canonical(url).unwrap_or_else(|| url.clone()))
+    } else if jd_download::streamcash::is_file(url) {
+        Some(jd_download::streamcash::canonical(url).unwrap_or_else(|| url.clone()))
+    } else {
+        None
+    }
+}
+
+fn direct(stored: Url) -> Resolved {
+    Resolved {
         stored,
         dynamic: None,
         filename: None,
         digest: None,
+    }
+}
+fn resolve_host(url: &Url) -> Result<Resolved> {
+    if jd_download::googledrive::is_file(url) {
+        let file = jd_download::googledrive::File::resolve(url, &CancelToken::default())?;
+        return Ok(Resolved {
+            stored: jd_download::googledrive::canonical(url).unwrap_or_else(|| url.clone()),
+            dynamic: None,
+            filename: file.name().map(str::to_owned),
+            digest: file.sha256().and_then(|s| s.parse().ok()),
+        });
+    }
+    if jd_download::mediafire::is_file(url) {
+        let file = jd_download::mediafire::File::resolve(url, &CancelToken::default())?;
+        return Ok(Resolved {
+            stored: jd_download::mediafire::canonical(url).unwrap_or_else(|| url.clone()),
+            dynamic: None,
+            filename: file.name().map(str::to_owned),
+            digest: file.sha256().and_then(|s| s.parse().ok()),
+        });
+    }
+    if jd_download::k2s::is_file(url) {
+        let file = jd_download::k2s::File::resolve(url, &CancelToken::default())?;
+        return Ok(Resolved {
+            stored: jd_download::k2s::canonical(url).unwrap_or_else(|| url.clone()),
+            dynamic: None,
+            filename: Some(file.name().to_owned()),
+            digest: None,
+        });
+    }
+    if jd_download::turbobit::is_file(url) {
+        let file = jd_download::turbobit::File::resolve(url, &CancelToken::default())?;
+        return Ok(Resolved {
+            stored: jd_download::turbobit::canonical(url).unwrap_or_else(|| url.clone()),
+            dynamic: None,
+            filename: Some(file.name().to_owned()),
+            digest: None,
+        });
+    }
+    if jd_download::rapidgator::is_file(url) {
+        let file = jd_download::rapidgator::File::resolve(url, &CancelToken::default())?;
+        return Ok(Resolved {
+            stored: jd_download::rapidgator::canonical(url).unwrap_or_else(|| url.clone()),
+            dynamic: None,
+            filename: file.name().map(str::to_owned),
+            digest: None,
+        });
+    }
+    let info = if jd_download::xfs::is_file(url) {
+        jd_download::metadata::check_xfs(url)?
+    } else if jd_download::kvs::is_file(url) {
+        jd_download::metadata::check_kvs(url)?
+    } else {
+        jd_download::metadata::check_streamcash(url)?
     };
+    if !info.available {
+        return Err(jd_download::xfs::Error::Missing.into());
+    }
+    Ok(Resolved {
+        stored: canonical_file(url).unwrap_or_else(|| url.clone()),
+        filename: info.filename().map(str::to_owned),
+        digest: None,
+        dynamic: None,
+    })
+}
+fn canonical_file(url: &Url) -> Option<Url> {
+    use jd_download::{googledrive, k2s, mediafire, rapidgator, turbobit};
+    googledrive::canonical(url)
+        .or_else(|| mediafire::canonical(url))
+        .or_else(|| k2s::canonical(url))
+        .or_else(|| turbobit::canonical(url))
+        .or_else(|| rapidgator::canonical(url))
+        .or_else(|| canonical_video(url))
+}
+pub fn resolve_page(url: Url) -> Result<Resolved> {
+    if jd_download::providers::unsupported_page(&url) {
+        return Err(jd_download::xfs::Error::Unsupported.into());
+    }
+    if providers::supported(&url) {
+        return resolve_host(&url);
+    }
     jd_download::gofile::is_entry(&url)?;
     if jd_download::pixeldrain::is_expandable(&url) {
         return Err(jd_download::pixeldrain::Error::Page.into());
@@ -1387,6 +1514,17 @@ pub fn resolve_page(url: Url) -> Result<Resolved> {
             digest: None,
         });
     }
+    if jd_download::xfs::is_folder(&url) {
+        return Err(jd_download::xfs::Error::Page.into());
+    }
+    if jd_download::k2s::is_folder(&url) {
+        return Err(jd_download::k2s::Error::Page.into());
+    }
+
+    if jd_download::turbobit::is_folder(&url) {
+        return Err(jd_download::turbobit::Error::Page.into());
+    }
+
     if jd_download::filester::is_folder(&url) {
         return Err(jd_download::filester::Error::Page.into());
     }
@@ -1399,6 +1537,14 @@ pub fn resolve_page(url: Url) -> Result<Resolved> {
             digest: file.sha256().and_then(|s| s.parse().ok()),
         });
     }
+    if jd_download::googledrive::is_folder(&url) {
+        return Err(jd_download::googledrive::Error::Page.into());
+    }
+
+    if jd_download::mediafire::is_folder(&url) {
+        return Err(jd_download::mediafire::Error::Page.into());
+    }
+
     let url = grab::canonical(&url).unwrap_or(url);
     if grab::is_album(&url) {
         return Err(io::Error::other("album page: use grab ALBUM_URL").into());
@@ -1431,6 +1577,14 @@ fn header_name(url: &Url) -> Option<PathBuf> {
         || jd_download::pixeldrain::is_entry(url)
         || jd_download::filester::is_file(url)
         || jd_download::cyberfile::is_supported(url)
+        || jd_download::xfs::is_supported(url)
+        || jd_download::kvs::is_file(url)
+        || jd_download::streamcash::is_file(url)
+        || jd_download::googledrive::is_supported(url)
+        || jd_download::mediafire::is_supported(url)
+        || jd_download::k2s::is_supported(url)
+        || jd_download::turbobit::is_supported(url)
+        || jd_download::rapidgator::is_file(url)
     {
         return None;
     }
@@ -1488,12 +1642,24 @@ async fn grab_file(
         collect(root, plain(urls), &mut batch).await?;
         return if json { batch.emit() } else { Ok(()) };
     }
+    expand_online(root, &text, urls, selected, json, batch).await
+}
+
+async fn expand_online(
+    root: &Path,
+    text: &str,
+    urls: Vec<Url>,
+    selected: bool,
+    json: bool,
+    mut batch: crate::grabber::Batch,
+) -> Result {
     let selection = if selected {
         jd_download::pixeldrain::Selection::Selected
     } else {
         jd_download::pixeldrain::Selection::All
     };
     let mut crawled = Vec::new();
+
     let mut partial = None;
     let mut expanded = Vec::new();
     let gathered = crate::unified::gather(urls, |kind, url| {
@@ -1506,16 +1672,46 @@ async fn grab_file(
                     items
                 })
             }
+            crate::unified::Kind::K2sFolder => k2s_items(url, &mut batch).map(|(items, failed)| {
+                partial = partial.take().or(failed);
+                items
+            }),
+            crate::unified::Kind::TurbobitFolder => {
+                turbobit_items(url, &mut batch).map(|(items, failed)| {
+                    partial = partial.take().or(failed);
+                    items
+                })
+            }
             crate::unified::Kind::GoFileShare => shared_folder(url, &mut batch),
             crate::unified::Kind::PixeldrainList
             | crate::unified::Kind::PixeldrainAltAlbum
             | crate::unified::Kind::PixeldrainDir => pixeldrain_items(url, selection),
             crate::unified::Kind::FilesterFolder => filester_items(url),
+            crate::unified::Kind::XfsFolder => xfs_items(url, &mut batch).map(|(items, failed)| {
+                partial = partial.take().or(failed);
+                items
+            }),
+            crate::unified::Kind::GoogleDriveFolder => {
+                googledrive_items(url, &mut batch).map(|(items, failed)| {
+                    partial = partial.take().or(failed);
+                    items
+                })
+            }
+            crate::unified::Kind::MediafireFolder => {
+                mediafire_items(url, &mut batch).map(|(items, failed)| {
+                    partial = partial.take().or(failed);
+                    items
+                })
+            }
             _ => album_links(url).map(plain),
         };
         match found {
             Ok(items) => {
-                expanded.push(url.clone());
+                let source = crate::unified::key(url);
+                if !items.iter().any(|i| crate::unified::key(&i.url) == source) {
+                    expanded.push(url.clone());
+                }
+                record_folder(kind, &items, url, &mut batch);
                 Ok(items)
             }
             Err(error) => {
@@ -1530,9 +1726,18 @@ async fn grab_file(
         println!("{}", gathered.summary);
     }
     remember_cyberfile(root, &crawled).await?;
-    collect(root, gathered.urls, &mut batch).await?;
+    batch.duplicates += gathered.summary.duplicates;
+    let mut items = gathered.urls;
+    for item in &mut items {
+        if let Some(err) = providers::enrich(item, &mut batch)
+            && !matches!(err, Error::Kvs(_) | Error::Streamcash(_) | Error::Xfs(_))
+        {
+            partial.get_or_insert(err);
+        }
+    }
+    collect(root, items, &mut batch).await?;
     replace_stale(root, &expanded, &mut batch).await?;
-    crate::grabber::stage_media(root, &crate::grabber::media_candidates(&text), &mut batch).await?;
+    crate::grabber::stage_media(root, &crate::grabber::media_candidates(text), &mut batch).await?;
     if json {
         batch.emit()?;
     }
@@ -1566,13 +1771,11 @@ async fn replace_stale(root: &Path, expanded: &[Url], batch: &mut crate::grabber
     }
     let inbox = Inbox::open(&root.join("links.db")).await?;
     let urls = inbox.list().await?;
-    let wanted: std::collections::HashSet<String> = expanded
-        .iter()
-        .map(|u| u.as_str().trim_end_matches('/').to_owned())
-        .collect();
+    let wanted: std::collections::HashSet<String> =
+        expanded.iter().map(crate::unified::key).collect();
     let ids: Vec<u64> = (1u64..)
         .zip(&urls)
-        .filter(|(_, u)| wanted.contains(u.as_str().trim_end_matches('/')))
+        .filter(|(_, u)| wanted.contains(&crate::unified::key(u)))
         .map(|(id, _)| id)
         .collect();
     if !ids.is_empty() {
@@ -1723,6 +1926,144 @@ impl From<jd_download::cyberfile::Entry> for Collected {
     }
 }
 
+impl From<jd_download::k2s::Entry> for Collected {
+    fn from(entry: jd_download::k2s::Entry) -> Self {
+        use jd_download::{k2s::Access, providers::Restriction};
+        let mut meta =
+            jd_download::linkmeta::Meta::listed("keep2share", Some(entry.name), entry.size)
+                .with_folder(&entry.folder);
+        if let Some(md5) = entry.md5 {
+            meta.checksum = jd_download::linkmeta::Checksum::new("md5", &md5);
+        }
+        if entry.available {
+            meta = meta.online();
+            meta.restriction = match entry.access {
+                Access::Public => None,
+                Access::Premium => Some(Restriction::Premium),
+                Access::Private => Some(Restriction::Private),
+            };
+            if let Some(r) = meta.restriction {
+                meta.availability = jd_download::linkmeta::Availability::Error;
+                meta.reason = Some(r.label().into());
+            }
+        } else {
+            meta.availability = jd_download::linkmeta::Availability::Offline;
+            meta.reason = Some("Keep2Share file is offline".to_owned());
+            meta.restriction = Some(Restriction::Removed);
+        }
+        Self {
+            folder: folder_of(&entry.folder),
+            url: entry.stored,
+            meta: Some(meta),
+        }
+    }
+}
+
+impl From<jd_download::turbobit::Entry> for Collected {
+    fn from(entry: jd_download::turbobit::Entry) -> Self {
+        let mut meta =
+            jd_download::linkmeta::Meta::listed("turbobit", Some(entry.name), entry.estimated_size)
+                .with_folder(&entry.folder)
+                .online();
+        if entry.estimated_size.is_some() {
+            meta.estimated = true;
+            meta.reason = Some("estimated size from folder listing".to_owned());
+        }
+        Self {
+            folder: folder_of(&entry.folder),
+            url: entry.stored,
+            meta: Some(meta),
+        }
+    }
+}
+
+async fn remote_api_page(root: &Path, url: &Url) -> Option<Result> {
+    let batch = &mut crate::grabber::Batch::default();
+    let found = if jd_download::k2s::is_folder(url) {
+        k2s_items(url, batch)
+    } else if jd_download::turbobit::is_folder(url) {
+        turbobit_items(url, batch)
+    } else if jd_download::k2s::is_file(url) || jd_download::turbobit::is_file(url) {
+        return Some(collect(root, vec![url.clone().into()], batch).await);
+    } else {
+        return None;
+    };
+    Some(
+        async {
+            let (items, partial) = found?;
+            collect(root, items, batch).await?;
+            partial.map_or(Ok(()), Err)
+        }
+        .await,
+    )
+}
+
+fn finish_folder(
+    limit: Option<(&Url, Error)>,
+    mut items: Vec<Collected>,
+    failures: impl Iterator<Item = (Url, Error)>,
+    partial: Option<Error>,
+    batch: &mut crate::grabber::Batch,
+) -> (Vec<Collected>, Option<Error>) {
+    for (url, err) in failures {
+        batch.fail(&url, &err);
+        items.push(failed_folder(
+            &url,
+            batch,
+            crate::diagnostics::restriction(&err),
+        ));
+    }
+    if let Some((source, err)) = limit
+        && !items.iter().any(|item| item.url == *source)
+    {
+        batch.fail(source, &err);
+        items.push(failed_folder(
+            source,
+            batch,
+            crate::diagnostics::restriction(&err),
+        ));
+    }
+    (items, partial)
+}
+
+fn k2s_items(
+    url: &Url,
+    batch: &mut crate::grabber::Batch,
+) -> Result<(Vec<Collected>, Option<Error>)> {
+    use jd_download::k2s::{Error as Host, collect};
+    let crawl = collect(url, &CancelToken::default())?;
+    let partial = if crawl.failures.is_empty() {
+        crawl.truncated.then(|| Host::Limit.into())
+    } else {
+        Some(Host::Partial(crawl.failures.len()).into())
+    };
+    Ok(finish_folder(
+        crawl.truncated.then(|| (url, Host::Limit.into())),
+        crawl.entries.into_iter().map(Collected::from).collect(),
+        crawl.failures.into_iter().map(|f| (f.url, f.error.into())),
+        partial,
+        batch,
+    ))
+}
+fn turbobit_items(
+    url: &Url,
+    batch: &mut crate::grabber::Batch,
+) -> Result<(Vec<Collected>, Option<Error>)> {
+    use jd_download::turbobit::{Error as Host, collect};
+    let crawl = collect(url, &CancelToken::default())?;
+    let partial = if crawl.failures.is_empty() {
+        crawl.truncated.then(|| Host::Limit.into())
+    } else {
+        Some(Host::Partial(crawl.failures.len()).into())
+    };
+    Ok(finish_folder(
+        crawl.truncated.then(|| (url, Host::Limit.into())),
+        crawl.entries.into_iter().map(Collected::from).collect(),
+        crawl.failures.into_iter().map(|f| (f.url, f.error.into())),
+        partial,
+        batch,
+    ))
+}
 type Crawled = (Vec<jd_download::cyberfile::Entry>, Option<Error>);
 
 fn cyberfile_items(url: &Url) -> Result<Crawled> {
@@ -1778,6 +2119,149 @@ async fn remember_cyberfile(root: &Path, entries: &[jd_download::cyberfile::Entr
     Ok(())
 }
 
+fn xfs_items(
+    url: &Url,
+    batch: &mut crate::grabber::Batch,
+) -> Result<(Vec<Collected>, Option<Error>)> {
+    use jd_download::xfs::{Error as Xfs, collect};
+    let label = url
+        .host_str()
+        .and_then(jd_download::providers::host_provider)
+        .map_or("direct", jd_download::collection::ProviderKind::label);
+    let crawl = collect(url, &CancelToken::default())?;
+    for failure in &crawl.failures {
+        eprintln!(
+            "{label}: folder {:?} failed: {}",
+            failure.folder.join("/"),
+            failure.error
+        );
+    }
+    let partial = if !crawl.failures.is_empty() {
+        Some(Xfs::Partial(crawl.failures.len()).into())
+    } else if crawl.truncated {
+        eprintln!("{label}: collection stopped at import bounds");
+        Some(Xfs::Limit.into())
+    } else {
+        None
+    };
+    let items = crawl
+        .entries
+        .into_iter()
+        .map(|entry| {
+            let mut meta = jd_download::linkmeta::Meta::listed(label, entry.name, entry.size)
+                .with_folder(&entry.folder)
+                .with_source(url)
+                .online();
+            meta.estimated = meta.size.is_some();
+            Collected {
+                folder: folder_of(&entry.folder),
+                url: entry.stored,
+                meta: Some(meta),
+            }
+        })
+        .collect();
+    Ok(finish_folder(
+        crawl.truncated.then(|| (url, Xfs::Limit.into())),
+        items,
+        crawl.failures.into_iter().map(|f| (f.url, f.error.into())),
+        partial,
+        batch,
+    ))
+}
+
+fn googledrive_items(
+    url: &Url,
+    batch: &mut crate::grabber::Batch,
+) -> Result<(Vec<Collected>, Option<Error>)> {
+    let crawl = jd_download::googledrive::collect(url, &CancelToken::default())?;
+    let mut out: Vec<Collected> = crawl
+        .entries
+        .into_iter()
+        .map(|entry| {
+            let mut meta = jd_download::linkmeta::Meta::listed(
+                "google_drive",
+                Some(entry.name),
+                entry.size.filter(|s| *s > 0),
+            )
+            .with_folder(&entry.folder)
+            .with_source(url)
+            .with_checksum("md5", entry.md5.as_deref())
+            .with_checksum("sha256", entry.sha256.as_deref());
+            if let Some(mime) = entry.mime {
+                meta.mime = Some(mime);
+            }
+            if entry.can_download {
+                meta = meta.online();
+            } else {
+                meta.availability = jd_download::linkmeta::Availability::Offline;
+                meta.reason = Some("download disabled by owner".to_owned());
+                meta.restriction = Some(jd_download::providers::Restriction::Private);
+            }
+            Collected {
+                folder: folder_of(&entry.folder),
+                url: entry.stored,
+                meta: Some(meta),
+            }
+        })
+        .collect();
+    let mut partial = None;
+    for (failed_url, err) in crawl.failures {
+        let cli_err = Error::GoogleDrive(err);
+        batch.fail(&failed_url, &cli_err);
+        let restriction = crate::diagnostics::restriction(&cli_err);
+        out.push(failed_folder(&failed_url, batch, restriction));
+        partial.get_or_insert(cli_err);
+    }
+    Ok((out, partial))
+}
+
+fn mediafire_items(
+    url: &Url,
+    batch: &mut crate::grabber::Batch,
+) -> Result<(Vec<Collected>, Option<Error>)> {
+    let crawl = jd_download::mediafire::collect(url, &CancelToken::default())?;
+    let mut out: Vec<Collected> = crawl
+        .entries
+        .into_iter()
+        .map(|entry| {
+            let mut meta = jd_download::linkmeta::Meta::listed(
+                "mediafire",
+                Some(entry.name),
+                entry.size.filter(|s| *s > 0),
+            )
+            .with_folder(&entry.folder)
+            .with_source(url)
+            .with_checksum("md5", entry.md5.as_deref())
+            .with_checksum("sha256", entry.sha256.as_deref());
+            if entry.private {
+                meta.availability = jd_download::linkmeta::Availability::Offline;
+                meta.reason = Some("private file".to_owned());
+                meta.restriction = Some(jd_download::providers::Restriction::Private);
+            } else if entry.password_protected {
+                meta.availability = jd_download::linkmeta::Availability::Offline;
+                meta.reason = Some("password required".to_owned());
+                meta.restriction = Some(jd_download::providers::Restriction::Password);
+            } else {
+                meta = meta.online();
+            }
+            Collected {
+                folder: folder_of(&entry.folder),
+                url: entry.stored,
+                meta: Some(meta),
+            }
+        })
+        .collect();
+    let mut partial = None;
+    for (failed_url, err) in crawl.failures {
+        let cli_err = Error::Mediafire(err);
+        batch.fail(&failed_url, &cli_err);
+        let restriction = crate::diagnostics::restriction(&cli_err);
+        out.push(failed_folder(&failed_url, batch, restriction));
+        partial.get_or_insert(cli_err);
+    }
+    Ok((out, partial))
+}
+
 fn filester_items(url: &Url) -> Result<Vec<Collected>> {
     Ok(jd_download::filester::collect(url)?
         .into_iter()
@@ -1813,20 +2297,21 @@ async fn collect(root: &Path, items: Vec<Collected>, batch: &mut crate::grabber:
     let mut metas = Vec::new();
     for item in items {
         let meta = item.meta;
-        let resolved_url = if jd_download::pixeldrain::is_alt_album(&item.url)
+        let url = if jd_download::pixeldrain::is_alt_album(&item.url)
             || jd_download::pixeldrain::has_selected_item(&item.url)
         {
             item.url.clone()
         } else if jd_download::pixeldrain::is_entry(&item.url) {
             jd_download::pixeldrain::canonical(&item.url).unwrap_or(item.url)
+        } else if let Some(canon) =
+            canonical_file(&item.url).filter(|_| !jd_download::xfs::is_folder(&item.url))
+        {
+            canon
         } else {
             registry.resolve(&item.url, &CancelToken::default())?.url
         };
-        let plan = jd_download::plugin::Plan {
-            url: resolved_url,
-            filename: None,
-        };
-        match rules.filter(&plan.url)? {
+
+        match rules.filter(&url)? {
             collection::Verdict::Allowed => (),
             collection::Verdict::Filtered(entry) => {
                 if !filtered.contains(&entry) {
@@ -1835,14 +2320,20 @@ async fn collect(root: &Path, items: Vec<Collected>, batch: &mut crate::grabber:
                 continue;
             }
             collection::Verdict::Rejected(reason) => {
-                eprintln!("rejected {}: {reason}", plan.url);
+                eprintln!("rejected {url}: {reason}");
                 continue;
             }
         }
         if let Some(meta) = meta {
-            metas.push((plan.url.as_str().to_owned(), meta));
+            let meta = meta.sanitized();
+            if providers::supported(&url)
+                && meta.availability == jd_download::linkmeta::Availability::Online
+            {
+                providers::file_rules(&rules, &url, &meta, &mut filtered)?;
+            }
+            metas.push((url.as_str().to_owned(), meta));
         }
-        match crate::collection_cli::classify(&seen, &plan.url) {
+        match crate::collection_cli::classify(&seen, &url) {
             crate::collection_cli::Classified::InInbox => {
                 batch.refreshed += 1;
                 continue;
@@ -1850,7 +2341,7 @@ async fn collect(root: &Path, items: Vec<Collected>, batch: &mut crate::grabber:
             crate::collection_cli::Classified::Duplicate(entry) => {
                 eprintln!(
                     "duplicate {}: {}",
-                    plan.url,
+                    url,
                     entry.reason.as_deref().unwrap_or_default()
                 );
                 if !filtered.iter().any(|f| f.url == entry.url) {
@@ -1861,7 +2352,7 @@ async fn collect(root: &Path, items: Vec<Collected>, batch: &mut crate::grabber:
             }
             crate::collection_cli::Classified::Fresh(hints) => {
                 for hint in hints {
-                    eprintln!("note {}: {hint}", plan.url);
+                    eprintln!("note {url}: {hint}");
                 }
             }
         }
@@ -1870,11 +2361,11 @@ async fn collect(root: &Path, items: Vec<Collected>, batch: &mut crate::grabber:
             reference: 0,
             state: None,
             evidence: jd_download::collection::identity::Evidence {
-                url: Some(plan.url.clone()),
+                url: Some(url.clone()),
                 ..Default::default()
             },
         });
-        pending.push((plan.url, item.folder));
+        pending.push((url, item.folder));
     }
     let count = inbox.insert_many(&pending).await?;
     remember_listing(root, &metas).await?;
@@ -1912,7 +2403,7 @@ async fn remember_listing(root: &Path, metas: &[(String, jd_download::linkmeta::
     for (url, meta) in listed {
         let known = jd_download::collection::facts::Facts {
             filename: meta.name.clone(),
-            size: meta.size,
+            size: meta.size.filter(|_| !meta.estimated),
             available: true,
             sha256: meta
                 .checksum
@@ -2070,9 +2561,10 @@ async fn enqueue(
         Some(placement_for(root, &url).await?)
     };
     let (package, folder, renamed) = placed(root, placement.as_ref(), package, folder).await?;
+    let variant = providers::listed_variant(root, &url).await?;
     let page = stored_page(&url);
     let url = resolve_page(url)?;
-    let plan = commands::registry()?.resolve(&url.stored, &CancelToken::default())?;
+    let plan = providers::plan(&url.stored)?;
     let digest = digest.or(url.digest);
     let mut output = output
         .or(renamed)
@@ -2119,7 +2611,16 @@ async fn enqueue(
     }
     let job = catalog.add(url.as_str(), slot.path(), digest).await?;
     clear_staged_watch(root, staged_watch.as_ref()).await;
-    directory(&root.join(job.id.0.to_string()))?;
+    let dir = directory(&root.join(job.id.0.to_string()))?;
+    if let Some(variant) = variant
+        && let Err(error) = providers::pin(&dir, &variant)
+    {
+        catalog
+            .transition(job.id, job.state, State::Cancelled)
+            .await?;
+        return Err(error);
+    }
+
     if let Some((packages, name)) = binding
         && let Err(error) = packages.bind(job.id, &name).await
     {
@@ -2250,6 +2751,28 @@ async fn placed(
             .await?;
     }
     Ok((Some(name), folder, renamed))
+}
+
+fn record_folder(
+    kind: crate::unified::Kind,
+    items: &[Collected],
+    url: &Url,
+    batch: &mut crate::grabber::Batch,
+) {
+    if !matches!(kind, crate::unified::Kind::GoFileShare) {
+        let failed = items
+            .iter()
+            .filter(|i| {
+                jd_download::providers::classify(&i.url).kind
+                    == jd_download::providers::LinkKind::Container
+            })
+            .count();
+        batch.folders.push(crate::grabber::Folder {
+            source: jd_download::linkmeta::safe_source(url).unwrap_or_default(),
+            files: items.len() - failed,
+            failed_subfolders: failed,
+        });
+    }
 }
 
 #[cfg(test)]

@@ -141,6 +141,22 @@ enum Error {
     #[error(transparent)]
     Cyberfile(#[from] jd_download::cyberfile::Error),
     #[error(transparent)]
+    Xfs(#[from] jd_download::xfs::Error),
+    #[error(transparent)]
+    Kvs(#[from] jd_download::kvs::Error),
+    #[error(transparent)]
+    Streamcash(#[from] jd_download::streamcash::Error),
+    #[error(transparent)]
+    GoogleDrive(#[from] jd_download::googledrive::Error),
+    #[error(transparent)]
+    Mediafire(#[from] jd_download::mediafire::Error),
+    #[error(transparent)]
+    K2s(#[from] jd_download::k2s::Error),
+    #[error(transparent)]
+    Turbobit(#[from] jd_download::turbobit::Error),
+    #[error(transparent)]
+    Rapidgator(#[from] jd_download::rapidgator::Error),
+    #[error(transparent)]
     LegacyImport(#[from] jd_download::legacy_import::Error),
     #[error("{0}")]
     LegacyImportUsage(String),
@@ -276,8 +292,9 @@ fn save(
     slot: Reservation,
     total: u64,
     digest: Option<Digest>,
+    checks: &jd_download::expect::Checks,
 ) -> io::Result<PathBuf> {
-    let mut stage = slot.stage(total).map_err(io::Error::other)?;
+    let mut stage = checks.tee(slot.stage(total).map_err(io::Error::other)?);
     if let Some(expected) = digest {
         let mut writer = HashWriter::new(&mut stage);
         io::copy(&mut body, &mut writer)?;
@@ -285,33 +302,55 @@ fn save(
     } else {
         io::copy(&mut body, &mut stage)?;
     }
-    stage.publish().map_err(io::Error::other)
+    stage
+        .finish()
+        .map_err(io::Error::other)?
+        .publish()
+        .map_err(io::Error::other)
 }
 
 async fn download(job: Download) -> Result<(), Error> {
-    let url = queued::resolve_page(job.url)?.request()?;
+    let native = queued::providers::supported(&job.url);
+    let url = if native {
+        job.url
+    } else {
+        queued::resolve_page(job.url)?.request()?
+    };
     let slot = reserve(&job.output)?;
     let temp = tempfile::tempdir()?;
     let db = temp.path().join("queue.db");
     let token = CancelToken::default();
     let client = transport::Client::new()?;
-    let response = if jd_download::gofile::is_entry(&url)? {
+    let mut digest = job.digest;
+    let mut checks = jd_download::expect::Checks::default();
+    let response = if native {
+        let file = transfer::single(&url, &token)?;
+        digest = digest.or(file.digest);
+        checks = file.checks;
+        Ok(file.response)
+    } else if jd_download::gofile::is_entry(&url)? {
         jd_download::gofile::File::resolve(&url)?.get(&client, &HeaderMap::new())
     } else if jd_download::pixeldrain::is_entry(&url) {
         jd_download::pixeldrain::File::resolve(&url)?.get(&client, &HeaderMap::new())
     } else if jd_download::filester::is_file(&url) {
         jd_download::filester::File::resolve(&url)?.get(&client, &HeaderMap::new())
+    } else if jd_download::cyberfile::is_file(&url) {
+        jd_download::cyberfile::File::resolve(&url, crate::secrets::book(), &token)?
+            .get(&client, &HeaderMap::new())
     } else {
         client.get(url.as_str(), &HeaderMap::new())
     }
     .map_err(|e| Error::Get(e.kind()))?;
+    if jd_download::expect::looks_like_page(response.headers()) {
+        return Err(Error::WebPage);
+    }
     let total = length(&response)?;
     let mut input = Some((response.into_body(), slot));
     let path = runner::run_one(&db, total, &token, 1, || {
         let (body, slot) = input
             .take()
             .ok_or_else(|| io::Error::other("response already consumed"))?;
-        save(body, slot, total, job.digest)
+        save(body, slot, total, digest, &checks)
     })
     .await
     .map_err(Error::Run)?;
@@ -328,8 +367,17 @@ fn temporary(output: &Path) -> Result<(), Error> {
     }
     let response = jd_download::ephemeral::get(raw.trim_end_matches(['\r', '\n']))?;
     drop(raw);
+    if jd_download::expect::looks_like_page(response.headers()) {
+        return Err(Error::WebPage);
+    }
     let total = length(&response)?;
-    let path = save(response.into_body(), slot, total, None)?;
+    let path = save(
+        response.into_body(),
+        slot,
+        total,
+        None,
+        &jd_download::expect::Checks::default(),
+    )?;
     println!("Saved {total} bytes to {}", path.display());
     Ok(())
 }
@@ -415,8 +463,21 @@ impl Error {
     fn desktop_code(&self) -> u8 {
         use jd_download::{
             cyberfile::Error as Cyberfile, filester::Error as Filester, gofile::Error as GoFile,
-            grab::Error as Grab, pixeldrain::Error as Pixeldrain,
+            grab::Error as Grab, k2s::Error as K2s, pixeldrain::Error as Pixeldrain,
+            turbobit::Error as Turbobit,
         };
+        if matches!(self, Self::GoogleDrive(_) | Self::Mediafire(_)) {
+            use jd_download::providers::Restriction;
+            return match diagnostics::restriction(self) {
+                Some(Restriction::Private | Restriction::Account | Restriction::Premium) => 81,
+                Some(Restriction::Captcha) => 82,
+                Some(Restriction::Password) => 75,
+                Some(Restriction::Removed) => 74,
+                Some(Restriction::RateLimited) => 77,
+                Some(Restriction::Unavailable) => 78,
+                _ => 73,
+            };
+        }
         match self {
             Self::Promotion(code) => *code,
             Self::Grab(Grab::DynamicOnly) => 20,
@@ -460,18 +521,86 @@ impl Error {
             Self::Filester(Filester::Unavailable) => 57,
             Self::Filester(Filester::Limit) => 58,
             Self::Filester(Filester::Page) => 59,
-            Self::Cyberfile(Cyberfile::Request) => 60,
-            Self::Cyberfile(Cyberfile::Invalid | Cyberfile::Unsupported | Cyberfile::Fatal) => 61,
-            Self::Cyberfile(Cyberfile::Missing) => 62,
+            Self::Cyberfile(Cyberfile::Request)
+            | Self::K2s(K2s::Request)
+            | Self::Turbobit(Turbobit::Request) => 60,
+            Self::Cyberfile(Cyberfile::Invalid | Cyberfile::Unsupported | Cyberfile::Fatal)
+            | Self::K2s(K2s::Invalid | K2s::Fatal)
+            | Self::Turbobit(Turbobit::Invalid | Turbobit::Fatal) => 61,
+            Self::Cyberfile(Cyberfile::Missing)
+            | Self::K2s(K2s::Missing)
+            | Self::Turbobit(Turbobit::Missing) => 62,
             Self::Cyberfile(Cyberfile::Password) => 63,
-            Self::Cyberfile(Cyberfile::Empty) => 64,
-            Self::Cyberfile(Cyberfile::RateLimited(_)) => 65,
-            Self::Cyberfile(Cyberfile::Unavailable(_)) => 66,
-            Self::Cyberfile(Cyberfile::Limit) => 67,
-            Self::Cyberfile(Cyberfile::Page) => 68,
-            Self::Cyberfile(Cyberfile::Private) => 69,
-            Self::Cyberfile(Cyberfile::Captcha) => 70,
-            Self::Cyberfile(Cyberfile::Partial(_)) => 71,
+            Self::Cyberfile(Cyberfile::Empty)
+            | Self::K2s(K2s::Empty)
+            | Self::Turbobit(Turbobit::Empty) => 64,
+            Self::Cyberfile(Cyberfile::RateLimited(_))
+            | Self::K2s(K2s::RateLimited(_))
+            | Self::Turbobit(Turbobit::RateLimited(_)) => 65,
+            Self::Cyberfile(Cyberfile::Unavailable(_))
+            | Self::K2s(K2s::Unavailable(_))
+            | Self::Turbobit(Turbobit::Unavailable(_)) => 66,
+            Self::Cyberfile(Cyberfile::Limit)
+            | Self::K2s(K2s::Limit)
+            | Self::Turbobit(Turbobit::Limit) => 67,
+            Self::Cyberfile(Cyberfile::Page)
+            | Self::K2s(K2s::Page)
+            | Self::Turbobit(Turbobit::Page) => 68,
+            Self::Cyberfile(Cyberfile::Private)
+            | Self::K2s(K2s::Premium | K2s::Private)
+            | Self::Turbobit(Turbobit::Premium) => 69,
+            Self::Cyberfile(Cyberfile::Captcha)
+            | Self::K2s(K2s::Captcha)
+            | Self::Turbobit(Turbobit::Captcha) => 70,
+            Self::Cyberfile(Cyberfile::Partial(_))
+            | Self::K2s(K2s::Partial(_))
+            | Self::Turbobit(Turbobit::Partial(_)) => 71,
+            _ => self.file_host_code(),
+        }
+    }
+    fn file_host_code(&self) -> u8 {
+        use jd_download::{rapidgator::Error as Rapidgator, xfs::Error as Xfs};
+        match self {
+            Self::Xfs(Xfs::Request)
+            | Self::Kvs(jd_download::kvs::Error::Request | jd_download::kvs::Error::Cancelled)
+            | Self::Streamcash(
+                jd_download::streamcash::Error::Request | jd_download::streamcash::Error::Cancelled,
+            ) => 72,
+            Self::Xfs(Xfs::Invalid | Xfs::Unsupported)
+            | Self::Kvs(jd_download::kvs::Error::Invalid | jd_download::kvs::Error::Unsupported)
+            | Self::Streamcash(
+                jd_download::streamcash::Error::Invalid
+                | jd_download::streamcash::Error::Unsupported,
+            ) => 73,
+            Self::Xfs(Xfs::Missing)
+            | Self::Kvs(jd_download::kvs::Error::Missing)
+            | Self::Streamcash(jd_download::streamcash::Error::Missing) => 74,
+            Self::Xfs(Xfs::Password) => 75,
+            Self::Xfs(Xfs::Empty) => 76,
+            Self::Xfs(Xfs::RateLimited(_)) => 77,
+            Self::Xfs(Xfs::Unavailable(_))
+            | Self::Kvs(jd_download::kvs::Error::Unavailable(_))
+            | Self::Streamcash(jd_download::streamcash::Error::Unavailable(_)) => 78,
+            Self::Xfs(Xfs::Limit) => 79,
+            Self::Xfs(Xfs::Page) => 80,
+            Self::Xfs(Xfs::Premium | Xfs::Account)
+            | Self::Kvs(jd_download::kvs::Error::Private) => 81,
+            Self::Xfs(Xfs::Captcha)
+            | Self::Kvs(jd_download::kvs::Error::Captcha)
+            | Self::Streamcash(jd_download::streamcash::Error::Captcha) => 82,
+            Self::Xfs(Xfs::Partial(_)) => 83,
+            Self::Xfs(Xfs::Refused) => 84,
+            Self::Rapidgator(Rapidgator::Request) => 85,
+            Self::Rapidgator(Rapidgator::Invalid | Rapidgator::Unsupported | Rapidgator::Fatal) => {
+                86
+            }
+            Self::Rapidgator(Rapidgator::Missing) => 87,
+            Self::Rapidgator(Rapidgator::Password) => 88,
+            Self::Rapidgator(Rapidgator::Captcha) => 89,
+            Self::Rapidgator(Rapidgator::AccountRequired | Rapidgator::PremiumOnly) => 90,
+            Self::Rapidgator(Rapidgator::RateLimited(_)) => 91,
+            Self::Rapidgator(Rapidgator::Unavailable(_) | Rapidgator::RangeRejected) => 92,
+            Self::Rapidgator(Rapidgator::Page) => 93,
             _ => 1,
         }
     }

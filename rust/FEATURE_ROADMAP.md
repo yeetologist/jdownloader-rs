@@ -14,10 +14,13 @@ Optimized p95 targets: tabs, expand/collapse and context menus ≤33 ms; selecti
 
 | Workflow | Status | Owner branch and acceptance criteria |
 | --- | --- | --- |
+| Reusable provider integration | End-to-end verified | `families/integration-2jAsnFPf`: [public subset, synthetic recovery and gaps](evidence/provider-integration.md). Local staging only; L6 is landing evidence, not live downloads. |
 | Daily Driver staging integration | End-to-end verified | `daily/finalization-YwAFAtfb` ([evidence](evidence/daily-integration.md)): four approved fixes landed, all 67/10k desktop probes re-measured (virtualization intact, +7 MiB RSS explained/non-leaking), Rust 1.99.1 + 1.100.1, Nix offline package check, 42/42 `daily-e2e.py` (debug + 3× release), 24 port gates, and Wayland bundle preview verified. CyberFile left separate (unfinished). Not promoted. |
 | Native direct HTTP, GoFile and Bunkr | Partial | `rust-migration`: preserve working transfers, fix [publication and provider gaps](evidence/java-first-audit.md). |
 | Native Pixeldrain (incl. `pixeldrain.eu.cc`) and Filester | Java verified | `feature/pixeldrain-filester`: public files, lists/albums (`Grab selected` vs `Grab all`), filesystem/nested folders, SHA-256 verification, bounded live smoke; see [evidence](evidence/pixeldrain-filester.md). |
 | Native CyberFile (YetiShare) files and collections | Java verified | `feature/cyberfile-yetishare`: public files, shared collections, folder hashes, legacy folders, session-only passwords, nested packages, resume and renewal, bounded live metadata smoke; see [evidence](evidence/cyberfile.md). |
+| Native XFileSharing core: UploadRAR, KatFile files and folders, LuluStream video | Java verified | `families/xfs-2jAsnFPf`: shared XFS core and host session, public forms and waits, typed restrictions, bounded folder crawl, official video variants, resume and renewal, CLI and desktop wiring; live smoke for UploadRAR and LuluStream only (KatFile 403); see [evidence](evidence/xfs.md). |
+| Native Wave 2 Video: KVS Demo, StreamCash, My3Cloud | Java verified | `families/video-2jAsnFPf`: KVS Demo (`decryptHash`, singular `/video/`, variants, resume), StreamCash (HLS via FFmpeg), My3Cloud (XFS Dood specialization); bounded live smoke for all three; see [evidence](evidence/video.md). |
 | Provider foundation (shared registry and contract kit) | Implemented | `families/foundation-2jAsnFPf` ([evidence](evidence/provider-foundation.md)): one registry for existing native providers, typed routes/IDs/restrictions, alias dedupe and failed-folder rows fixed; contract kits gate new adapters. No new provider enabled. |
 | Java-first remediation | In progress | `rust-migration`: essential and high-value items fixed or measured through `75f086d4`; T1/T2 performance defaults and B3/T6/G6/B4 remainders await decisions. See [status](evidence/java-first-audit.md#remediation-status). |
 | Media | In progress | Integrated on `integration/unified`. `feature/media-yt-dlp-ffmpeg`: `567d0565` CLI checkpoint. Desktop preview → format selection → persistent download → merge → verify → publish → history. Exercise interrupted processing. |
@@ -55,3 +58,5 @@ Measure 100 pasted links, 1,000 imported links, 10,000 displayed entries, 50 act
 Defer unrelated host plugins, obsolete Java behavior, unrestricted scripting, CAPTCHA integrations, reconnect automation, premium accounts and proxy rotation. Prefer existing native providers and approved media tools.
 
 Wave 2 insights (`daily/insights-59X4kHZJ`): enriched persistent history, troubleshooting/diagnostics, disk overview and named speed/host profiles with automation interface ([evidence](evidence/daily-insights.md)).
+
+Wave 1 shared API (`families/api-2jAsnFPf`): reusable `K2SApi` (Keep2Share) and `TurbobitCore` (Turbobit) public families wired through the provider registry ([evidence](evidence/api-families.md)).

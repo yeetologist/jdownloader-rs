@@ -161,6 +161,452 @@ pub const CASES: &[Case] = &[
             "https://synthetic@cyberfile.me/AbCd",
         ],
     },
+    Case {
+        provider: "uploadrar",
+        java: "UploadrarCom",
+        max_chunks: 20,
+        files: &[
+            (
+                "https://uploadrar.com/synthfile001",
+                "uploadrar.com://synthfile001",
+            ),
+            (
+                "https://www.uploadrar.net/synthfile002/synthetic.rar.html",
+                "uploadrar.com://synthfile002",
+            ),
+            (
+                "https://cloud.getpczone.com/e/synthfile003",
+                "uploadrar.com://synthfile003",
+            ),
+            ("https://uploadrar.com/d/sy12c", "uploadrar.com://sy12c"),
+        ],
+        containers: &[],
+        aliases: &[
+            (
+                "https://uploadrar.net/synthfile004",
+                "https://uploadrar.com/embed-synthfile004.html",
+            ),
+            (
+                "https://uploadrar.com/d/synthfile005",
+                "https://www.uploadrar.com/synthfile005/x.zip",
+            ),
+        ],
+        distinct: &[(
+            "https://uploadrar.com/synthfile006",
+            "https://uploadrar.com/synthfile007",
+        )],
+        invalid: &[
+            "https://uploadrar.com.example.test/synthfile001",
+            "https://synthetic@uploadrar.com/synthfile001",
+            "https://dl.uploadrar.com/synthfile001",
+            "https://uploadrar.com/synthfile01",
+            "https://uploadrar.com/file/synthfile001",
+            "https://uploadrar.com/users/synthetic",
+        ],
+    },
+    Case {
+        provider: "katfile",
+        java: "KatfileCom",
+        max_chunks: 1,
+        files: &[
+            (
+                "https://katfile.com/synthfile001",
+                "katfile.com://synthfile001",
+            ),
+            (
+                "https://katfile.ws/synthfile002/a.7z.html",
+                "katfile.com://synthfile002",
+            ),
+        ],
+        containers: &[
+            (
+                "https://katfile.com/users/synthetic",
+                "katfile.com://users/synthetic",
+            ),
+            (
+                "https://katfile.cloud/users/synthetic/77/Sub_Pack",
+                "katfile.com://users/synthetic/77/Sub_Pack",
+            ),
+        ],
+        aliases: &[(
+            "https://katfile.biz/synthfile003",
+            "https://www.katfile.vip/e/synthfile003",
+        )],
+        distinct: &[(
+            "https://katfile.com/synthfile004",
+            "https://katfile.com/synthfile005",
+        )],
+        invalid: &[
+            "https://katfile.example.test/synthfile001",
+            "https://katfile.biz/users/synthetic",
+            "https://katfile.com/users/synth.etic",
+            "https://katfile.com/users/synthetic?op=1",
+        ],
+    },
+    Case {
+        provider: "lulustream",
+        java: "LulustreamCom",
+        max_chunks: 20,
+        files: &[
+            (
+                "https://lulustream.com/synthvideo01",
+                "lulustream.com://synthvideo01",
+            ),
+            (
+                "https://luluvdo.com/e/synthvideo02",
+                "lulustream.com://synthvideo02",
+            ),
+            (
+                "https://lulustream.com/embed/synthvideo03",
+                "lulustream.com://synthvideo03",
+            ),
+        ],
+        containers: &[],
+        aliases: &[
+            (
+                "https://lulu.st/synthvideo04",
+                "https://lulustream.com/d/synthvideo04",
+            ),
+            (
+                "https://tnmr.org/embed-synthvideo05",
+                "https://www.lulustream.com/synthvideo05/clip.html",
+            ),
+        ],
+        distinct: &[(
+            "https://lulustream.com/synthvideo06",
+            "https://lulustream.com/synthvideo07",
+        )],
+        invalid: &[
+            "https://lulustream.com.example.test/synthvideo01",
+            "https://lulustream.com/embed-synthvideo01.html",
+            "https://lulustream.com/synthvideo01/a/b",
+            "https://lulustream.com/e/short",
+        ],
+    },
+    Case {
+        provider: "kvs-demo",
+        java: "KvsDemoCom",
+        max_chunks: 2,
+        files: &[
+            (
+                "https://kvs-demo.com/video/422/sample-clip/",
+                "kvs-demo.com://422",
+            ),
+            (
+                "https://www.kvs-demo.com/videos/501/plain-demo/",
+                "kvs-demo.com://501",
+            ),
+            ("https://kvs-demo.com/embed/502/", "kvs-demo.com://502"),
+        ],
+        containers: &[],
+        aliases: &[
+            (
+                "https://kvs-demo.com/video/422/sample-clip/",
+                "https://www.kvs-demo.com/videos/422/other-slug/",
+            ),
+            (
+                "https://kvs-demo.com/en/video/423/second-clip/",
+                "https://kvs-demo.com/embed/423/",
+            ),
+        ],
+        distinct: &[(
+            "https://kvs-demo.com/video/601/first-distinct/",
+            "https://kvs-demo.com/video/602/second-distinct/",
+        )],
+        invalid: &[
+            "https://kvs-demo.com.example.test/video/422/sample-clip/",
+            "https://kvs-demo.com/categories/music/",
+            "https://kvs-demo.com/videos/422/",
+            "https://kvs-demo.com:8443/video/422/sample-clip/",
+        ],
+    },
+    Case {
+        provider: "streamcash",
+        java: "StreamcashTo",
+        max_chunks: 20,
+        files: &[
+            (
+                "https://streamcash.to/watch/AbCd123456",
+                "streamcash.to://AbCd123456",
+            ),
+            (
+                "https://www.streamcash.to/embed/XyZ9876543",
+                "streamcash.to://XyZ9876543",
+            ),
+        ],
+        containers: &[],
+        aliases: &[(
+            "https://streamcash.to/watch/AbCd123456",
+            "https://www.streamcash.to/embed/AbCd123456",
+        )],
+        distinct: &[(
+            "https://streamcash.to/watch/Dist111111",
+            "https://streamcash.to/watch/Dist222222",
+        )],
+        invalid: &[
+            "https://streamcash.to.example.test/watch/AbCd123456",
+            "https://streamcash.to/watch/short",
+            "https://streamcash.to/video/AbCd123456",
+            "https://streamcash.to:8443/watch/AbCd123456",
+        ],
+    },
+    Case {
+        provider: "my3cloud",
+        java: "DoodstreamCom",
+        max_chunks: 2,
+        files: &[
+            (
+                "https://my3cloud.com/e/abc123def456",
+                "my3cloud.com://abc123def456",
+            ),
+            (
+                "https://www.my3cloud.com/d/xyz987uvw654",
+                "my3cloud.com://xyz987uvw654",
+            ),
+        ],
+        containers: &[],
+        aliases: &[(
+            "https://my3cloud.com/e/abc123def456",
+            "https://www.my3cloud.com/d/abc123def456",
+        )],
+        distinct: &[(
+            "https://my3cloud.com/e/dist11111111",
+            "https://my3cloud.com/e/dist22222222",
+        )],
+        invalid: &[
+            "https://my3cloud.com.example.test/e/abc123def456",
+            "https://my3cloud.com/e/",
+            "https://my3cloud.com/v/abc123def456",
+            "https://my3cloud.com:8443/e/abc123def456",
+        ],
+    },
+    Case {
+        provider: "google_drive",
+        java: "GoogleDrive",
+        max_chunks: 6,
+        files: &[
+            (
+                "https://drive.google.com/file/d/SynthDriveFile01/view?usp=sharing",
+                "drive.google.com://SynthDriveFile01",
+            ),
+            (
+                "https://drive.usercontent.google.com/download?id=SynthDriveFile02&export=download",
+                "drive.google.com://SynthDriveFile02",
+            ),
+            (
+                "https://docs.google.com/document/d/SynthDriveDoc001/edit",
+                "drive.google.com://SynthDriveDoc001",
+            ),
+        ],
+        containers: &[
+            (
+                "https://drive.google.com/drive/folders/SynthDriveFold01?resourcekey=0-RkSynth",
+                "drive.google.com://folder/SynthDriveFold01",
+            ),
+            (
+                "https://drive.google.com/open?id=SynthDriveOpen01",
+                "drive.google.com://open/SynthDriveOpen01",
+            ),
+        ],
+        aliases: &[
+            (
+                "https://drive.google.com/uc?id=SynthDriveFile03&export=download",
+                "https://drive.google.com/file/d/SynthDriveFile03/view",
+            ),
+            (
+                "https://docs.google.com/file/d/SynthDriveFile04/edit",
+                "https://drive.usercontent.google.com/download?id=SynthDriveFile04",
+            ),
+        ],
+        distinct: &[(
+            "https://drive.google.com/file/d/SynthDriveFile05/view",
+            "https://drive.google.com/file/d/SynthDriveFile06/view",
+        )],
+        invalid: &[
+            "http://drive.google.com/file/d/SynthDriveFile01/view",
+            "https://drive.google.com.evil.test/file/d/SynthDriveFile01/view",
+            "https://synthetic@drive.google.com/file/d/SynthDriveFile01/view",
+            "https://drive.google.com:8443/file/d/SynthDriveFile01/view",
+            "https://drive.google.com/drive/my-drive",
+        ],
+    },
+    Case {
+        provider: "mediafire",
+        java: "MediafireCom",
+        max_chunks: 15,
+        files: &[
+            (
+                "https://www.mediafire.com/file/synthfile000001/archive.bin/file",
+                "mediafire.com://synthfile000001",
+            ),
+            (
+                "https://mfi.re/download/synthfile000002",
+                "mediafire.com://synthfile000002",
+            ),
+        ],
+        containers: &[
+            (
+                "https://www.mediafire.com/folder/synthfold0001/Pack",
+                "mediafire.com://folder/synthfold0001",
+            ),
+            (
+                "https://mfi.re/?synthfold0002",
+                "mediafire.com://folder/synthfold0002",
+            ),
+        ],
+        aliases: &[
+            (
+                "https://mfi.re/file/synthfile000003/renamed.bin",
+                "https://www.mediafire.com/download/synthfile000003",
+            ),
+            (
+                "https://mediafire.com/?synthfile000004",
+                "https://www.mediafire.com/view/synthfile000004/clip.bin",
+            ),
+        ],
+        distinct: &[(
+            "https://www.mediafire.com/file/synthfile000005/a.bin",
+            "https://www.mediafire.com/file/synthfile000006/a.bin",
+        )],
+        invalid: &[
+            "http://www.mediafire.com/file/synthfile000001/a.bin",
+            "https://mediafire.com.evil.test/file/synthfile000001/a.bin",
+            "https://synthetic@www.mediafire.com/file/synthfile000001/a.bin",
+            "https://www.mediafire.com:8443/file/synthfile000001/a.bin",
+            "https://www.mediafire.com/file/short",
+        ],
+    },
+    Case {
+        provider: "keep2share",
+        java: "Keep2ShareCc",
+        max_chunks: 1,
+        files: &[
+            (
+                "https://k2s.cc/file/aaa1111111111",
+                "k2s.cc://aaa1111111111",
+            ),
+            (
+                "https://keep2share.cc/f/BBB2222222222/demo.bin",
+                "k2s.cc://bbb2222222222",
+            ),
+            (
+                "https://www.k2share.cc/preview/info/Spec-Id_123456?site=ref.test",
+                "k2s.cc://Spec-Id_123456",
+            ),
+        ],
+        containers: &[
+            (
+                "https://k2s.cc/folder/fold111111111",
+                "k2s.cc://folder/fold111111111",
+            ),
+            (
+                "https://keep2.cc/folder/info/FOLD222222222",
+                "k2s.cc://folder/fold222222222",
+            ),
+        ],
+        aliases: &[
+            (
+                "https://keep2share.cc/f/CCC3333333333/name.bin",
+                "https://k2s.cc/file/ccc3333333333",
+            ),
+            (
+                "https://keep2s.cc/preview/ddd4444444444",
+                "https://keep2.cc/file/DDD4444444444",
+            ),
+        ],
+        distinct: &[(
+            "https://k2s.cc/file/eee5555555555",
+            "https://k2s.cc/file/fff6666666666",
+        )],
+        invalid: &[
+            "http://k2s.cc/file/aaa1111111111",
+            "https://k2s.cc/file/short12",
+            "https://k2s.cc.evil.test/file/aaa1111111111",
+            "https://fileboom.me/file/aaa1111111111",
+            "https://tezfiles.com/file/aaa1111111111",
+        ],
+    },
+    Case {
+        provider: "turbobit",
+        java: "TurboBitNet",
+        max_chunks: 1,
+        files: &[
+            (
+                "https://turbobit.net/AbCdEf123456.html",
+                "turbobit.net://AbCdEf123456",
+            ),
+            (
+                "https://www.turbo.to/XyZ987654321/demo.zip.html",
+                "turbobit.net://XyZ987654321",
+            ),
+            (
+                "https://turb.cc/download/free/abcdef123456",
+                "turbobit.net://abcdef123456",
+            ),
+        ],
+        containers: &[(
+            "https://turbobit.net/download/folder/12345",
+            "turbobit.net://folder/12345",
+        )],
+        aliases: &[
+            (
+                "https://turbobit.ru/AbCdEf123456.html",
+                "https://turbobit.net/AbCdEf123456.html",
+            ),
+            (
+                "https://www.trbt.cc/GhIjKl654321/other.bin.html",
+                "https://new.turbobit.net/GhIjKl654321.html",
+            ),
+        ],
+        distinct: &[(
+            "https://turbobit.net/DistCase0001.html",
+            "https://turbobit.net/distcase0001.html",
+        )],
+        invalid: &[
+            "http://turbobit.net/AbCdEf123456.html",
+            "https://turbobit.net/AbCdEf123456",
+            "https://turbobit.net.evil.test/AbCdEf123456.html",
+            "https://hitfile.net/AbCdEf123456",
+        ],
+    },
+    Case {
+        provider: "rapidgator",
+        java: "RapidGatorNet",
+        max_chunks: 1,
+        files: &[
+            (
+                "https://rapidgator.net/file/0123456789abcdef0123456789abcdef/synth.zip.html",
+                "rapidgator.net://0123456789abcdef0123456789abcdef",
+            ),
+            (
+                "https://rg.to/file/987654321?referer=https://tracker.example.test/x",
+                "rapidgator.net://987654321",
+            ),
+        ],
+        containers: &[],
+        aliases: &[
+            (
+                "https://rapidgator.asia/file/0123456789abcdef0123456789abcdef/a.zip.html?utm_source=s1",
+                "https://www.rg.to/file/0123456789abcdef0123456789abcdef/b.zip.html?referer=https://evil.example.test/",
+            ),
+            (
+                "http://rapidgator.net/file/12345678",
+                "https://www.rapidgator.net/file/12345678/name.bin.html#top",
+            ),
+        ],
+        distinct: &[(
+            "https://rapidgator.net/file/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "https://rapidgator.net/file/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        )],
+        invalid: &[
+            "https://rapidgator.net/folder/12345/demo.html",
+            "https://rapidgator.net/article/premium",
+            "https://rapidgator.net/file/short",
+            "https://rapidgator.net.evil.test/file/0123456789abcdef0123456789abcdef",
+            "https://synthetic@rapidgator.net/file/0123456789abcdef0123456789abcdef",
+            "https://rapidgator.net:8443/file/0123456789abcdef0123456789abcdef",
+        ],
+    },
 ];
 
 pub const UNKNOWN: &[&str] = &[

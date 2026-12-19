@@ -164,6 +164,7 @@ pub(crate) struct Agg {
     pub count: usize,
     pub bytes: u64,
     pub sized: usize,
+    pub estimated: bool,
     pub online: usize,
     pub offline: usize,
     pub failed: usize,
@@ -179,6 +180,7 @@ impl Agg {
         if let Some(size) = size_of(info) {
             self.bytes = self.bytes.saturating_add(size);
             self.sized += 1;
+            self.estimated |= info.is_some_and(|i| i.estimated || i.size.is_none());
         }
         match state_of(info, status) {
             meta::State::Online => self.online += 1,
@@ -216,6 +218,10 @@ impl Agg {
     pub(crate) fn size(&self) -> String {
         match (self.sized, self.count) {
             (0, _) => "Unknown".into(),
+            (s, c) if self.estimated && s < c => {
+                format!("~{} + unknown", meta::java_bytes(self.bytes))
+            }
+            _ if self.estimated => format!("~{}", meta::java_bytes(self.bytes)),
             (s, c) if s == c => meta::java_bytes(self.bytes),
             _ => format!("≥ {}", meta::java_bytes(self.bytes)),
         }
@@ -325,6 +331,15 @@ pub(crate) fn variant(link: &Link, info: Option<&Info>) -> String {
             .or_else(|| info.media.as_ref().map(|m| m.quality.clone()))
             .unwrap_or_else(|| "best".into()),
         Some(info) if info.variant.as_deref() == Some("original") => meta::ORIGINAL.into(),
+        Some(info) if info.variant.is_some() => info.variant.clone().unwrap_or_default(),
+        Some(info)
+            if matches!(
+                info.provider.as_str(),
+                "lulustream" | "my3cloud" | "streamcash" | "kvs-demo"
+            ) =>
+        {
+            String::new()
+        }
         _ if kind_of(link, info) == Kind::Video => meta::ORIGINAL.into(),
         _ => String::new(),
     }
@@ -570,6 +585,9 @@ pub(crate) fn link_row<'a>(
 
 fn size_label(info: Option<&Info>) -> String {
     match info {
+        Some(i) if i.estimated => i
+            .size
+            .map_or_else(|| "Unknown".into(), |b| format!("~{}", meta::java_bytes(b))),
         Some(i) if i.size.is_some() => i.size.map(meta::java_bytes).unwrap_or_default(),
         Some(i) => i
             .media
@@ -964,6 +982,30 @@ pub(crate) fn duplicate_label(model: &Model, dup: sift::Duplicate) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn provider_estimates_and_variants_are_visible_in_the_table() {
+        let link = Link {
+            id: 1,
+            name: "fixture.test/clip".into(),
+        };
+        let mut info = Info {
+            provider: "lulustream".into(),
+            size: Some(1024),
+            estimated: true,
+            variant: Some("high 1280x720".into()),
+            ..Info::default()
+        };
+        assert_eq!(variant(&link, Some(&info)), "high 1280x720");
+        assert!(size_label(Some(&info)).starts_with('~'));
+        let mut total = Agg::default();
+        total.add(&link, Some(&info), None);
+        assert_eq!(total.size(), size_label(Some(&info)));
+        info.variant = None;
+        assert_eq!(variant(&link, Some(&info)), "");
+        total.add(&link, None, None);
+        assert!(total.size().ends_with("+ unknown"));
+    }
 
     #[test]
     fn save_to_keeps_the_package_folder_visible_when_paths_are_long() {

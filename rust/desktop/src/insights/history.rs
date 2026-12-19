@@ -328,27 +328,7 @@ impl App {
             ]
             .spacing(8)
             .align_y(Center),
-            row![
-                provider_chip(&st.provider, "", "All providers"),
-                provider_chip(&st.provider, "direct", "Direct"),
-                provider_chip(&st.provider, "gofile", "GoFile"),
-                provider_chip(&st.provider, "bunkr", "Bunkr"),
-                provider_chip(&st.provider, "pixeldrain", "Pixeldrain"),
-                provider_chip(&st.provider, "filester", "Filester"),
-                provider_chip(&st.provider, "cyberfile", "CyberFile"),
-                integrity_chip(&st.integrity, "", "Any integrity"),
-                integrity_chip(&st.integrity, "verified-sha256", "SHA-256"),
-                integrity_chip(&st.integrity, "unverified", "Unverified"),
-                checkbox(st.missing_only)
-                    .label("Missing only")
-                    .on_toggle(|v| Message::Insights(RootMsg::History(Msg::MissingOnly(v)))),
-                checkbox(st.duplicates_only)
-                    .label("Strong duplicates only")
-                    .on_toggle(|v| Message::Insights(RootMsg::History(Msg::DuplicatesOnly(v)))),
-            ]
-            .spacing(6)
-            .align_y(Center)
-            .wrap(),
+            history_facets(st),
         ]
         .spacing(8);
 
@@ -527,4 +507,40 @@ fn history_row(item: &HistoryItemDto) -> Element<'_, Message> {
         .style(container::bordered_box)
         .width(Fill)
         .into()
+}
+
+fn history_facets(st: &State) -> Element<'_, Message> {
+    row![
+        provider_chip(&st.provider, "", "All providers"),
+        provider_chip(&st.provider, "direct", "Direct"),
+        provider_chip(&st.provider, "gofile", "GoFile"),
+        provider_chip(&st.provider, "bunkr", "Bunkr"),
+        provider_chip(&st.provider, "pixeldrain", "Pixeldrain"),
+        provider_chip(&st.provider, "filester", "Filester"),
+        provider_chip(&st.provider, "cyberfile", "CyberFile"),
+        provider_chip(&st.provider, "uploadrar", "UploadRAR"),
+        provider_chip(&st.provider, "katfile", "KatFile"),
+        provider_chip(&st.provider, "lulustream", "LuluStream"),
+        provider_chip(&st.provider, "kvs-demo", "KVS Demo"),
+        provider_chip(&st.provider, "streamcash", "StreamCash"),
+        provider_chip(&st.provider, "my3cloud", "My3Cloud"),
+        provider_chip(&st.provider, "rapidgator", "RapidGator"),
+        provider_chip(&st.provider, "google_drive", "Google Drive"),
+        provider_chip(&st.provider, "mediafire", "MediaFire"),
+        provider_chip(&st.provider, "keep2share", "Keep2Share"),
+        provider_chip(&st.provider, "turbobit", "Turbobit"),
+        integrity_chip(&st.integrity, "", "Any integrity"),
+        integrity_chip(&st.integrity, "verified-sha256", "SHA-256"),
+        integrity_chip(&st.integrity, "unverified", "Unverified"),
+        checkbox(st.missing_only)
+            .label("Missing only")
+            .on_toggle(|v| Message::Insights(RootMsg::History(Msg::MissingOnly(v)))),
+        checkbox(st.duplicates_only)
+            .label("Strong duplicates only")
+            .on_toggle(|v| Message::Insights(RootMsg::History(Msg::DuplicatesOnly(v)))),
+    ]
+    .spacing(6)
+    .align_y(Center)
+    .wrap()
+    .into()
 }

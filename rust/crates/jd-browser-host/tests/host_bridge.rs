@@ -664,3 +664,98 @@ fn media_intent_queues_through_the_media_pipeline_into_the_default_directory() -
     );
     Ok(())
 }
+
+#[test]
+fn framed_native_aliases_reuse_inbox_without_network() -> TestResult {
+    let cli = cli_binary()?;
+    let temp = tempfile::tempdir()?;
+    let state = temp.path().join("state");
+    let items = [
+        (
+            "https://katfile.com/kffile000001",
+            "https://katfile.biz/kffile000001",
+        ),
+        (
+            "https://uploadrar.com/urfile000001",
+            "https://uploadrar.net/urfile000001",
+        ),
+        (
+            "https://lulu.st/lufile000001",
+            "https://lulustream.com/d/lufile000001",
+        ),
+        (
+            "https://rapidgator.net/file/11111111111111111111111111111111",
+            "https://rg.to/file/11111111111111111111111111111111",
+        ),
+        (
+            "https://drive.google.com/file/d/SynthDriveFile01/view",
+            "https://drive.google.com/uc?id=SynthDriveFile01",
+        ),
+        (
+            "https://mediafire.com/file/synthfile000001",
+            "https://www.mediafire.com/file/synthfile000001/file",
+        ),
+        (
+            "https://k2s.cc/file/aaa1111111111",
+            "https://keep2share.cc/file/aaa1111111111",
+        ),
+        (
+            "https://turbobit.net/AbCdEf123456.html",
+            "https://turbobit.ru/AbCdEf123456.html",
+        ),
+        (
+            "https://streamcash.to/watch/AbCd123456",
+            "https://www.streamcash.to/watch/AbCd123456",
+        ),
+        (
+            "https://my3cloud.com/e/guard1234567",
+            "https://my3cloud.com/d/guard1234567",
+        ),
+        (
+            "https://kvs-demo.com/video/422/crypted-demo/",
+            "https://www.kvs-demo.com/video/422/crypted-demo/",
+        ),
+    ];
+    let req = |aliases: bool| RequestEnvelope {
+        version: PROTOCOL_VERSION,
+        id: format!("native-{aliases}"),
+        request: RequestOp::SubmitLinks {
+            target: Target::Linkgrabber,
+            intent: Intent::Download,
+            package: None,
+            page_url: None,
+            handoff: None,
+            items: items
+                .iter()
+                .map(|(a, b)| link(if aliases { b } else { a }, None))
+                .collect(),
+        },
+    };
+    let (success, results, stderr) = run_host_session(
+        &state,
+        &cli,
+        &[DEFAULT_FIREFOX_EXTENSION_ID],
+        &[req(false), req(true)],
+    )?;
+    assert!(success, "{stderr}");
+    assert_eq!(results.len(), 2);
+    for response in results {
+        assert!(
+            matches!(response.payload,ResponsePayload::Submitted(out) if out.rejected.is_empty() && out.accepted)
+        );
+    }
+    let output = Command::new(cli)
+        .arg("--state")
+        .arg(&state)
+        .args(["links", "--json"])
+        .output()?;
+    assert!(output.status.success());
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+    let rows = json["links"].as_array().ok_or("missing links")?;
+    assert_eq!(rows.len(), items.len());
+    assert!(
+        rows.iter()
+            .all(|r| r["route"]["backend"] == "native" && r["meta"].is_null())
+    );
+    Ok(())
+}

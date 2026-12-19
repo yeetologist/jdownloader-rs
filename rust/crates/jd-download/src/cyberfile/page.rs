@@ -1,83 +1,17 @@
 use super::Error;
-use jd_form::{DocumentParser, entities};
-use percent_encoding::percent_decode_str;
+use crate::hostweb::text::rx;
+use jd_form::DocumentParser;
 use regex::Regex;
 use reqwest::Url;
-use std::sync::OnceLock;
 
-macro_rules! rx {
-    ($pattern:expr) => {{
-        static RE: OnceLock<Regex> = OnceLock::new();
-        RE.get_or_init(|| Regex::new(concat!("(?is)", $pattern)).unwrap_or_else(|_| unreachable!()))
-    }};
-}
-
-pub(super) fn first<'a>(re: &Regex, text: &'a str) -> Option<&'a str> {
-    re.captures(text).and_then(|c| c.get(1)).map(|m| m.as_str())
-}
-
-pub(super) fn decode(text: &str) -> String {
-    entities::try_decode(text).unwrap_or_else(|_| text.to_owned())
-}
-
-pub(super) fn safe_component(raw: &str) -> Option<String> {
-    let cleaned: String = raw
-        .trim()
-        .chars()
-        .map(|c| {
-            if c == '/' || c == '\\' || c.is_control() {
-                '_'
-            } else {
-                c
-            }
-        })
-        .collect();
-    let cleaned = cleaned.trim().trim_end_matches(['.', ' ']).to_owned();
-    (!cleaned.is_empty() && cleaned != "." && cleaned != ".." && cleaned.len() <= 255)
-        .then_some(cleaned)
-}
-
-pub(super) fn url_name(segment: &str) -> Option<String> {
-    let decoded = percent_decode_str(segment).decode_utf8().ok()?;
-    safe_component(&decode(&decoded))
-}
+pub(super) use crate::hostweb::text::{decode, first, safe_component, url_name};
 
 pub(super) fn size(raw: &str) -> Option<u64> {
-    let text = decode(raw);
-    let caps = rx!(r"(\d+)[.,:](\d+)").captures(&text);
-    let (whole, frac) = match &caps {
-        Some(c) => (c.get(1)?.as_str(), c.get(2).map(|m| m.as_str())),
-        None => (first(rx!(r"(\d+)"), &text)?, None),
-    };
-    let kibi = rx!(r"(ib|ig)").is_match(&text);
-    let unit: u64 = [
-        (rx!(r"t((é|e)ra(-| )?)?(b|byte|ib|ig|o|octet)"), 4),
-        (rx!(r"g(iga(-| )?)?(b|byte|ib|ig|o|octet)"), 3),
-        (rx!(r"m((é|e)ga(-| )?)?(b|byte|ib|o|octet)"), 2),
-        (rx!(r"k(ilo(-| )?)?(b|byte|ib|o|octet)"), 1),
-    ]
-    .iter()
-    .find(|(re, _)| re.is_match(&text))
-    .map_or(1, |(_, power)| {
-        if kibi { 1024u64 } else { 1000 }.pow(*power)
-    });
-    match frac.filter(|f| f.parse::<u64>().is_ok_and(|v| v > 0)) {
-        Some(f) => {
-            let value: f64 = format!("{whole}.{f}").parse().ok()?;
-            #[allow(
-                clippy::cast_precision_loss,
-                clippy::cast_possible_truncation,
-                clippy::cast_sign_loss
-            )]
-            let bytes = (value * unit as f64).round() as u64;
-            Some(bytes)
-        }
-        None => whole.parse::<u64>().ok()?.checked_mul(unit),
-    }
+    crate::hostweb::text::size(raw, None)
 }
 
 pub(super) fn wait_ms(src: &str) -> u64 {
-    let num = |re: &Regex| {
+    let num = |re: &crate::hostweb::text::Pattern| {
         first(re, src)
             .and_then(|v| v.parse::<u64>().ok())
             .unwrap_or(0)
@@ -344,8 +278,11 @@ fn older_info(
         let wide = Regex::new(&format!(r#"(?is)>\s*{quoted}\s*([^<>"]+)<"#)).ok();
         push(
             anim.as_ref()
-                .and_then(|re| first(re, html))
-                .or_else(|| wide.as_ref().and_then(|re| first(re, html))),
+                .and_then(|re| re.captures(html)?.get(1).map(|m| m.as_str()))
+                .or_else(|| {
+                    wide.as_ref()
+                        .and_then(|re| re.captures(html)?.get(1).map(|m| m.as_str()))
+                }),
         );
     }
     push(first(

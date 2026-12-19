@@ -1,0 +1,47 @@
+# Synthetic XFileSharing loopback routes shared by tools/javafirst_providers/XfsCases.java and the Rust tests.
+# METHOD PATH [q:key=value|cookie:key=value]... -> STATUS CONTENT-TYPE BODY [set-cookie:key=value]
+# BODY is a file in this directory, redirect:LOCATION, media:LENGTH or -.
+GET /urfile000001 -> 200 text/html ur_landing.html set-cookie:xfss=u1
+POST /urfile000001 q:op=download1 -> 200 text/html ur_dl2.html
+POST /urfile000001 q:op=download2 q:id=urfile000001 -> 200 text/html ur_link.html
+GET /d/k7synth0000a1/synthetic-archive.rar -> 200 application/octet-stream media:4096
+GET /urgone000002 -> 200 text/html ur_gone.html
+GET /urwait000003 -> 200 text/html ur_wait_landing.html
+POST /urwait000003 q:op=download1 -> 200 text/html ur_wait.html
+GET /urpass000004 -> 200 text/html ur_pass_landing.html
+POST /urpass000004 q:op=download1 -> 200 text/html ur_pass.html
+GET /urcapt000005 -> 200 text/html ur_capt_landing.html
+POST /urcapt000005 q:op=download1 -> 200 text/html ur_capt.html
+GET /urprem000006 -> 302 text/html redirect:/?op=login&redirect=%2Furprem000006
+GET / q:op=login -> 200 text/html login.html
+GET / q:op=report_file q:id=urprem000006 -> 200 text/html ur_report.html
+GET /urmain000007 -> 500 text/html maintenance.html
+GET /d/ab12c -> 200 text/html ur_short.html
+GET /kffile000001 -> 200 text/html kf_landing.html
+POST /kffile000001 q:op=download1 q:id=kffile000001 q:method_free=1 -> 200 text/html kf_dl2.html
+POST /kffile000001 q:op=download2 q:id=kffile000001 -> 200 text/html kf_link.html
+GET /d/kfsynthabc01/kat-synthetic.7z -> 200 application/octet-stream media:3000
+GET / q:op=report_file q:id=kffile000001 -> 200 text/html kf_report.html
+GET /kfgone000002 -> 200 text/html kf_gone.html
+GET /kfprem000003 -> 200 text/html kf_prem.html
+GET /kflimt000004 -> 200 text/html kf_landing_limit.html
+POST /kflimt000004 q:op=download1 -> 200 text/html kf_limit.html
+GET /kfchal000005 -> 403 text/html challenge.html
+GET /users/synthuser q:page=2 -> 200 text/html kf_users_p2.html
+GET /users/synthuser -> 200 text/html kf_users.html
+GET /users/synthuser/77/Sub_Pack -> 200 text/html kf_sub.html
+POST /users/synthuser/77/Sub_Pack q:op=user_public q:load=files q:page=2 -> 200 text/html kf_sub_p2.html
+POST /users/synthuser/77/Sub_Pack q:op=user_public q:load=files q:page=3 -> 200 text/html empty_fragment.html
+GET /users/ghostuser -> 200 text/html kf_nouser.html
+GET /users/lockeduser -> 200 text/html kf_guest.html
+GET /users/emptyuser -> 200 text/html kf_empty.html
+GET /users/brokenuser -> 200 text/html kf_broken.html
+GET /users/brokenuser/90/Gone_Sub -> 404 text/html kf_nouser.html
+GET /lufile000001 -> 200 text/html lu_landing.html
+GET /d/lufile000001 -> 200 text/html lu_d.html
+GET /d/lufile000001_o -> 200 text/html lu_d_o.html
+POST /d/lufile000001_o q:op=download_orig -> 200 text/html lu_link.html
+GET /d/lusynthvid01/Synthetic_Clip_o.mp4 -> 200 video/mp4 media:5000
+GET /lugone000002 -> 200 text/html lu_gone.html
+GET /lunova000003 -> 200 text/html lu_nova.html
+GET /d/lunova000003 -> 200 text/html lu_nova_d.html

@@ -1,0 +1,21 @@
+RapidgatorCases policy domains=rapidgator.net,rapidgator.asia,rg.to hexLinkID=rapidgator.net://0123456789abcdef0123456789abcdef bareLinkID=rapidgator.net://0123456789abcdef0123456789abcdef numLinkID=rapidgator.net://987654321 hexName=null numName=clip.mp4 freeResume=false freeChunks=1 hasCaptcha=true maxFree=1
+RapidgatorCases size 1024 B -> 1024
+RapidgatorCases size 2.5 KB -> 2560
+RapidgatorCases size 10.50 MB -> 11010048
+RapidgatorCases size 12.5 MB -> 13107200
+RapidgatorCases size 1.5 GB -> 1610612736
+RapidgatorCases size 2 TB -> 2199023255552
+RapidgatorCases err ok -> OK
+RapidgatorCases err 404 -> PluginException:32:-1
+RapidgatorCases err 404body -> PluginException:32:-1
+RapidgatorCases err redirected -> PluginException:32:-1
+RapidgatorCases err premium -> AccountRequiredException:256:2
+RapidgatorCases err freesize -> AccountRequiredException:256:2
+RapidgatorCases err subscriber -> AccountRequiredException:256:2
+RapidgatorCases err paid -> AccountRequiredException:256:2
+RapidgatorCases err delay -> PluginException:16:2700000
+RapidgatorCases err concurrent -> PluginException:4096:300000
+RapidgatorCases err hourly -> PluginException:16:3603600
+RapidgatorCases err storage -> PluginException:16:-1
+RapidgatorCases err range -> PluginException:2048:-1
+RapidgatorCases err denied -> PluginException:131072:-1

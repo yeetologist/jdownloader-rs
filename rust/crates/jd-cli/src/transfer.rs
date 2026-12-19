@@ -49,6 +49,43 @@ struct Transfer<'a> {
     target: Target,
     checks: Checks,
     expected_size: Option<u64>,
+    failure: ProviderFailure,
+}
+
+#[derive(Default)]
+struct ProviderFailure(std::sync::Mutex<Option<Error>>);
+
+impl ProviderFailure {
+    fn observe(&self, error: &io::Error) {
+        if let Some(issue) = crate::diagnostics::provider_error(error) {
+            let mut slot = self
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if slot.as_ref().is_none_or(|old| {
+                crate::engine::server_wait(old, None) < crate::engine::server_wait(&issue, None)
+            }) {
+                *slot = Some(issue);
+            }
+        }
+    }
+
+    fn restore(&self, error: Error) -> Error {
+        if matches!(
+            error,
+            Error::Probe(probe::Error::Fetch)
+                | Error::Range(rangeget::Error::Fetch)
+                | Error::Segments(segments::Error::Fetch(_))
+        ) {
+            return self
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take()
+                .unwrap_or(error);
+        }
+        error
+    }
 }
 
 #[derive(Clone)]
@@ -59,11 +96,56 @@ struct Target {
     pixeldrain: Option<jd_download::pixeldrain::File>,
     filester: Option<jd_download::filester::File>,
     cyberfile: Option<jd_download::cyberfile::File>,
+    xfs: Option<jd_download::xfs::File>,
+    kvs: Option<jd_download::kvs::File>,
+    googledrive: Option<jd_download::googledrive::File>,
+    mediafire: Option<jd_download::mediafire::File>,
+    k2s: Option<jd_download::k2s::File>,
+    turbobit: Option<jd_download::turbobit::File>,
+    rapidgator: Option<jd_download::rapidgator::File>,
+}
+
+pub(crate) struct Single {
+    pub response: Response,
+    pub digest: Option<Digest>,
+    pub checks: Checks,
+}
+
+pub(crate) fn single(url: &url::Url, token: &CancelToken) -> Result<Single> {
+    if jd_download::streamcash::is_file(url) {
+        return Err(jd_download::streamcash::Error::Unsupported.into());
+    }
+    let mut target = Target::new(url.as_str(), token)?;
+    let response = target.get(&mut Session::new()?, &HeaderMap::new())?;
+    let mut checks = Checks::default();
+    target.add_checks(&mut checks);
+    checks.add(expect::from_headers(response.status(), response.headers()));
+    Ok(Single {
+        response,
+        digest: target.provider_sha256(),
+        checks,
+    })
 }
 
 impl Target {
-    fn new(source: &str) -> Result<Self> {
+    fn add_checks(&self, checks: &mut Checks) {
+        let md5 = self
+            .gofile
+            .as_ref()
+            .and_then(|f| f.md5())
+            .or_else(|| self.k2s.as_ref().and_then(|f| f.md5()))
+            .or_else(|| self.turbobit.as_ref().and_then(|f| f.md5()))
+            .or_else(|| self.rapidgator.as_ref().and_then(|f| f.md5()))
+            .or_else(|| self.googledrive.as_ref().and_then(|f| f.md5()))
+            .or_else(|| self.mediafire.as_ref().and_then(|f| f.md5()));
+        checks.add(md5.and_then(Expected::provider_md5));
+    }
+
+    fn new(source: &str, token: &CancelToken) -> Result<Self> {
         let page = url::Url::parse(source).map_err(|_| Error::Url)?;
+        if jd_download::providers::unsupported_page(&page) {
+            return Err(jd_download::xfs::Error::Unsupported.into());
+        }
         if jd_download::grab::is_file_page(&page) {
             Ok(Self {
                 url: crate::queued::resolve_page(page.clone())?.request()?,
@@ -72,6 +154,13 @@ impl Target {
                 pixeldrain: None,
                 filester: None,
                 cyberfile: None,
+                xfs: None,
+                kvs: None,
+                googledrive: None,
+                mediafire: None,
+                k2s: None,
+                turbobit: None,
+                rapidgator: None,
             })
         } else {
             Ok(Self {
@@ -94,8 +183,43 @@ impl Target {
                     Some(jd_download::cyberfile::File::resolve(
                         &page,
                         crate::secrets::book(),
-                        &jd_form::cancel::CancelToken::default(),
+                        token,
                     )?)
+                } else {
+                    None
+                },
+                xfs: if jd_download::xfs::is_file(&page) {
+                    Some(jd_download::xfs::File::resolve(&page, token)?)
+                } else {
+                    None
+                },
+                kvs: if jd_download::kvs::is_file(&page) {
+                    Some(jd_download::kvs::File::resolve(&page, token)?)
+                } else {
+                    None
+                },
+                googledrive: if jd_download::googledrive::is_file(&page) {
+                    Some(jd_download::googledrive::File::resolve(&page, token)?)
+                } else {
+                    None
+                },
+                mediafire: if jd_download::mediafire::is_file(&page) {
+                    Some(jd_download::mediafire::File::resolve(&page, token)?)
+                } else {
+                    None
+                },
+                k2s: if jd_download::k2s::is_file(&page) {
+                    Some(jd_download::k2s::File::resolve(&page, token)?)
+                } else {
+                    None
+                },
+                turbobit: if jd_download::turbobit::is_file(&page) {
+                    Some(jd_download::turbobit::File::resolve(&page, token)?)
+                } else {
+                    None
+                },
+                rapidgator: if jd_download::rapidgator::is_file(&page) {
+                    Some(jd_download::rapidgator::File::resolve(&page, token)?)
                 } else {
                     None
                 },
@@ -110,6 +234,8 @@ impl Target {
             .as_ref()
             .and_then(|f| f.sha256())
             .or_else(|| self.filester.as_ref().and_then(|f| f.sha256()))
+            .or_else(|| self.googledrive.as_ref().and_then(|f| f.sha256()))
+            .or_else(|| self.mediafire.as_ref().and_then(|f| f.sha256()))
             .and_then(|s| s.parse().ok())
     }
 
@@ -125,6 +251,27 @@ impl Target {
         }
         if let Some(file) = &self.cyberfile {
             return session.get_cyberfile(file, headers);
+        }
+        if let Some(file) = &self.xfs {
+            return session.get_xfs(file, headers);
+        }
+        if let Some(file) = &self.kvs {
+            return session.get_kvs(file, headers);
+        }
+        if let Some(file) = &self.googledrive {
+            return session.get_googledrive(file, headers);
+        }
+        if let Some(file) = &self.mediafire {
+            return session.get_mediafire(file, headers);
+        }
+        if let Some(file) = &self.k2s {
+            return session.get_k2s(file, headers);
+        }
+        if let Some(file) = &self.turbobit {
+            return session.get_turbobit(file, headers);
+        }
+        if let Some(file) = &self.rapidgator {
+            return session.get_rapidgator(file, headers);
         }
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -202,53 +349,152 @@ impl Runtime {
             return Err(Error::Path);
         }
         self.monitor.update(job.id, State::Running, 0, None)?;
+        if let Ok(page) = url::Url::parse(&job.url)
+            && jd_download::streamcash::is_file(&page)
+        {
+            let resolved = jd_download::streamcash::resolve(&page, token)?;
+            crate::queued::providers::verify_variant(dir, resolved.variant.as_deref())?;
+            return self.download_hls_job(job, dir, token, slot, &resolved);
+        }
         let mut transfer = Transfer {
             runtime: self,
             job,
             dir,
             token,
             session: Session::with_timeouts(self.timeouts)?,
-            target: Target::new(&job.url)?,
+            target: Target::new(&job.url, token)?,
             checks: Checks::default(),
             expected_size: None,
+            failure: ProviderFailure::default(),
         };
-        let connections = transfer.connections();
-        let probe = probe::probe(|headers| transfer.get(headers))?;
-        transfer.inspect(&probe)?;
-        let _space = transfer.reserve_space(&probe, &slot)?;
+        if transfer.target.xfs.is_some() || transfer.target.kvs.is_some() {
+            let variant = transfer
+                .target
+                .xfs
+                .as_ref()
+                .and_then(|f| f.variant())
+                .or_else(|| transfer.target.kvs.as_ref().and_then(|f| f.variant()));
+            crate::queued::providers::verify_variant(dir, variant)?;
+        }
+        transfer.run(slot).map_err(|e| transfer.failure.restore(e))
+    }
+}
+
+impl Transfer<'_> {
+    fn run(&mut self, slot: Reservation) -> Result {
+        let connections = self.connections();
+        let job = self.job;
+        let probe = probe::probe(|headers| self.get(headers))?;
+        self.inspect(&probe)?;
+        let _space = self.reserve_space(&probe, &slot)?;
         match probe {
             Probe::Full(response) if !response.headers().contains_key(header::CONTENT_LENGTH) => {
-                transfer.stream(&slot, response.into_body())
+                self.stream(&slot, response.into_body())
             }
             Probe::Full(response) => {
                 let total = length(&response)?;
                 let body = Measured {
                     body: response.into_body(),
-                    progress: Progress::new(&self.monitor, job.id, total, 0),
+                    progress: Progress::new(&self.runtime.monitor, job.id, total, 0),
                 };
-                let digest = job.digest.or_else(|| transfer.target.provider_sha256());
-                transfer.publish(slot, body, total, digest)
+                let digest = job.digest.or_else(|| self.target.provider_sha256());
+                self.publish(slot, body, total, digest)
             }
             Probe::Ranges {
                 total, validator, ..
             } => {
-                let effective_digest = job.digest.or_else(|| transfer.target.provider_sha256());
+                let effective_digest = job.digest.or_else(|| self.target.provider_sha256());
                 if connections > 1
                     && let Some(digest) = effective_digest
                 {
-                    transfer.parallel(slot, total, validator, digest)
+                    self.parallel(slot, total, validator, digest)
                 } else {
                     if connections > 1
                         && total >= 16 * 1024 * 1024
                         && job.digest.is_none()
-                        && let Some(md5) = transfer.target.gofile.as_ref().and_then(|f| f.md5())
+                        && let Some(md5) = self.target.gofile.as_ref().and_then(|f| f.md5())
                     {
-                        return transfer.parallel_gofile(slot, total, validator, md5);
+                        return self.parallel_gofile(slot, total, validator, md5);
                     }
-                    transfer.sequential(slot, total, validator)
+                    self.sequential(slot, total, validator)
                 }
             }
         }
+    }
+}
+
+impl Runtime {
+    fn download_hls_job(
+        &self,
+        job: &Job,
+        dir: &Path,
+        token: &CancelToken,
+        slot: Reservation,
+        source: &jd_download::streamcash::Resolved,
+    ) -> Result {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| Error::Media(e.to_string()))?;
+        let overrides = jd_media::tools::ToolOverrides {
+            ytdlp: None,
+            ffmpeg: std::env::var_os("JD_FFMPEG").map(std::path::PathBuf::from),
+            ffprobe: None,
+            managed_dir: None,
+        };
+        let suite = rt.block_on(jd_media::tools::discover_suite(&overrides, token));
+        let ffmpeg_path = suite
+            .ffmpeg
+            .path
+            .as_deref()
+            .filter(|_| suite.ffmpeg.available)
+            .ok_or_else(|| Error::Media("ffmpeg is not available".to_owned()))?;
+        std::fs::create_dir_all(dir)?;
+        let scratch = tempfile::tempdir_in(dir)?;
+        let input = scratch.path().join("segments.ts");
+        let staged = scratch.path().join("remux.mp4");
+        let mut file = std::fs::File::create_new(&input)?;
+        let mut done = 0u64;
+        source.stage(token, |body| {
+            let _space = space::reserve_all(&[(dir, 64 << 20)])?;
+            let mut input =
+                Cancellable::new(self.limits.wrap(job.id, body, token.clone()), token.clone())
+                    .take((64 << 20) + 1);
+            let n = io::copy(&mut input, &mut file)?;
+            if n == 0 || n > 64 << 20 || n % 188 != 0 {
+                return Err(io::Error::other("invalid transport segment"));
+            }
+            done += n;
+            self.monitor
+                .update(job.id, State::Running, done, None)
+                .map_err(io::Error::other)?;
+            Ok(())
+        })?;
+        drop(file);
+        let _space =
+            space::reserve_all(&[(dir, done), (job.output.parent().ok_or(Error::Path)?, done)])?;
+        rt.block_on(jd_media::ffmpeg::remux_transport_stream(
+            ffmpeg_path,
+            &input,
+            &staged,
+            token,
+            |_| {},
+        ))
+        .map_err(|e| Error::Media(e.to_string()))?;
+        let meta = std::fs::metadata(&staged).map_err(Error::Io)?;
+        let total = meta.len();
+        if total == 0 {
+            return Err(jd_download::streamcash::Error::Unavailable(300).into());
+        }
+        let file = std::fs::File::open(&staged).map_err(Error::Io)?;
+        let mut writer = HashWriter::new(slot.stage(total)?);
+        io::copy(&mut Cancellable::new(file, token.clone()), &mut writer)?;
+        let (stage, digest) = writer.complete(total, job.digest)?;
+        reconcile::record(dir, total, digest)?;
+        stage.publish()?;
+        self.monitor
+            .update(job.id, State::Completed, total, Some(total))?;
+        Ok(())
     }
 }
 
@@ -268,22 +514,16 @@ impl Transfer<'_> {
             Probe::Full(response) => (response.status(), response.headers()),
             Probe::Ranges { headers, .. } => (http::StatusCode::PARTIAL_CONTENT, headers),
         };
-        let direct = self.target.page.is_none()
+        if self.target.page.is_none()
             && self.target.gofile.is_none()
             && self.target.pixeldrain.is_none()
             && self.target.filester.is_none()
-            && self.target.cyberfile.is_none();
-        if direct && expect::looks_like_page(headers) {
+            && self.target.cyberfile.is_none()
+            && expect::looks_like_page(headers)
+        {
             return Err(Error::WebPage);
         }
-        if let Some(file) = &self.target.gofile {
-            self.checks.add(file.md5().and_then(Expected::provider_md5));
-            if let (Probe::Full(response), Some(size)) = (probe, file.size())
-                && !response.headers().contains_key(header::CONTENT_LENGTH)
-            {
-                self.expected_size = Some(size);
-            }
-        }
+        self.target.add_checks(&mut self.checks);
         if let Some(size) = self
             .target
             .pixeldrain
@@ -294,6 +534,36 @@ impl Transfer<'_> {
                     .filester
                     .as_ref()
                     .and_then(jd_download::filester::File::size)
+            })
+            .or_else(|| {
+                self.target
+                    .googledrive
+                    .as_ref()
+                    .and_then(jd_download::googledrive::File::size)
+            })
+            .or_else(|| {
+                self.target
+                    .mediafire
+                    .as_ref()
+                    .and_then(jd_download::mediafire::File::size)
+            })
+            .or_else(|| {
+                self.target
+                    .k2s
+                    .as_ref()
+                    .and_then(jd_download::k2s::File::size)
+            })
+            .or_else(|| {
+                self.target
+                    .turbobit
+                    .as_ref()
+                    .and_then(jd_download::turbobit::File::size)
+            })
+            .or_else(|| {
+                self.target
+                    .gofile
+                    .as_ref()
+                    .and_then(jd_download::gofile::File::size)
             })
             && let Probe::Full(response) = probe
             && !response.headers().contains_key(header::CONTENT_LENGTH)
@@ -322,6 +592,27 @@ impl Transfer<'_> {
         if let Some(file) = &self.target.cyberfile {
             return file.max_chunks(requested);
         }
+        if let Some(file) = &self.target.xfs {
+            return file.max_chunks(requested);
+        }
+        if let Some(file) = &self.target.kvs {
+            return file.max_chunks(requested);
+        }
+        if let Some(file) = &self.target.googledrive {
+            return file.max_chunks(requested);
+        }
+        if let Some(file) = &self.target.mediafire {
+            return file.max_chunks(requested);
+        }
+        if let Some(file) = &self.target.k2s {
+            return file.max_chunks(requested);
+        }
+        if let Some(file) = &self.target.turbobit {
+            return file.max_chunks(requested);
+        }
+        if let Some(file) = &self.target.rapidgator {
+            return file.max_chunks(requested);
+        }
         provider_limit(
             requested,
             self.target.page.is_some(),
@@ -331,7 +622,9 @@ impl Transfer<'_> {
 
     fn get(&mut self, headers: &HeaderMap) -> io::Result<Response> {
         let response = backoff::get_with(self.runtime.retry, self.token, || {
-            self.target.get(&mut self.session, headers)
+            self.target
+                .get(&mut self.session, headers)
+                .inspect_err(|e| self.failure.observe(e))
         })?;
         if !response.status().is_success()
             && let jd_download::retry::RetryAfter::Delay(delay) =
@@ -395,7 +688,9 @@ impl Transfer<'_> {
                 let mut session = self.session.clone();
                 let mut target = self.target.clone();
                 backoff::get_with(self.runtime.retry, self.token, || {
-                    target.get(&mut session, headers)
+                    target
+                        .get(&mut session, headers)
+                        .inspect_err(|e| self.failure.observe(e))
                 })
                 .map(|response| self.limited(response))
             },
@@ -461,12 +756,19 @@ impl Transfer<'_> {
             .gofile
             .as_ref()
             .and_then(|file| file.md5())
+            .or_else(|| self.target.k2s.as_ref().and_then(|file| file.md5()))
+            .or_else(|| self.target.turbobit.as_ref().and_then(|file| file.md5()))
             .map(str::to_owned);
         let stream = (self.target.gofile.is_some()
             || self.target.page.is_some()
             || self.target.pixeldrain.is_some()
             || self.target.filester.is_some()
-            || self.target.cyberfile.is_some())
+            || self.target.cyberfile.is_some()
+            || self.target.xfs.is_some()
+            || self.target.kvs.is_some()
+            || self.target.k2s.is_some()
+            || self.target.turbobit.is_some()
+            || self.target.rapidgator.is_some())
             && expected.is_none();
         let fetch = |headers: &HeaderMap| {
             if stream {
@@ -718,6 +1020,13 @@ mod tests {
             pixeldrain: None,
             filester: None,
             cyberfile: None,
+            xfs: None,
+            kvs: None,
+            googledrive: None,
+            mediafire: None,
+            k2s: None,
+            turbobit: None,
+            rapidgator: None,
             url: Url::parse(&url).unwrap(),
         }
     }
@@ -824,6 +1133,13 @@ mod tests {
             pixeldrain: None,
             filester: None,
             cyberfile: None,
+            xfs: None,
+            kvs: None,
+            googledrive: None,
+            mediafire: None,
+            k2s: None,
+            turbobit: None,
+            rapidgator: None,
             url: Url::parse("https://example.test/a.html").unwrap(),
         };
         let response = direct
@@ -1011,9 +1327,17 @@ mod tests {
                 pixeldrain: None,
                 filester: None,
                 cyberfile: None,
+                xfs: None,
+                kvs: None,
+                googledrive: None,
+                mediafire: None,
+                k2s: None,
+                turbobit: None,
+                rapidgator: None,
             },
             checks,
             expected_size,
+            failure: ProviderFailure::default(),
         };
         std::fs::create_dir_all(root.join("1")).unwrap();
         let slot = reserve(&output).unwrap();

@@ -1,0 +1,27 @@
+<div class="err">You have to wait 2 minutes, 10 seconds till next download</div>
+<b>You have reached the download-limit: 3 hours</b>
+<p>Download limit reached. Please wait 45 seconds before your next download</p>
+<div class="err">You have reached the maximum limit 20 files in 24 hours</div>
+<p>You're using all download slots for IP 192.0.2.1</p>
+<p>Error happened when generating Download Link</p>
+<b>Expired download session</b>
+<b>Wrong captcha</b>
+<b>Wrong password</b>
+<b class="err">Skipped countdown</b>
+<div>Video is processing now</div>
+<b>Downloads disabled for this file</b>
+<b>Downloads are disabled for your country</b>
+<b>File was locked by administrator</b>
+<b>Couldn't generate direct link</b>
+<b>The file expired</b>
+<p>Reason for deletion: synthetic</p>
+<div class="alert">This file is available for Premium Users only</div>
+<p>You can download files up to 100 Mb only.</p>
+<h1>Oops! Page Not Found</h1>
+<b>File is no longer available</b>
+<div class="err">Something odd</div>
+<html><body><p>nothing</p></body></html>
+<span id="countdown_str">Wait <span id="x1">12</span> seconds</span>
+<span class="seconds">7</span>
+<script>var estimated_time = 150;</script>
+<br><b>Password:</b> <input type="password" name="password">

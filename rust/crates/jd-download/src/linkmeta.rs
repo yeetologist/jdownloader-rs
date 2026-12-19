@@ -81,6 +81,7 @@ pub struct Meta {
     pub v: u32,
     pub name: Option<String>,
     pub size: Option<u64>,
+    pub estimated: bool,
     pub package: Option<String>,
     pub folder: Option<String>,
     pub provider: String,
@@ -416,6 +417,17 @@ impl MetaStore {
         tx.commit().await?;
         let _ = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)", ()).await;
         Ok(encoded.len())
+    }
+
+    pub async fn variant(&self, url: &str) -> Result<Option<String>> {
+        let conn = self.connect().await?;
+        let mut rows = conn
+            .query("SELECT record FROM link_meta WHERE url = ?", [url])
+            .await?;
+        let Some(row) = rows.next().await? else {
+            return Ok(None);
+        };
+        Ok(decode(&row.get::<String>(0)?)?.variant)
     }
 
     pub async fn all(&self) -> Result<HashMap<String, Meta>> {

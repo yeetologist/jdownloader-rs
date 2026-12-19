@@ -1,4 +1,10 @@
-use crate::{collection::ProviderKind, cyberfile, filester, gofile, grab, pixeldrain};
+pub(crate) mod api_response;
+pub(crate) mod api_tree;
+
+use crate::{
+    collection::ProviderKind, cyberfile, filester, gofile, googledrive, grab, k2s, kvs, mediafire,
+    pixeldrain, rapidgator, streamcash, turbobit, xfs,
+};
 use serde::{Deserialize, Serialize, Serializer, ser::SerializeStruct};
 use std::fmt;
 use url::Url;
@@ -184,7 +190,226 @@ pub const CYBERFILE: Spec = Spec {
     passive_host: cyberfile::media_host,
 };
 
-pub const NATIVE: [&Spec; 5] = [&GOFILE, &BUNKR, &PIXELDRAIN, &FILESTER, &CYBERFILE];
+const fn xfs_spec(
+    id: ProviderKind,
+    site: &'static xfs::Site,
+    features: &'static [Feature],
+    file: fn(&Url) -> bool,
+    container: fn(&Url) -> bool,
+) -> Spec {
+    Spec {
+        id,
+        name: site.name,
+        java: site.java,
+        domains: site.domains,
+        max_chunks: site.max_chunks,
+        max_simultaneous: site.max_simultaneous,
+        features,
+        file,
+        container,
+        link_id: xfs::link_id,
+        passive_host: no_hint,
+    }
+}
+
+const XFS_FEATURES: &[Feature] = &[
+    Feature::Password,
+    Feature::RetryAfter,
+    Feature::CaptchaSurfaced,
+    Feature::SignedRenewal,
+];
+
+pub const UPLOADRAR: Spec = xfs_spec(
+    ProviderKind::Uploadrar,
+    &xfs::UPLOADRAR,
+    XFS_FEATURES,
+    uploadrar_file,
+    never,
+);
+
+pub const KATFILE: Spec = xfs_spec(
+    ProviderKind::Katfile,
+    &xfs::KATFILE,
+    &[
+        Feature::Folders,
+        Feature::NestedFolders,
+        Feature::Password,
+        Feature::RetryAfter,
+        Feature::CaptchaSurfaced,
+        Feature::SignedRenewal,
+    ],
+    katfile_file,
+    katfile_folder,
+);
+
+pub const LULUSTREAM: Spec = xfs_spec(
+    ProviderKind::Lulustream,
+    &xfs::LULUSTREAM,
+    XFS_FEATURES,
+    lulustream_file,
+    never,
+);
+
+pub const KVS_DEMO: Spec = Spec {
+    id: ProviderKind::KvsDemo,
+    name: "KVS Demo",
+    java: &["KvsDemoCom", "KernelVideoSharingComV2"],
+    domains: &kvs::DOMAINS,
+    max_chunks: kvs::MAX_CHUNKS,
+    max_simultaneous: None,
+    features: &[Feature::SignedRenewal, Feature::CaptchaSurfaced],
+    file: kvs::is_file,
+    container: never,
+    link_id: kvs::link_id,
+    passive_host: no_hint,
+};
+
+pub const STREAMCASH: Spec = Spec {
+    id: ProviderKind::Streamcash,
+    name: "StreamCash",
+    java: &["StreamcashTo"],
+    domains: &streamcash::DOMAINS,
+    max_chunks: streamcash::MAX_CHUNKS,
+    max_simultaneous: None,
+    features: &[Feature::RetryAfter, Feature::CaptchaSurfaced],
+    file: streamcash::is_file,
+    container: never,
+    link_id: streamcash::link_id,
+    passive_host: no_hint,
+};
+
+pub const MY3CLOUD: Spec = xfs_spec(
+    ProviderKind::My3cloud,
+    &xfs::MY3CLOUD,
+    &[Feature::SignedRenewal, Feature::CaptchaSurfaced],
+    my3cloud_file,
+    never,
+);
+
+pub const GOOGLE_DRIVE: Spec = Spec {
+    id: ProviderKind::GoogleDrive,
+    name: "Google Drive",
+    java: &["GoogleDriveCrawler", "GoogleDrive"],
+    domains: &googledrive::DOMAINS,
+    max_chunks: googledrive::MAX_CHUNKS,
+    max_simultaneous: None,
+    features: &[
+        Feature::Folders,
+        Feature::NestedFolders,
+        Feature::Md5,
+        Feature::Sha256,
+        Feature::SignedRenewal,
+        Feature::CaptchaSurfaced,
+        Feature::MalwareFlag,
+    ],
+    file: googledrive::is_file,
+    container: googledrive::is_folder,
+    link_id: googledrive::link_id,
+    passive_host: googledrive::media_host,
+};
+
+pub const MEDIAFIRE: Spec = Spec {
+    id: ProviderKind::Mediafire,
+    name: "MediaFire",
+    java: &["MediafireComFolder", "MediafireCom"],
+    domains: &mediafire::DOMAINS,
+    max_chunks: mediafire::MAX_CHUNKS,
+    max_simultaneous: None,
+    features: &[
+        Feature::Folders,
+        Feature::NestedFolders,
+        Feature::Md5,
+        Feature::Sha256,
+        Feature::Password,
+        Feature::SignedRenewal,
+        Feature::CaptchaSurfaced,
+        Feature::MalwareFlag,
+    ],
+    file: mediafire::is_file,
+    container: mediafire::is_folder,
+    link_id: mediafire::link_id,
+    passive_host: mediafire::media_host,
+};
+
+pub const KEEP2SHARE: Spec = Spec {
+    id: ProviderKind::Keep2Share,
+    name: "Keep2Share",
+    java: &["Keep2ShareCcDecrypter", "Keep2ShareCc", "K2SApi"],
+    domains: &k2s::DOMAINS,
+    max_chunks: k2s::MAX_CHUNKS,
+    max_simultaneous: Some(k2s::MAX_SIMULTANEOUS),
+    features: &[
+        Feature::Folders,
+        Feature::NestedFolders,
+        Feature::Md5,
+        Feature::SignedRenewal,
+        Feature::RetryAfter,
+        Feature::CaptchaSurfaced,
+    ],
+    file: k2s::is_file,
+    container: k2s::is_folder,
+    link_id: k2s::link_id,
+    passive_host: k2s::media_host,
+};
+
+pub const TURBOBIT: Spec = Spec {
+    id: ProviderKind::Turbobit,
+    name: "Turbobit",
+    java: &["TurboBitNetFolder", "TurboBitNet", "TurbobitCore"],
+    domains: &turbobit::DOMAINS,
+    max_chunks: turbobit::MAX_CHUNKS,
+    max_simultaneous: Some(turbobit::MAX_SIMULTANEOUS),
+    features: &[
+        Feature::Folders,
+        Feature::NestedFolders,
+        Feature::Md5,
+        Feature::SignedRenewal,
+        Feature::RetryAfter,
+        Feature::CaptchaSurfaced,
+    ],
+    file: turbobit::is_file,
+    container: turbobit::is_folder,
+    link_id: turbobit::link_id,
+    passive_host: turbobit::media_host,
+};
+
+pub const RAPIDGATOR: Spec = Spec {
+    id: ProviderKind::Rapidgator,
+    name: "RapidGator",
+    java: &["RapidGatorNet"],
+    domains: &rapidgator::DOMAINS,
+    max_chunks: rapidgator::MAX_CHUNKS,
+    max_simultaneous: Some(rapidgator::MAX_SIMULTANEOUS),
+    features: &[
+        Feature::Md5,
+        Feature::Password,
+        Feature::RetryAfter,
+        Feature::CaptchaSurfaced,
+    ],
+    file: rapidgator::is_file,
+    container: rapidgator::is_container,
+    link_id: rapidgator::link_id,
+    passive_host: rapidgator::media_host,
+};
+
+pub const NATIVE: [&Spec; 16] = [
+    &GOFILE,
+    &BUNKR,
+    &PIXELDRAIN,
+    &FILESTER,
+    &CYBERFILE,
+    &UPLOADRAR,
+    &KATFILE,
+    &LULUSTREAM,
+    &KVS_DEMO,
+    &STREAMCASH,
+    &MY3CLOUD,
+    &GOOGLE_DRIVE,
+    &MEDIAFIRE,
+    &KEEP2SHARE,
+    &TURBOBIT,
+    &RAPIDGATOR,
+];
 
 pub const PASSIVE_MEDIA_HOSTS: [&str; 8] = [
     "youtube.com",
@@ -283,6 +508,41 @@ impl Route {
             _ => "Direct HTTP download (Java DirectHTTP); no host plugin matched".to_owned(),
         }
     }
+}
+
+#[must_use]
+pub fn scheduling_host(url: &Url) -> Option<&str> {
+    let host = url.host_str()?.trim_end_matches('.');
+    Some(
+        classify(url)
+            .spec()
+            .and_then(|s| s.domains.first().copied())
+            .unwrap_or(host),
+    )
+}
+
+#[must_use]
+pub fn unsupported_page(url: &Url) -> bool {
+    use ProviderKind::{
+        GoogleDrive, Katfile, Keep2Share, KvsDemo, Lulustream, Mediafire, My3cloud, Rapidgator,
+        Streamcash, Turbobit, Uploadrar,
+    };
+    matches!(
+        url.host_str().and_then(host_provider),
+        Some(
+            Uploadrar
+                | Katfile
+                | Lulustream
+                | KvsDemo
+                | Streamcash
+                | My3cloud
+                | GoogleDrive
+                | Mediafire
+                | Keep2Share
+                | Turbobit
+                | Rapidgator
+        )
+    ) && classify(url).backend != Backend::Native
 }
 
 #[must_use]
@@ -404,4 +664,28 @@ fn bunkr_host(host: &str) -> bool {
 
 fn no_hint(_: &str) -> bool {
     false
+}
+
+fn never(_: &Url) -> bool {
+    false
+}
+
+fn uploadrar_file(url: &Url) -> bool {
+    xfs::is_site_file(&xfs::UPLOADRAR, url)
+}
+
+fn katfile_file(url: &Url) -> bool {
+    xfs::is_site_file(&xfs::KATFILE, url)
+}
+
+fn katfile_folder(url: &Url) -> bool {
+    xfs::is_site_folder(&xfs::KATFILE, url)
+}
+
+fn lulustream_file(url: &Url) -> bool {
+    xfs::is_site_file(&xfs::LULUSTREAM, url)
+}
+
+fn my3cloud_file(url: &Url) -> bool {
+    xfs::is_site_file(&xfs::MY3CLOUD, url)
 }

@@ -65,6 +65,17 @@ pub enum ProviderKind {
     Pixeldrain,
     Filester,
     Cyberfile,
+    Uploadrar,
+    Katfile,
+    Lulustream,
+    KvsDemo,
+    Streamcash,
+    My3cloud,
+    GoogleDrive,
+    Mediafire,
+    Keep2Share,
+    Turbobit,
+    Rapidgator,
     Media,
 }
 
@@ -78,6 +89,17 @@ impl ProviderKind {
             Self::Pixeldrain => "pixeldrain",
             Self::Filester => "filester",
             Self::Cyberfile => "cyberfile",
+            Self::Uploadrar => "uploadrar",
+            Self::Katfile => "katfile",
+            Self::Lulustream => "lulustream",
+            Self::KvsDemo => "kvs-demo",
+            Self::Streamcash => "streamcash",
+            Self::My3cloud => "my3cloud",
+            Self::GoogleDrive => "google_drive",
+            Self::Mediafire => "mediafire",
+            Self::Keep2Share => "keep2share",
+            Self::Turbobit => "turbobit",
+            Self::Rapidgator => "rapidgator",
             Self::Media => "media",
         }
     }
@@ -446,7 +468,11 @@ pub fn sanitize_url(url: &Url) -> Result<Url, CollectionError> {
     }
     let mut cleaned = url.clone();
     cleaned.set_fragment(None);
-    if !is_media_handoff_url(&cleaned) {
+    if let Some(canon) =
+        crate::googledrive::canonical(&cleaned).or_else(|| crate::mediafire::canonical(&cleaned))
+    {
+        cleaned = canon;
+    } else if !is_media_handoff_url(&cleaned) {
         cleaned.set_query(None);
     } else if cleaned.query().is_some() {
         let safe_pairs: Vec<(String, String)> = cleaned

@@ -65,10 +65,15 @@ mod contract {
                 case.java
             );
             assert_eq!(spec.max_chunks, case.max_chunks, "{label} Java chunk cap");
-            assert!(
-                !case.files.is_empty() && !case.containers.is_empty(),
-                "{label}"
-            );
+            assert!(!case.files.is_empty(), "{label}");
+            if spec.features.contains(&providers::Feature::Folders) {
+                assert!(!case.containers.is_empty(), "{label}");
+            } else {
+                assert!(case.containers.is_empty(), "{label} has no folder crawler");
+                for (raw, _) in case.files {
+                    assert!(!(spec.container)(&url(raw)), "{raw}");
+                }
+            }
             assert!(
                 !case.invalid.is_empty() && !case.aliases.is_empty(),
                 "{label}"
@@ -229,5 +234,78 @@ mod contract {
             Provider::classify("https://cdn.filester.gg/synthetic.bin"),
             Provider::Filester
         );
+    }
+}
+
+#[test]
+fn synthetic_clipboard_history_and_scheduler_keep_file_identity_across_aliases() {
+    use jd_download::{
+        collection::clipboard::{
+            ClipboardMonitor, ClipboardPollOutcome, CollectionPrefs, SyntheticClipboard,
+        },
+        insights::{identity, profiles::ProfileStore},
+        providers,
+    };
+    let prefs = CollectionPrefs {
+        clipboard_enabled: true,
+        ..Default::default()
+    };
+    let profiles = ProfileStore::default();
+    for case in &cases::CASES[5..] {
+        for &(first, alias) in case.aliases {
+            let a = url::Url::parse(first).unwrap();
+            let b = url::Url::parse(alias).unwrap();
+            let route = providers::classify(&a);
+            if route.kind != providers::LinkKind::File {
+                continue;
+            }
+            let spec = route.spec().unwrap();
+            assert_eq!(
+                providers::scheduling_host(&a),
+                providers::scheduling_host(&b)
+            );
+            for source in [first, alias] {
+                let mut input = SyntheticClipboard::new();
+                input.push_text(source);
+                let extracted = ClipboardMonitor::new().poll(&mut input, &prefs, 0);
+                assert!(
+                    matches!(extracted,ClipboardPollOutcome::Extracted(ref links) if links.len()==1 && links[0].provider_id==route.id),
+                    "{source}"
+                );
+                assert_eq!(identity::extract_provider_id(source), route.id);
+                let policy = profiles.resolve_for_url(source, 40, 40, 20);
+                assert_eq!(policy.effective_connections, case.max_chunks);
+                assert_eq!(
+                    policy.effective_per_host,
+                    spec.max_simultaneous.unwrap_or(40)
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn provider_domain_limits_follow_file_aliases_and_invalid_authority_never_routes() {
+    use jd_download::{
+        insights::{Provider, profiles::HostPolicy},
+        providers,
+    };
+    for case in &cases::CASES[5..] {
+        for &(first, alias) in case.aliases {
+            let mut a = url::Url::parse(first).unwrap();
+            let b = url::Url::parse(alias).unwrap();
+            let spec = providers::classify(&a).spec().unwrap();
+            let limit = HostPolicy {
+                host_pattern: spec.domains[0].into(),
+                enabled: true,
+                speed_bps: None,
+                max_simultaneous: Some(1),
+                max_connections: None,
+            };
+            assert!(limit.matches(b.host_str().unwrap(), Provider::classify(alias)));
+            assert!(!limit.matches("other.test", Provider::Direct));
+            a.set_password(Some("synthetic")).unwrap();
+            assert_ne!(providers::classify(&a).backend, providers::Backend::Native);
+        }
     }
 }

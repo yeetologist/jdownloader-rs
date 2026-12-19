@@ -30,6 +30,27 @@ pub enum RetryAfter {
     Delay(Duration),
 }
 
+pub(crate) fn response_delay(response: &crate::probe::Response) -> Option<u64> {
+    if response.status().is_client_error() || response.status().is_server_error() {
+        retry_seconds(response.headers())
+    } else {
+        None
+    }
+}
+
+pub(crate) fn retry_seconds(headers: &HeaderMap) -> Option<u64> {
+    match RetryAfter::parse(headers, SystemTime::now()) {
+        RetryAfter::Overflow => Some(u64::MAX),
+        RetryAfter::Delay(delay) => Some(
+            delay
+                .as_secs()
+                .saturating_add(u64::from(delay.subsec_nanos() != 0))
+                .max(1),
+        ),
+        _ => None,
+    }
+}
+
 impl RetryAfter {
     #[must_use]
     pub fn parse(headers: &HeaderMap, received: SystemTime) -> Self {

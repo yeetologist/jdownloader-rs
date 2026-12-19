@@ -1,4 +1,7 @@
-use jd_download::{cyberfile, filester, gofile, grab, pixeldrain};
+use jd_download::{
+    cyberfile, filester, gofile, googledrive, grab, k2s, kvs, mediafire, pixeldrain, rapidgator,
+    streamcash, turbobit, xfs,
+};
 use std::{collections::BTreeSet, fmt};
 use url::Url;
 
@@ -18,6 +21,19 @@ pub enum Kind {
     FilesterFolder,
     CyberfileFile,
     CyberfileCollection,
+    XfsFile,
+    XfsFolder,
+    KvsFile,
+    StreamcashFile,
+    GoogleDriveFile,
+    GoogleDriveFolder,
+    MediafireFile,
+    MediafireFolder,
+    K2sFile,
+    K2sFolder,
+    TurbobitFile,
+    TurbobitFolder,
+    RapidgatorFile,
 }
 
 #[must_use]
@@ -46,19 +62,64 @@ pub fn kind(url: &Url) -> Kind {
         Kind::CyberfileCollection
     } else if cyberfile::is_file(url) {
         Kind::CyberfileFile
+    } else if xfs::is_folder(url) {
+        Kind::XfsFolder
+    } else if xfs::is_file(url) {
+        Kind::XfsFile
+    } else if kvs::is_file(url) {
+        Kind::KvsFile
+    } else if streamcash::is_file(url) {
+        Kind::StreamcashFile
+    } else if googledrive::is_folder(url) {
+        Kind::GoogleDriveFolder
+    } else if googledrive::is_file(url) {
+        Kind::GoogleDriveFile
+    } else if mediafire::is_folder(url) {
+        Kind::MediafireFolder
+    } else if mediafire::is_file(url) {
+        Kind::MediafireFile
+    } else if k2s::is_folder(url) {
+        Kind::K2sFolder
+    } else if k2s::is_file(url) {
+        Kind::K2sFile
+    } else if turbobit::is_folder(url) {
+        Kind::TurbobitFolder
+    } else if turbobit::is_file(url) {
+        Kind::TurbobitFile
+    } else if rapidgator::is_file(url) {
+        Kind::RapidgatorFile
     } else {
         Kind::Direct
     }
 }
 
-fn key(url: &Url) -> String {
+pub(crate) fn key(url: &Url) -> String {
     if let Some(canon) = pixeldrain::canonical(url) {
         return canon.as_str().to_owned();
     }
     if let Some(canon) = filester::canonical(url) {
         return canon.as_str().to_owned();
     }
-    if let Some(id) = cyberfile::link_id(url) {
+    if let Some(id) = cyberfile::link_id(url)
+        .or_else(|| xfs::link_id(url))
+        .or_else(|| kvs::link_id(url))
+        .or_else(|| streamcash::link_id(url))
+    {
+        return id;
+    }
+    if let Some(id) = googledrive::link_id(url) {
+        return id;
+    }
+    if let Some(id) = mediafire::link_id(url) {
+        return id;
+    }
+    if let Some(id) = k2s::link_id(url) {
+        return id;
+    }
+    if let Some(id) = turbobit::link_id(url) {
+        return id;
+    }
+    if let Some(id) = rapidgator::link_id(url) {
         return id;
     }
     let raw = url.as_str();
@@ -85,6 +146,12 @@ pub struct Summary {
     pub pixeldrain: usize,
     pub filester: usize,
     pub cyberfile: usize,
+    pub xfs: usize,
+    pub googledrive: usize,
+    pub mediafire: usize,
+    pub keep2share: usize,
+    pub turbobit: usize,
+    pub rapidgator: usize,
     pub pages: usize,
     pub duplicates: usize,
     pub failed: usize,
@@ -103,6 +170,12 @@ impl Summary {
             | Kind::PixeldrainFsFile => self.pixeldrain += 1,
             Kind::FilesterFile | Kind::FilesterFolder => self.filester += 1,
             Kind::CyberfileFile | Kind::CyberfileCollection => self.cyberfile += 1,
+            Kind::XfsFile | Kind::XfsFolder | Kind::KvsFile | Kind::StreamcashFile => self.xfs += 1,
+            Kind::GoogleDriveFile | Kind::GoogleDriveFolder => self.googledrive += 1,
+            Kind::MediafireFile | Kind::MediafireFolder => self.mediafire += 1,
+            Kind::K2sFile | Kind::K2sFolder => self.keep2share += 1,
+            Kind::TurbobitFile | Kind::TurbobitFolder => self.turbobit += 1,
+            Kind::RapidgatorFile => self.rapidgator += 1,
         }
     }
 }
@@ -121,6 +194,20 @@ impl fmt::Display for Summary {
             self.pages,
             self.duplicates
         )?;
+        if self.xfs > 0 {
+            write!(f, "; {} file-host links", self.xfs)?;
+        }
+        for (count, name) in [
+            (self.googledrive, "Google Drive"),
+            (self.mediafire, "MediaFire"),
+            (self.keep2share, "Keep2Share"),
+            (self.turbobit, "Turbobit"),
+            (self.rapidgator, "RapidGator"),
+        ] {
+            if count > 0 {
+                write!(f, "; {count} {name} links")?;
+            }
+        }
         if self.failed > 0 {
             write!(f, "; {} pages failed", self.failed)?;
         }
@@ -155,7 +242,8 @@ pub fn gather<E, T: Item>(
         failure: None,
     };
     for url in urls {
-        if !seen.insert(key(&url)) {
+        let source = key(&url);
+        if !seen.insert(source.clone()) {
             out.summary.duplicates += 1;
             continue;
         }
@@ -169,6 +257,11 @@ pub fn gather<E, T: Item>(
                 | Kind::PixeldrainDir
                 | Kind::FilesterFolder
                 | Kind::CyberfileCollection
+                | Kind::XfsFolder
+                | Kind::GoogleDriveFolder
+                | Kind::MediafireFolder
+                | Kind::K2sFolder
+                | Kind::TurbobitFolder
         ) {
             out.summary.count(found);
             out.urls.push(T::from(url));
@@ -178,7 +271,8 @@ pub fn gather<E, T: Item>(
             Ok(items) => {
                 out.summary.pages += 1;
                 for item in items {
-                    if item.url() == &url || seen.insert(key(item.url())) {
+                    let id = key(item.url());
+                    if id == source || seen.insert(id) {
                         out.summary.count(kind(item.url()));
                         out.urls.push(item);
                     } else {
@@ -244,6 +338,12 @@ mod tests {
                 pixeldrain: 0,
                 filester: 0,
                 cyberfile: 0,
+                xfs: 0,
+                googledrive: 0,
+                mediafire: 0,
+                keep2share: 0,
+                turbobit: 0,
+                rapidgator: 0,
                 pages: 2,
                 duplicates: 4,
                 failed: 0

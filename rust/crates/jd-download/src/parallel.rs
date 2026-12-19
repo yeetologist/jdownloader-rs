@@ -49,6 +49,7 @@ impl std::error::Error for Error {
 struct Batch<'f, T, R> {
     scheduler: Scheduler,
     extra: usize,
+    cap: &'f (dyn Fn(&T) -> Option<usize> + Sync),
     forced: &'f (dyn Fn(JobId) -> bool + Sync),
     pending: HashMap<JobId, (usize, T)>,
     active: HashMap<JobId, CancelToken>,
@@ -123,6 +124,9 @@ fn admit<T, R>(
         {
             continue;
         }
+        if let Some(cap) = (state.cap)(&task.value) {
+            state.scheduler.limit_host(task.host, cap);
+        }
         state
             .scheduler
             .enqueue_package(task.job, task.host, 0, priority(task.job))
@@ -142,13 +146,15 @@ pub fn run_feed<T: Send, R: Send>(
     execute: impl Fn(T, CancelToken) -> R + Sync,
 ) -> Result<Vec<(JobId, R)>, Error> {
     let forced = Forced {
+        cap: &|_| None,
         extra: 0,
         is_forced: &|_| false,
     };
     run_forced(tasks, feed, &forced, priority, refill, execute)
 }
 
-pub struct Forced<'f> {
+pub struct Forced<'f, T> {
+    pub cap: &'f (dyn Fn(&T) -> Option<usize> + Sync),
     pub extra: usize,
     pub is_forced: &'f (dyn Fn(JobId) -> bool + Sync),
 }
@@ -156,7 +162,7 @@ pub struct Forced<'f> {
 pub fn run_forced<T: Send, R: Send>(
     tasks: Vec<Task<T>>,
     feed: &Feed,
-    forced: &Forced<'_>,
+    forced: &Forced<'_, T>,
     priority: impl Fn(JobId) -> i32,
     refill: impl Fn(&dyn Fn(JobId) -> bool) -> Vec<Task<T>>,
     execute: impl Fn(T, CancelToken) -> R + Sync,
@@ -164,6 +170,7 @@ pub fn run_forced<T: Send, R: Send>(
     let scheduler = Scheduler::new(feed.global, feed.per_host).map_err(Error::Schedule)?;
     let mut initial = Batch {
         scheduler,
+        cap: forced.cap,
         extra: forced.extra,
         forced: forced.is_forced,
         pending: HashMap::with_capacity(tasks.len()),
@@ -249,7 +256,7 @@ fn work<'a, 'f: 'a, T, R>(
     wake: &Condvar,
     execute: &impl Fn(T, CancelToken) -> R,
 ) where
-    T: 'a,
+    T: 'f,
     R: 'a,
 {
     let mut current = Some(first);

@@ -38,10 +38,7 @@ impl Hints {
 }
 
 fn host(url: &str) -> Option<String> {
-    Url::parse(url)
-        .ok()?
-        .host_str()
-        .map(|h| h.trim_end_matches('.').to_ascii_lowercase())
+    jd_download::providers::scheduling_host(&Url::parse(url).ok()?).map(str::to_owned)
 }
 
 fn provider(url: &Url) -> Provider {
@@ -75,12 +72,24 @@ fn provider_wait(error: &Error) -> Option<Deferral> {
         Error::Pixeldrain(pixeldrain::Error::Blocked) => Some(waits::host_blocked()),
         Error::Filester(filester::Error::RateLimited) => waits::status(Provider::Filester, 429),
         Error::Cyberfile(e) => cyberfile_wait(*e),
-        Error::Io(e)
-            if let Some(found) = e
-                .get_ref()
-                .and_then(|e| e.downcast_ref::<jd_download::cyberfile::Error>()) =>
-        {
-            cyberfile_wait(*found)
+        Error::GoogleDrive(e) => googledrive_wait(*e),
+        Error::Mediafire(e) => mediafire_wait(*e),
+        Error::K2s(e) => k2s_wait(*e),
+        Error::Turbobit(e) => turbobit_wait(*e),
+        Error::Rapidgator(e) => rapidgator_wait(*e),
+        Error::Xfs(e) => xfs_wait(*e),
+        Error::Kvs(e) => e.wait().map(|wait| Deferral {
+            cause: waits::Cause::FileUnavailable,
+            wait,
+        }),
+        Error::Streamcash(e) => e.wait().map(|wait| Deferral {
+            cause: waits::Cause::FileUnavailable,
+            wait,
+        }),
+        Error::Io(e) | Error::PageRequest(e) if !bunkr_page(error) => {
+            crate::diagnostics::provider_error(e)
+                .as_ref()
+                .and_then(provider_wait)
         }
         _ if bunkr_page(error) => Some(waits::maintenance()),
         _ => None,
@@ -92,6 +101,82 @@ fn cyberfile_wait(error: jd_download::cyberfile::Error) -> Option<Deferral> {
     let cause = match error {
         Cyberfile::RateLimited(_) => waits::Cause::HostUnavailable,
         Cyberfile::Unavailable(_) => waits::Cause::FileUnavailable,
+        _ => return None,
+    };
+    error.wait().map(|wait| Deferral { cause, wait })
+}
+
+fn xfs_wait(error: jd_download::xfs::Error) -> Option<Deferral> {
+    use jd_download::xfs::Error as Xfs;
+    let cause = match error {
+        Xfs::RateLimited(_) => waits::Cause::HostUnavailable,
+        Xfs::Unavailable(_) => waits::Cause::FileUnavailable,
+        _ => return None,
+    };
+    error.wait().map(|wait| Deferral { cause, wait })
+}
+
+fn googledrive_wait(error: jd_download::googledrive::Error) -> Option<Deferral> {
+    use jd_download::googledrive::Error as Drive;
+    match error {
+        Drive::Quota(secs) => Some(Deferral {
+            cause: waits::Cause::FileUnavailable,
+            wait: Duration::from_secs(secs.max(1)),
+        }),
+        Drive::RateLimited(secs) => Some(Deferral {
+            cause: waits::Cause::HostUnavailable,
+            wait: Duration::from_secs(secs.max(1)),
+        }),
+        _ => None,
+    }
+}
+
+fn mediafire_wait(error: jd_download::mediafire::Error) -> Option<Deferral> {
+    use jd_download::mediafire::Error as Mediafire;
+    match error {
+        Mediafire::RateLimited(secs) => Some(Deferral {
+            cause: waits::Cause::HostUnavailable,
+            wait: Duration::from_secs(secs.max(1)),
+        }),
+        Mediafire::Unavailable(secs) => Some(Deferral {
+            cause: waits::Cause::FileUnavailable,
+            wait: Duration::from_secs(secs.max(1)),
+        }),
+        _ => None,
+    }
+}
+
+fn k2s_wait(error: jd_download::k2s::Error) -> Option<Deferral> {
+    use jd_download::k2s::Error as K2s;
+    let cause = match error {
+        K2s::RateLimited(_) => waits::Cause::HostUnavailable,
+        K2s::Unavailable(_) => waits::Cause::FileUnavailable,
+        _ => return None,
+    };
+    error.wait_seconds().map(|s| Deferral {
+        cause,
+        wait: Duration::from_secs(s),
+    })
+}
+
+fn turbobit_wait(error: jd_download::turbobit::Error) -> Option<Deferral> {
+    use jd_download::turbobit::Error as Turbobit;
+    let cause = match error {
+        Turbobit::RateLimited(_) => waits::Cause::HostUnavailable,
+        Turbobit::Unavailable(_) => waits::Cause::FileUnavailable,
+        _ => return None,
+    };
+    error.wait_seconds().map(|s| Deferral {
+        cause,
+        wait: Duration::from_secs(s),
+    })
+}
+
+fn rapidgator_wait(error: jd_download::rapidgator::Error) -> Option<Deferral> {
+    use jd_download::rapidgator::Error as Rapidgator;
+    let cause = match error {
+        Rapidgator::RateLimited(_) => waits::Cause::HostUnavailable,
+        Rapidgator::Unavailable(_) => waits::Cause::FileUnavailable,
         _ => return None,
     };
     error.wait().map(|wait| Deferral { cause, wait })
@@ -153,6 +238,15 @@ pub fn blocked(root: &Path, job: JobId, url: &str) -> Result<Option<Wait>, Error
 pub fn server_wait(error: &Error, retry_after: Option<Duration>) -> Option<Duration> {
     let provider_deadline = match error {
         Error::GoFile(gofile::Error::Throttled(wait)) => Some(*wait),
+        Error::Xfs(_)
+        | Error::Kvs(_)
+        | Error::Streamcash(_)
+        | Error::Rapidgator(_)
+        | Error::K2s(_)
+        | Error::Turbobit(_)
+        | Error::GoogleDrive(_)
+        | Error::Mediafire(_)
+        | Error::Io(_) => provider_wait(error).map(|d| d.wait),
         _ => None,
     };
     match (provider_deadline, retry_after) {

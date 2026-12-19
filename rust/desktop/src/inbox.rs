@@ -1,4 +1,4 @@
-mod adding;
+pub(crate) mod adding;
 pub(crate) mod advanced;
 mod check;
 pub(crate) mod clipboard;

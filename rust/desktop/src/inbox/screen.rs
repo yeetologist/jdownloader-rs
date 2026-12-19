@@ -571,7 +571,11 @@ impl App {
                 },
                 info.size.map_or_else(
                     || "unknown".to_owned(),
-                    |s| format!("{} ({s} bytes)", meta::java_bytes(s))
+                    |s| if info.estimated {
+                        format!("~{} (estimate)", meta::java_bytes(s))
+                    } else {
+                        format!("{} ({s} bytes)", meta::java_bytes(s))
+                    }
                 ),
                 info.mime.as_deref().unwrap_or("unknown")
             ));

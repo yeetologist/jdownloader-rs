@@ -524,7 +524,15 @@ fn remote_page(raw: &str) -> Result<Command, Error> {
         && (jd_download::pixeldrain::parse_target(&parsed).is_some()
             || jd_download::filester::is_folder(&parsed)
             || jd_download::filester::is_file(&parsed)
-            || jd_download::cyberfile::is_supported(&parsed))
+            || jd_download::cyberfile::is_supported(&parsed)
+            || jd_download::googledrive::is_supported(&parsed)
+            || jd_download::mediafire::is_supported(&parsed)
+            || jd_download::k2s::is_supported(&parsed)
+            || jd_download::turbobit::is_supported(&parsed)
+            || jd_download::xfs::is_supported(&parsed)
+            || jd_download::kvs::is_file(&parsed)
+            || jd_download::streamcash::is_file(&parsed)
+            || jd_download::rapidgator::is_file(&parsed))
     {
         return Ok(Command::RemotePage(parsed));
     }
@@ -555,13 +563,24 @@ fn queued_url(raw: &str) -> Result<Url, Error> {
         return Err(Error::Url);
     }
     let url = Url::parse(raw).map_err(|_| Error::Url)?;
+    if let Some(canon) = jd_download::rapidgator::canonical(&url) {
+        return Ok(canon);
+    }
     if !matches!(url.scheme(), "http" | "https")
         || !url.has_host()
         || !url.username().is_empty()
         || url.password().is_some()
-        || url.query().is_some()
         || url.fragment().is_some()
     {
+        return Err(Error::Url);
+    }
+    if url.query().is_some() {
+        if let Some(canon) = jd_download::googledrive::canonical(&url) {
+            return Ok(canon);
+        }
+        if let Some(canon) = jd_download::mediafire::canonical(&url) {
+            return Ok(canon);
+        }
         return Err(Error::Url);
     }
     Ok(url)

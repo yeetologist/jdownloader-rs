@@ -22,6 +22,13 @@ pub const HARD_MAX_SIMULTAN_PIXELDRAIN: usize = match providers::PIXELDRAIN.max_
 };
 pub const HARD_MAX_CHUNKS_FILESTER: usize = providers::FILESTER.max_chunks;
 pub const HARD_MAX_CHUNKS_CYBERFILE: usize = providers::CYBERFILE.max_chunks;
+pub const HARD_MAX_CHUNKS_GOOGLEDRIVE: usize = providers::GOOGLE_DRIVE.max_chunks;
+pub const HARD_MAX_CHUNKS_MEDIAFIRE: usize = providers::MEDIAFIRE.max_chunks;
+pub const HARD_MAX_CHUNKS_RAPIDGATOR: usize = providers::RAPIDGATOR.max_chunks;
+pub const HARD_MAX_SIMULTAN_RAPIDGATOR: usize = match providers::RAPIDGATOR.max_simultaneous {
+    Some(limit) => limit,
+    None => HARD_MAX_DOWNLOADS,
+};
 const MAX_PROFILES: usize = 64;
 const MAX_HOST_RULES: usize = 128;
 const MAX_FILE_BYTES: u64 = 256 * 1024;
@@ -71,6 +78,17 @@ pub struct ProviderCaps {
 }
 
 impl ProviderCaps {
+    const fn from_spec(provider: Provider, spec: &providers::Spec) -> Self {
+        Self {
+            provider,
+            max_connections: spec.max_chunks,
+            max_simultaneous: match spec.max_simultaneous {
+                Some(limit) => limit,
+                None => HARD_MAX_DOWNLOADS,
+            },
+        }
+    }
+
     #[must_use]
     pub const fn for_provider(provider: Provider) -> Self {
         match provider {
@@ -99,6 +117,17 @@ impl ProviderCaps {
                 max_connections: HARD_MAX_CHUNKS_CYBERFILE,
                 max_simultaneous: HARD_MAX_DOWNLOADS,
             },
+            Provider::Uploadrar => Self::from_spec(provider, &providers::UPLOADRAR),
+            Provider::Katfile => Self::from_spec(provider, &providers::KATFILE),
+            Provider::Lulustream => Self::from_spec(provider, &providers::LULUSTREAM),
+            Provider::KvsDemo => Self::from_spec(provider, &providers::KVS_DEMO),
+            Provider::Streamcash => Self::from_spec(provider, &providers::STREAMCASH),
+            Provider::My3cloud => Self::from_spec(provider, &providers::MY3CLOUD),
+            Provider::GoogleDrive => Self::from_spec(provider, &providers::GOOGLE_DRIVE),
+            Provider::Mediafire => Self::from_spec(provider, &providers::MEDIAFIRE),
+            Provider::Keep2Share => Self::from_spec(provider, &providers::KEEP2SHARE),
+            Provider::Turbobit => Self::from_spec(provider, &providers::TURBOBIT),
+            Provider::Rapidgator => Self::from_spec(provider, &providers::RAPIDGATOR),
             Provider::Direct | Provider::Media => Self {
                 provider,
                 max_connections: HARD_MAX_CHUNKS_DIRECT,
@@ -155,6 +184,15 @@ impl HostPolicy {
             return host_lc == suffix || host_lc.ends_with(&format!(".{suffix}"));
         }
         host_lc == pat
+            || providers::host_provider(&pat).is_some_and(|kind| {
+                providers::spec(kind).is_some_and(|spec| {
+                    spec.domains.contains(&pat.as_str())
+                        && spec
+                            .domains
+                            .iter()
+                            .any(|domain| providers::on_domain(&host_lc, domain))
+                })
+            })
     }
 }
 

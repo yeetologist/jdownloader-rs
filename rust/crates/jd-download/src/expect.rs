@@ -300,3 +300,21 @@ pub fn looks_like_page(headers: &HeaderMap) -> bool {
             .and_then(|v| v.to_str().ok())
             .is_some_and(|v| v.starts_with("text/html") || v.starts_with("application/json"))
 }
+
+pub(crate) fn error_document(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|h| h.to_str().ok())
+        .is_some_and(|mime| {
+            let mime = mime
+                .split(';')
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .to_ascii_lowercase();
+            mime.contains("html")
+                || mime.contains("json")
+                || mime.contains("javascript")
+                || mime == "application/xml"
+        })
+}

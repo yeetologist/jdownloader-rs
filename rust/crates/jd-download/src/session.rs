@@ -120,6 +120,62 @@ impl Session {
         file.get(&self.client, headers)
     }
 
+    pub fn get_kvs(
+        &self,
+        file: &crate::kvs::File,
+        headers: &HeaderMap,
+    ) -> io::Result<crate::probe::Response> {
+        file.get(&self.client, headers)
+    }
+
+    pub fn get_xfs(
+        &self,
+        file: &crate::xfs::File,
+        headers: &HeaderMap,
+    ) -> io::Result<crate::probe::Response> {
+        file.get(&self.client, headers)
+    }
+
+    pub fn get_googledrive(
+        &self,
+        file: &crate::googledrive::File,
+        headers: &HeaderMap,
+    ) -> io::Result<crate::probe::Response> {
+        file.get(&self.client, headers)
+    }
+
+    pub fn get_mediafire(
+        &self,
+        file: &crate::mediafire::File,
+        headers: &HeaderMap,
+    ) -> io::Result<crate::probe::Response> {
+        file.get(&self.client, headers)
+    }
+
+    pub fn get_k2s(
+        &self,
+        file: &crate::k2s::File,
+        headers: &HeaderMap,
+    ) -> io::Result<crate::probe::Response> {
+        file.get(&self.client, headers)
+    }
+
+    pub fn get_turbobit(
+        &self,
+        file: &crate::turbobit::File,
+        headers: &HeaderMap,
+    ) -> io::Result<crate::probe::Response> {
+        file.get(&self.client, headers)
+    }
+
+    pub fn get_rapidgator(
+        &self,
+        file: &crate::rapidgator::File,
+        headers: &HeaderMap,
+    ) -> io::Result<crate::probe::Response> {
+        file.get(&self.client, headers)
+    }
+
     pub fn get(
         &mut self,
         url: &str,

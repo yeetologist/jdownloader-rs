@@ -81,6 +81,7 @@ pub struct Scheduler {
     queues: VecDeque<HostQueue>,
     queued: HashSet<JobId>,
     running: HashMap<JobId, Lease>,
+    caps: HashMap<HostKey, usize>,
     counts: HashMap<HostKey, usize>,
     forced: HashSet<JobId>,
 }
@@ -99,6 +100,7 @@ impl Scheduler {
             queues: VecDeque::new(),
             queued: HashSet::new(),
             running: HashMap::new(),
+            caps: HashMap::new(),
             counts: HashMap::new(),
             forced: HashSet::new(),
         })
@@ -168,11 +170,26 @@ impl Scheduler {
         self.forced.len()
     }
 
+    pub(crate) fn limit_host(&mut self, host: HostKey, cap: usize) {
+        let bound = cap.clamp(1, self.host_limit);
+        self.caps
+            .entry(host)
+            .and_modify(|current| *current = (*current).min(bound))
+            .or_insert(bound);
+    }
+
     fn pick(&self, only: Option<&dyn Fn(JobId) -> bool>) -> Option<(usize, usize)> {
         self.queues
             .iter()
             .enumerate()
-            .filter(|(_, queue)| self.running_on(queue.host) < self.host_limit)
+            .filter(|(_, queue)| {
+                self.running_on(queue.host)
+                    < self
+                        .caps
+                        .get(&queue.host)
+                        .copied()
+                        .unwrap_or(self.host_limit)
+            })
             .flat_map(|(turn, queue)| {
                 queue.jobs.iter().enumerate().map(move |(index, waiting)| {
                     (

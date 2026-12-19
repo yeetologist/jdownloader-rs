@@ -469,3 +469,15 @@ fn parses_linkgrabber_json_and_media_items() -> Result<(), Error> {
     }
     Ok(())
 }
+
+#[test]
+fn parses_attention_command() {
+    let parsed = commands::parse(["attention", "--json"].into_iter().map(Into::into))
+        .expect("parse attention");
+    match parsed.command {
+        commands::Command::Attention(args) => {
+            assert_eq!(args, vec![std::ffi::OsString::from("--json")]);
+        }
+        _ => panic!("expected Attention command"),
+    }
+}

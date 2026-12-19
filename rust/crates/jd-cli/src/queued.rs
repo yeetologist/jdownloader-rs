@@ -114,6 +114,7 @@ pub async fn run(args: Args) -> Result {
         Command::Profile(sub) => return crate::insights::profile_cmd(&root, sub),
         Command::Disk(sub) => return crate::insights::disk_cmd(&root, sub).await,
         Command::Troubleshoot(sub) => return crate::insights::troubleshoot_cmd(&root, sub).await,
+        Command::Attention(sub) => return crate::attention::run(&root, sub).await,
         Command::HistoryQuery(sub) => return crate::insights::history_cmd(&root, sub).await,
         _ => return locked(&root, args.command).await,
     }
@@ -508,6 +509,7 @@ async fn dispatch(root: &Path, command: Command, global: Control, held: bool) ->
                 .iter()
                 .find(|j| j.id.0 == id)
                 .ok_or_else(|| io::Error::other("unknown job"))?;
+            crate::attention::request_retry_if_present(root, id);
             retry_job(root, &catalog, Some(&monitor), job).await?;
         }
         command => {
@@ -538,6 +540,11 @@ async fn dispatch(root: &Path, command: Command, global: Control, held: bool) ->
                 }
             }
             catalog.transition(job.id, job.state, to).await?;
+            if to == State::Queued {
+                crate::attention::request_retry_if_present(root, id);
+            } else if to == State::Cancelled {
+                crate::attention::cancel_if_present(root, id);
+            }
             cleanup(&root.join(id.to_string()), to)?;
             snapshot(&monitor, job.id, to, &job.output);
             println!("{id} {to:?}");
@@ -901,30 +908,7 @@ fn start(
         });
         (results, extracted)
     });
-    let results = results?;
-    let mut failed = false;
-    for (id, finished) in results {
-        let (state, outcome) = match finished {
-            Finished::Skipped => continue,
-            Finished::Waiting(wait) => {
-                println!("{}", crate::engine::line(id, &wait));
-                continue;
-            }
-            Finished::Conflict(conflict) => {
-                println!("{}", crate::existing::line(&conflict));
-                continue;
-            }
-            Finished::Done(state, outcome) => (state, outcome),
-            Finished::Catalog(error) => return Err(error),
-        };
-        if let Err(e) = &outcome
-            && state == State::Failed
-        {
-            failed = true;
-            eprintln!("job {}: {e}", id.0);
-        }
-        println!("{} {state:?}", id.0);
-    }
+    let failed = report_finished(results?)?;
     let extraction_failed = match extracted {
         Some(Ok(summary)) => {
             crate::extraction::report(root, &summary);
@@ -942,8 +926,45 @@ fn start(
     Ok(())
 }
 
+fn report_finished(results: Vec<(JobId, Finished)>) -> Result<bool> {
+    let mut failed = false;
+    for (id, finished) in results {
+        let (state, outcome) = match finished {
+            Finished::Skipped => continue,
+            Finished::Waiting(wait) => {
+                println!("{}", crate::engine::line(id, &wait));
+                continue;
+            }
+            Finished::Conflict(conflict) => {
+                println!("{}", crate::existing::line(&conflict));
+                continue;
+            }
+            Finished::Attention(item) => {
+                println!(
+                    "{} Attention {} {}",
+                    id.0,
+                    item.detection.code(),
+                    item.reason
+                );
+                continue;
+            }
+            Finished::Done(state, outcome) => (state, outcome),
+            Finished::Catalog(error) => return Err(error),
+        };
+        if let Err(e) = &outcome
+            && state == State::Failed
+        {
+            failed = true;
+            eprintln!("job {}: {e}", id.0);
+        }
+        println!("{} {state:?}", id.0);
+    }
+    Ok(failed)
+}
+
 enum Finished {
     Skipped,
+    Attention(Box<jd_download::attention::AttentionItem>),
     Conflict(jd_download::conflicts::Conflict),
     Waiting(jd_download::waits::Wait),
     Done(State, Result<PathBuf>),
@@ -1097,6 +1118,17 @@ fn activate(
             return Finished::Catalog(error);
         }
     }
+    match crate::attention::blocking_job(root, job.id.0) {
+        Ok(Some(item)) => {
+            plan.skip(job.id);
+            return Finished::Attention(Box::new(item));
+        }
+        Ok(None) => (),
+        Err(error) => {
+            plan.skip(job.id);
+            return Finished::Catalog(error);
+        }
+    }
     let mut job = fresh(catalog, job.id).unwrap_or_else(|| job.clone());
     let dir = root.join(job.id.0.to_string());
     let prepared = if plan.media(job.id).is_some() {
@@ -1201,7 +1233,13 @@ fn conclude(
         }
         _ => None,
     };
-    let state = if deferred.is_some() {
+    let attention_defer = match (&result, state) {
+        (Err(error), State::Failed) if runtime.defer && deferred.is_none() => {
+            crate::attention::should_defer_attention(error)
+        }
+        _ => false,
+    };
+    let state = if deferred.is_some() || attention_defer {
         State::Queued
     } else {
         state
@@ -1209,10 +1247,20 @@ fn conclude(
     if let Err(error) = finish(root, catalog, job, state, result.as_ref().err()) {
         return Finished::Catalog(error);
     }
-    if state == State::Completed
-        && let Err(error) = crate::existing::clear(root, job.id)
-    {
-        return Finished::Catalog(error);
+    if state == State::Completed {
+        if let Err(error) = crate::existing::clear(root, job.id) {
+            return Finished::Catalog(error);
+        }
+        if let Err(error) = crate::attention::resolve_job(root, job.id.0) {
+            return Finished::Catalog(error);
+        }
+    } else if let Err(error) = &result {
+        let server_ms = crate::engine::server_wait(error, hint)
+            .and_then(|d| u64::try_from(d.as_millis()).ok())
+            .map(|ms| jd_download::waits::now_ms().saturating_add(ms));
+        if let Err(att_err) = crate::attention::record_job(root, job, error, server_ms) {
+            return Finished::Catalog(att_err);
+        }
     }
     let waited = match (deferred, &result) {
         (Some(deferral), Err(error)) => {
@@ -2369,6 +2417,7 @@ async fn collect(root: &Path, items: Vec<Collected>, batch: &mut crate::grabber:
     }
     let count = inbox.insert_many(&pending).await?;
     remember_listing(root, &metas).await?;
+    record_link_attention(root, &inbox, &metas).await;
     batch.added += count;
     batch.duplicates += duplicates;
     batch.filtered += filtered.len() - before;
@@ -2381,6 +2430,55 @@ async fn collect(root: &Path, items: Vec<Collected>, batch: &mut crate::grabber:
         println!("Filtered {} links", filtered.len() - before);
     }
     Ok(())
+}
+
+async fn record_link_attention(
+    root: &Path,
+    inbox: &Inbox,
+    metas: &[(String, jd_download::linkmeta::Meta)],
+) {
+    if !metas.iter().any(|(_, m)| m.restriction.is_some()) {
+        return;
+    }
+    let Ok(links) = inbox.list().await else {
+        return;
+    };
+    let by_url: std::collections::HashMap<&str, u64> = links
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, url)| u64::try_from(idx + 1).ok().map(|id| (url.as_str(), id)))
+        .collect();
+    let now = jd_download::attention::now_ms();
+    for (url, meta) in metas {
+        if let Some(restriction) = meta.restriction
+            && let Some(&link_id) = by_url.get(url.as_str())
+        {
+            let det = crate::attention::detection_from_restriction(
+                restriction,
+                meta.reason
+                    .as_deref()
+                    .unwrap_or_else(|| restriction.label()),
+            );
+            if det.kind.needs_attention() {
+                let _ = jd_download::attention::record(
+                    root,
+                    jd_download::attention::NewAttention {
+                        subject: jd_download::attention::Subject::Link(link_id),
+                        provider: meta.provider.clone(),
+                        source_url: url.clone(),
+                        filename: meta.name.clone(),
+                        expected_size: meta.size,
+                        expected_sha256: None,
+                        expected_md5: None,
+                        detection: det,
+                        retry_after_ms: None,
+                        ttl_ms: None,
+                    },
+                    now,
+                );
+            }
+        }
+    }
 }
 
 async fn remember_listing(root: &Path, metas: &[(String, jd_download::linkmeta::Meta)]) -> Result {

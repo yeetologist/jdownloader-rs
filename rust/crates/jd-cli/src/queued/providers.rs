@@ -192,11 +192,16 @@ pub(super) async fn check(root: &std::path::Path, url: &Url, id: u64) -> Result 
     }
     let mut info = jd_download::metadata::Metadata::listed(&meta);
     let estimated = meta.estimated;
+    let filename = meta.name.clone();
+    let expected_size = meta.size;
     super::remember_listing(root, &[(url.to_string(), meta)]).await?;
-    if let Some(error) = issue
-        && diagnostics::restriction(&error) != Some(Restriction::Removed)
-    {
-        return Err(error);
+    if let Some(error) = issue {
+        let _ = crate::attention::record_link(root, id, url, filename, expected_size, &error);
+        if diagnostics::restriction(&error) != Some(Restriction::Removed) {
+            return Err(error);
+        }
+    } else {
+        let _ = crate::attention::resolve_link(root, id);
     }
     let display = info.to_string();
     if estimated {

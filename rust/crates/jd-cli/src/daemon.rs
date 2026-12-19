@@ -174,6 +174,7 @@ pub async fn run(root: &Path, auto: bool) -> Result<(), Error> {
             stamp(&root.join(jd_download::waits::FILE))?,
             stamp(&root.join(jd_download::conflicts::FILE))?,
             stamp(&root.join(jd_download::conflicts::POLICY_FILE))?,
+            stamp(&root.join(jd_download::attention::FILE))?,
         );
         if dispatch_allowed
             && (revision.0.is_some() || revision.2.is_some())

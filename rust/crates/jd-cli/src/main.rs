@@ -1,4 +1,5 @@
 mod activation;
+mod attention;
 mod automation;
 mod collection;
 mod collection_cli;
@@ -122,6 +123,8 @@ enum Error {
     Conflict(&'static str),
     #[error(transparent)]
     Conflicts(#[from] jd_download::conflicts::Error),
+    #[error(transparent)]
+    Attention(#[from] jd_download::attention::Error),
     #[error("expected an HTTP or HTTPS URL without credentials")]
     Url,
     #[error("expected a file path with a UTF-8 filename")]

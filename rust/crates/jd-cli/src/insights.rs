@@ -593,13 +593,32 @@ pub async fn troubleshoot_cmd(root: &Path, raw: &[OsString]) -> Result<(), Error
     let diag_entries = read_diagnostics(root, filter_job);
     let waits = troubleshoot::load_waits(root)?;
     let summary = troubleshoot::build_summary(&jobs, &diag_entries, &waits, now_ms());
+    let attention_summary = crate::attention::summary(root).unwrap_or_default();
 
     if export {
         print!("{}", troubleshoot::export_sanitized(&summary));
+        if attention_summary.pending > 0 || attention_summary.expired > 0 {
+            println!(
+                "Needs attention: pending={} (downloads={}, links={}), expired={}",
+                attention_summary.pending,
+                attention_summary.downloads,
+                attention_summary.links,
+                attention_summary.expired
+            );
+        }
     } else if json {
+        let mut value =
+            serde_json::to_value(&summary).map_err(|e| std::io::Error::other(e.to_string()))?;
+        if let Some(obj) = value.as_object_mut() {
+            obj.insert(
+                "attention".to_owned(),
+                serde_json::to_value(&attention_summary)
+                    .map_err(|e| std::io::Error::other(e.to_string()))?,
+            );
+        }
         println!(
             "{}",
-            serde_json::to_string(&summary).map_err(|e| std::io::Error::other(e.to_string()))?
+            serde_json::to_string(&value).map_err(|e| std::io::Error::other(e.to_string()))?
         );
     } else {
         for item in &summary.items {

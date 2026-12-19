@@ -38,6 +38,7 @@ pub const USAGE: &str =
        jd-cli [--state DIR] start [--jobs N] [--per-host N] [--connections N] [--extract]
              [--connect-timeout SECS] [--stall-timeout SECS] [--retries N] [--retry-window SECS] [--defer]
        jd-cli [--state DIR] waits [--json] | waits clear JOB_ID|--host HOST|--all
+       jd-cli [--state DIR] attention [list|review|skip|cancel|retry|open-url|expire] ...
        jd-cli [--state DIR] history [--json|policy|prune|redownload ...]
        jd-cli [--state DIR] profile list|show|save|host|activate|deactivate|remove|resolve ...
        jd-cli [--state DIR] disk [--json]
@@ -132,6 +133,7 @@ pub enum Command {
     Profile(Vec<OsString>),
     Disk(Vec<OsString>),
     Troubleshoot(Vec<OsString>),
+    Attention(Vec<OsString>),
     Logs(Option<u64>),
     Forget(u64),
     Start {
@@ -277,6 +279,7 @@ pub fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Args, Error> {
         Some("profile") => Command::Profile(args.by_ref().collect()),
         Some("disk") => Command::Disk(args.by_ref().collect()),
         Some("troubleshoot") => Command::Troubleshoot(args.by_ref().collect()),
+        Some("attention") => Command::Attention(args.by_ref().collect()),
         Some("logs") => Command::Logs(optional_id(&mut args)?),
         Some("forget") => Command::Forget(job_id(args.next().as_deref())?),
         Some("start") => start(&mut args)?,

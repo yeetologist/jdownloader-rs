@@ -554,6 +554,43 @@ impl Failure {
 }
 
 #[must_use]
+pub fn detection(error: &Error) -> Option<jd_download::providers::Detection> {
+    use jd_download::providers::{Detection, DetectionKind};
+    let kind = match error {
+        Error::GoFile(jd_download::gofile::Error::Throttled(wait)) => {
+            return Some(
+                Detection::new(DetectionKind::RateLimited, error.to_string())
+                    .with_retry_after(Some(wait.as_secs())),
+            );
+        }
+        Error::GoogleDrive(
+            jd_download::googledrive::Error::Quota(secs)
+            | jd_download::googledrive::Error::RateLimited(secs),
+        )
+        | Error::Mediafire(jd_download::mediafire::Error::RateLimited(secs))
+        | Error::Rapidgator(jd_download::rapidgator::Error::RateLimited(secs))
+        | Error::Cyberfile(jd_download::cyberfile::Error::RateLimited(secs))
+        | Error::Xfs(jd_download::xfs::Error::RateLimited(secs))
+        | Error::K2s(jd_download::k2s::Error::RateLimited(secs))
+        | Error::Turbobit(jd_download::turbobit::Error::RateLimited(secs)) => {
+            return Some(
+                Detection::new(DetectionKind::RateLimited, error.to_string())
+                    .with_retry_after(Some(*secs)),
+            );
+        }
+        Error::Xfs(jd_download::xfs::Error::Captcha)
+        | Error::Streamcash(jd_download::streamcash::Error::Captcha)
+        | Error::Rapidgator(jd_download::rapidgator::Error::Captcha)
+        | Error::GoogleDrive(jd_download::googledrive::Error::Captcha)
+        | Error::Mediafire(jd_download::mediafire::Error::Captcha)
+        | Error::Cyberfile(jd_download::cyberfile::Error::Captcha)
+        | Error::K2s(jd_download::k2s::Error::Captcha)
+        | Error::Turbobit(jd_download::turbobit::Error::Captcha) => DetectionKind::PageChallenge,
+        _ => DetectionKind::from_restriction(restriction(error)?),
+    };
+    Some(Detection::new(kind, error.to_string()))
+}
+
 pub fn restriction(error: &Error) -> Option<Restriction> {
     use jd_download::{
         cyberfile, filester, gofile, googledrive, k2s, kvs, mediafire, pixeldrain, rapidgator,

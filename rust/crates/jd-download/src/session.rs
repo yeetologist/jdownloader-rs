@@ -120,6 +120,14 @@ impl Session {
         file.get(&self.client, headers)
     }
 
+    pub fn get_kvs(
+        &self,
+        file: &crate::kvs::File,
+        headers: &HeaderMap,
+    ) -> io::Result<crate::probe::Response> {
+        file.get(&self.client, headers)
+    }
+
     pub fn get_xfs(
         &self,
         file: &crate::xfs::File,

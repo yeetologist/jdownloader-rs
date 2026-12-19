@@ -253,7 +253,7 @@ fn error_table_matches_java() {
     for row in java("errors") {
         let index: usize = row.split(' ').next().unwrap().parse().unwrap();
         let html = &texts[index];
-        for site in SITES {
+        for site in [&UPLOADRAR, &KATFILE, &LULUSTREAM] {
             let start = row.find(&format!("{}={{", site.host)).unwrap() + site.host.len() + 2;
             let part = &row[start..start + row[start..].find('}').unwrap()];
             let get = |k: &str| {
@@ -552,4 +552,79 @@ fn bounds_and_waits_are_capped() {
     );
     assert_eq!(rows.len(), 2);
     assert_eq!(page::best(&rows).map(|v| v.quality), Some('x'));
+}
+
+#[test]
+fn my3cloud_dood_matches_java_fixtures() {
+    let fx =
+        Fixture::new(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/video"));
+    let cancel = CancelToken::default();
+
+    let embed = check_with(
+        &fx,
+        &Url::parse("https://my3cloud.com/e/abc123def456").unwrap(),
+        &cancel,
+    )
+    .unwrap();
+    assert_eq!(embed.name.as_deref(), Some("Dood Sample.mp4"));
+    assert_eq!(embed.size, None);
+    assert_eq!(embed.restriction, None);
+
+    let dl_info = check_with(
+        &fx,
+        &Url::parse("https://www.my3cloud.com/d/abc123def456").unwrap(),
+        &cancel,
+    )
+    .unwrap();
+    assert_eq!(dl_info.name.as_deref(), Some("Dood Sample.mp4"));
+    assert_eq!(dl_info.size, Some(13_107_200));
+
+    assert_eq!(
+        check_with(
+            &fx,
+            &Url::parse("https://my3cloud.com/e/offiframe123").unwrap(),
+            &cancel,
+        )
+        .unwrap_err(),
+        Error::Missing
+    );
+    assert_eq!(
+        check_with(
+            &fx,
+            &Url::parse("https://my3cloud.com/e/offtitle1234").unwrap(),
+            &cancel,
+        )
+        .unwrap_err(),
+        Error::Missing
+    );
+
+    let guarded = check_with(
+        &fx,
+        &Url::parse("https://my3cloud.com/e/guard1234567").unwrap(),
+        &cancel,
+    )
+    .unwrap();
+    assert_eq!(guarded.name.as_deref(), Some("Guarded Clip.mp4"));
+    assert_eq!(guarded.restriction, Some(Error::Captcha));
+    assert_eq!(
+        File::open(
+            &fx,
+            &Url::parse("https://my3cloud.com/e/guard1234567").unwrap(),
+            &cancel,
+        )
+        .unwrap_err(),
+        Error::Captcha
+    );
+
+    let file = File::open(
+        &fx,
+        &Url::parse("https://my3cloud.com/d/abc123def456").unwrap(),
+        &cancel,
+    )
+    .unwrap();
+    assert_eq!(file.name(), Some("Dood Sample.mp4"));
+    assert_eq!(file.max_chunks(8), 2);
+    assert!(file.resumable());
+    let resp = file.fetch(&fx, &http::HeaderMap::new()).unwrap();
+    assert_eq!(resp.status(), http::StatusCode::OK);
 }

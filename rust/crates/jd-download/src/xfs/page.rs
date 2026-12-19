@@ -227,7 +227,7 @@ fn overrides(site: &Site, html: &str, scan: &mut Scan) {
                 scan.name = Some(better);
             }
         }
-        Flavor::Katfile => (),
+        Flavor::Katfile | Flavor::Dood => (),
     }
 }
 
@@ -307,7 +307,7 @@ pub(super) fn offline(site: &Site, status: u16, html: &str) -> bool {
             r">\s*Oops! Page Not Found|>\s*Sorry, the page you're looking for doesn't exist|>\s*File is no longer available|>\s*No such file|>\s*File Not Found"
         )
         .is_match(html),
-        Flavor::Uploadrar => false,
+        Flavor::Uploadrar | Flavor::Dood => false,
     };
     extra
         || rx!(r"^\s*No such file\s*$").is_match(html)

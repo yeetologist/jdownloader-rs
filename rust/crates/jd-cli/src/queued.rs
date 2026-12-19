@@ -255,8 +255,7 @@ async fn remote_page(root: &Path, url: Url) -> Result {
         collect(root, items, &mut crate::grabber::Batch::default()).await?;
         return partial.map_or(Ok(()), Err);
     }
-    if jd_download::xfs::is_file(&url) {
-        let canon = jd_download::xfs::canonical(&url).unwrap_or(url);
+    if let Some(canon) = canonical_video(&url) {
         return collect(
             root,
             vec![canon.into()],
@@ -336,6 +335,24 @@ async fn inbox(root: &Path, command: Command) -> Result {
             let stored = link(&urls, id)?.clone();
             if jd_download::xfs::is_file(&stored) {
                 let info = jd_download::metadata::check_xfs(&stored)?;
+                let extra = collection::file_pass(root, &stored, &info).await?;
+                println!("{id} {info}");
+                for line in extra {
+                    println!("{id} {line}");
+                }
+                return Ok(());
+            }
+            if jd_download::kvs::is_file(&stored) {
+                let info = jd_download::metadata::check_kvs(&stored)?;
+                let extra = collection::file_pass(root, &stored, &info).await?;
+                println!("{id} {info}");
+                for line in extra {
+                    println!("{id} {line}");
+                }
+                return Ok(());
+            }
+            if jd_download::streamcash::is_file(&stored) {
+                let info = jd_download::metadata::check_streamcash(&stored)?;
                 let extra = collection::file_pass(root, &stored, &info).await?;
                 println!("{id} {info}");
                 for line in extra {
@@ -1374,6 +1391,46 @@ impl Resolved {
     }
 }
 
+fn canonical_video(url: &Url) -> Option<Url> {
+    if jd_download::xfs::is_file(url) {
+        Some(jd_download::xfs::canonical(url).unwrap_or_else(|| url.clone()))
+    } else if jd_download::kvs::is_file(url) {
+        Some(jd_download::kvs::canonical(url).unwrap_or_else(|| url.clone()))
+    } else if jd_download::streamcash::is_file(url) {
+        Some(jd_download::streamcash::canonical(url).unwrap_or_else(|| url.clone()))
+    } else {
+        None
+    }
+}
+
+fn resolve_video(url: &Url) -> Result<Option<Resolved>> {
+    if jd_download::kvs::is_file(url) {
+        let info = jd_download::metadata::check_kvs(url)?;
+        if !info.available {
+            return Err(jd_download::kvs::Error::Missing.into());
+        }
+        return Ok(Some(Resolved {
+            stored: jd_download::kvs::canonical(url).unwrap_or_else(|| url.clone()),
+            dynamic: None,
+            filename: info.filename().map(str::to_owned),
+            digest: None,
+        }));
+    }
+    if jd_download::streamcash::is_file(url) {
+        let info = jd_download::metadata::check_streamcash(url)?;
+        if !info.available {
+            return Err(jd_download::streamcash::Error::Missing.into());
+        }
+        return Ok(Some(Resolved {
+            stored: jd_download::streamcash::canonical(url).unwrap_or_else(|| url.clone()),
+            dynamic: None,
+            filename: info.filename().map(str::to_owned),
+            digest: None,
+        }));
+    }
+    Ok(None)
+}
+
 pub fn resolve_page(url: Url) -> Result<Resolved> {
     let direct = |stored| Resolved {
         stored,
@@ -1425,6 +1482,9 @@ pub fn resolve_page(url: Url) -> Result<Resolved> {
             digest: None,
         });
     }
+    if let Some(resolved) = resolve_video(&url)? {
+        return Ok(resolved);
+    }
     if jd_download::filester::is_folder(&url) {
         return Err(jd_download::filester::Error::Page.into());
     }
@@ -1470,6 +1530,8 @@ fn header_name(url: &Url) -> Option<PathBuf> {
         || jd_download::filester::is_file(url)
         || jd_download::cyberfile::is_supported(url)
         || jd_download::xfs::is_supported(url)
+        || jd_download::kvs::is_file(url)
+        || jd_download::streamcash::is_file(url)
     {
         return None;
     }

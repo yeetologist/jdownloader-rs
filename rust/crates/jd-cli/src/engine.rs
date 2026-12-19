@@ -83,12 +83,30 @@ fn provider_wait(error: &Error) -> Option<Deferral> {
             cyberfile_wait(*found)
         }
         Error::Xfs(e) => xfs_wait(*e),
+        Error::Kvs(e) => e.wait().map(|wait| Deferral {
+            cause: waits::Cause::FileUnavailable,
+            wait,
+        }),
+        Error::Streamcash(e) => e.wait().map(|wait| Deferral {
+            cause: waits::Cause::FileUnavailable,
+            wait,
+        }),
         Error::Io(e)
             if let Some(found) = e
                 .get_ref()
                 .and_then(|e| e.downcast_ref::<jd_download::xfs::Error>()) =>
         {
             xfs_wait(*found)
+        }
+        Error::Io(e)
+            if let Some(found) = e
+                .get_ref()
+                .and_then(|e| e.downcast_ref::<jd_download::kvs::Error>()) =>
+        {
+            found.wait().map(|wait| Deferral {
+                cause: waits::Cause::FileUnavailable,
+                wait,
+            })
         }
         _ if bunkr_page(error) => Some(waits::maintenance()),
         _ => None,

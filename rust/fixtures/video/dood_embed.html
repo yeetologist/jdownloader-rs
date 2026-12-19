@@ -1,0 +1,15 @@
+<!doctype html>
+<html>
+<head>
+<meta name="og:title" content="Dood Sample - DoodStream">
+<title>Dood Sample - DoodStream</title>
+</head>
+<body>
+<video class="video-js"></video>
+<script>
+$.get('/pass_md5/abc123/xyz789', function(data) {
+  var url = data + makePlay() + '?ref=1&token=tok987abc&expiry=' + Date.now();
+});
+</script>
+</body>
+</html>

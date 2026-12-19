@@ -150,6 +150,56 @@ pub fn check_xfs(url: &Url) -> Result<Metadata, crate::xfs::Error> {
     })
 }
 
+pub fn check_kvs(url: &Url) -> Result<Metadata, crate::kvs::Error> {
+    let info = match crate::kvs::check(url, &CancelToken::default()) {
+        Err(crate::kvs::Error::Missing) => {
+            return Ok(Metadata {
+                status: StatusCode::NOT_FOUND,
+                available: false,
+                length: None,
+                content_type: None,
+                filename: None,
+            });
+        }
+        found => found?,
+    };
+    if let Some(restriction) = info.restriction {
+        return Err(restriction);
+    }
+    Ok(Metadata {
+        status: StatusCode::OK,
+        available: info.available,
+        length: info.size,
+        content_type: None,
+        filename: info.name.filter(|n| safe_name(n)),
+    })
+}
+
+pub fn check_streamcash(url: &Url) -> Result<Metadata, crate::streamcash::Error> {
+    let info = match crate::streamcash::check(url, &CancelToken::default()) {
+        Err(crate::streamcash::Error::Missing) => {
+            return Ok(Metadata {
+                status: StatusCode::NOT_FOUND,
+                available: false,
+                length: None,
+                content_type: None,
+                filename: None,
+            });
+        }
+        found => found?,
+    };
+    if let Some(restriction) = info.restriction {
+        return Err(restriction);
+    }
+    Ok(Metadata {
+        status: StatusCode::OK,
+        available: info.available,
+        length: info.size,
+        content_type: None,
+        filename: safe_name(&info.name).then_some(info.name),
+    })
+}
+
 pub fn check_bunkr(file: &crate::bunkr::File) -> Result<Metadata, Error> {
     inspect(
         &file.sign().map_err(|_| Error::Fetch)?,

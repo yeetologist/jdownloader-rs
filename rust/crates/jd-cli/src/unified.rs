@@ -1,4 +1,4 @@
-use jd_download::{cyberfile, filester, gofile, grab, pixeldrain, xfs};
+use jd_download::{cyberfile, filester, gofile, grab, kvs, pixeldrain, streamcash, xfs};
 use std::{collections::BTreeSet, fmt};
 use url::Url;
 
@@ -20,6 +20,8 @@ pub enum Kind {
     CyberfileCollection,
     XfsFile,
     XfsFolder,
+    KvsFile,
+    StreamcashFile,
 }
 
 #[must_use]
@@ -52,6 +54,10 @@ pub fn kind(url: &Url) -> Kind {
         Kind::XfsFolder
     } else if xfs::is_file(url) {
         Kind::XfsFile
+    } else if kvs::is_file(url) {
+        Kind::KvsFile
+    } else if streamcash::is_file(url) {
+        Kind::StreamcashFile
     } else {
         Kind::Direct
     }
@@ -64,7 +70,11 @@ fn key(url: &Url) -> String {
     if let Some(canon) = filester::canonical(url) {
         return canon.as_str().to_owned();
     }
-    if let Some(id) = cyberfile::link_id(url).or_else(|| xfs::link_id(url)) {
+    if let Some(id) = cyberfile::link_id(url)
+        .or_else(|| xfs::link_id(url))
+        .or_else(|| kvs::link_id(url))
+        .or_else(|| streamcash::link_id(url))
+    {
         return id;
     }
     let raw = url.as_str();
@@ -110,7 +120,7 @@ impl Summary {
             | Kind::PixeldrainFsFile => self.pixeldrain += 1,
             Kind::FilesterFile | Kind::FilesterFolder => self.filester += 1,
             Kind::CyberfileFile | Kind::CyberfileCollection => self.cyberfile += 1,
-            Kind::XfsFile | Kind::XfsFolder => self.xfs += 1,
+            Kind::XfsFile | Kind::XfsFolder | Kind::KvsFile | Kind::StreamcashFile => self.xfs += 1,
         }
     }
 }

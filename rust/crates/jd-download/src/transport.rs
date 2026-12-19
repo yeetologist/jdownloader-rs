@@ -210,7 +210,9 @@ impl Client {
     ) -> io::Result<Response<Box<dyn Read + Send>>> {
         for (name, value) in headers {
             if !(matches!(*name, RANGE | IF_RANGE)
-                || (name == ACCEPT_ENCODING && value.as_bytes().eq_ignore_ascii_case(b"identity")))
+                || (name == ACCEPT_ENCODING && value.as_bytes().eq_ignore_ascii_case(b"identity"))
+                || (name.as_str() == "x-requested-with"
+                    && value.as_bytes().eq_ignore_ascii_case(b"XMLHttpRequest")))
                 || headers.get_all(name).iter().count() != 1
             {
                 return Err(io::Error::new(

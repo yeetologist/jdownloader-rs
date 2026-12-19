@@ -3,12 +3,14 @@ pub enum Flavor {
     Uploadrar,
     Katfile,
     Lulustream,
+    Dood,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Content {
     Files,
     Video,
+    DoodVideo,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,6 +48,7 @@ pub const KATFILE_DOMAINS: [&str; 8] = [
     "katfile.online",
     "katfile.cloud",
 ];
+pub const MY3CLOUD_DOMAINS: [&str; 1] = ["my3cloud.com"];
 pub const LULUSTREAM_DOMAINS: [&str; 12] = [
     "lulustream.com",
     "luluvdo.com",
@@ -127,12 +130,29 @@ pub const LULUSTREAM: Site = Site {
     content: Content::Video,
 };
 
-pub const SITES: [&Site; 3] = [&UPLOADRAR, &KATFILE, &LULUSTREAM];
+pub const MY3CLOUD: Site = Site {
+    flavor: Flavor::Dood,
+    name: "My3Cloud",
+    java: &["DoodstreamCom", "XFileSharingProBasic"],
+    host: "my3cloud.com",
+    domains: &MY3CLOUD_DOMAINS,
+    dead: &[],
+    folder_domains: &[],
+    max_chunks: 2,
+    resumable: true,
+    max_simultaneous: Some(10),
+    pre_wait: PreWait::Skipped,
+    size_html: false,
+    abuse_name: false,
+    content: Content::DoodVideo,
+};
+
+pub const SITES: [&Site; 4] = [&UPLOADRAR, &KATFILE, &LULUSTREAM, &MY3CLOUD];
 
 impl Site {
     #[must_use]
     pub fn video(&self) -> bool {
-        self.content == Content::Video
+        matches!(self.content, Content::Video | Content::DoodVideo)
     }
 
     #[must_use]

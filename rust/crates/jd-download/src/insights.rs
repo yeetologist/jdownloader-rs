@@ -18,6 +18,9 @@ pub enum Provider {
     Uploadrar,
     Katfile,
     Lulustream,
+    KvsDemo,
+    Streamcash,
+    My3cloud,
     Media,
 }
 
@@ -49,6 +52,9 @@ impl Provider {
             Self::Uploadrar => "uploadrar",
             Self::Katfile => "katfile",
             Self::Lulustream => "lulustream",
+            Self::KvsDemo => "kvs-demo",
+            Self::Streamcash => "streamcash",
+            Self::My3cloud => "my3cloud",
             Self::Media => "media",
         }
     }
@@ -65,6 +71,9 @@ impl Provider {
             "uploadrar" => Some(Self::Uploadrar),
             "katfile" => Some(Self::Katfile),
             "lulustream" => Some(Self::Lulustream),
+            "kvs-demo" | "kvs_demo" => Some(Self::KvsDemo),
+            "streamcash" => Some(Self::Streamcash),
+            "my3cloud" => Some(Self::My3cloud),
             "media" => Some(Self::Media),
             _ => None,
         }
@@ -84,6 +93,9 @@ impl From<crate::collection::ProviderKind> for Provider {
             Kind::Uploadrar => Self::Uploadrar,
             Kind::Katfile => Self::Katfile,
             Kind::Lulustream => Self::Lulustream,
+            Kind::KvsDemo => Self::KvsDemo,
+            Kind::Streamcash => Self::Streamcash,
+            Kind::My3cloud => Self::My3cloud,
             Kind::Media => Self::Media,
         }
     }

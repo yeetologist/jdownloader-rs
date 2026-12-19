@@ -194,6 +194,48 @@ PixeldrainCases crawl https://pixeldrain.com/l/MissingList error=PluginException
 PixeldrainCases crawl https://pixeldrain.com/d/Dir12345 -> https://pixeldrain.com/api/filesystem/Dir12345/one.bin name=one.bin size=300 sha256=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa path=RootName pkg=RootName content=null
 PixeldrainCases crawl https://pixeldrain.com/d/Dir12345 -> https://pixeldrain.com/d/Dir12345/sub name=null size=-1 sha256=null path=null pkg=- content=null
 PixeldrainCases crawl https://pixeldrain.com/d/Dir12345/solo.bin -> https://pixeldrain.com/api/filesystem/Dir12345/solo.bin name=solo.bin size=400 sha256=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb path=RootName pkg=RootName content=null
+VideoCases policy kvs-demo.com resume=true chunks=-2 max=2147483647 id=kvs-demo.com://422
+VideoCases policy streamcash.to resume=true chunks=0 max=2147483647 id=streamcash.to://AbCd123456
+VideoCases policy dood.re resume=true chunks=-2 max=10 id=dood.re://abc123def456
+VideoCases pattern 0 kvs-demo.com match=true id=kvs-demo.com://422
+VideoCases pattern 1 kvs-demo.com match=true id=kvs-demo.com://422
+VideoCases pattern 2 kvs-demo.com match=true id=kvs-demo.com://422
+VideoCases pattern 3 kvs-demo.com match=true id=kvs-demo.com://422
+VideoCases pattern 4 kvs-demo.com match=true id=https://kvs-demo.com/videos/only-slug/
+VideoCases pattern 5 kvs-demo.com match=false id=-
+VideoCases pattern 6 kvs-demo.com match=false id=-
+VideoCases pattern 7 streamcash.to match=true id=streamcash.to://AbCd123456
+VideoCases pattern 8 streamcash.to match=true id=streamcash.to://AbCd123456
+VideoCases pattern 9 streamcash.to match=false id=-
+VideoCases pattern 10 streamcash.to match=false id=-
+VideoCases pattern 11 streamcash.to match=false id=-
+VideoCases pattern 12 dood.re match=true id=dood.re://abc123def456
+VideoCases pattern 13 dood.re match=true id=dood.re://abc123def456
+VideoCases pattern 14 dood.re match=false id=-
+VideoCases pattern 15 dood.re match=false id=-
+VideoCases pattern 16 dood.re match=false id=-
+VideoCases kvs crypted_singular status=TRUE name=crypted demo.mp4 size=4096 dl=/get_file/1/26542e1649cab700df3789edb3fac1858888/0/422/422_720p.mp4/
+VideoCases kvs crypted_plural status=TRUE name=crypted demo.mp4 size=4096 dl=/get_file/1/26542e1649cab700df3789edb3fac1858888/0/422/422_720p.mp4/
+VideoCases kvs plain status=TRUE name=plain demo.mp4 size=4096 dl=/get_file/1/plainhash/0/501/501_1080p.mp4/
+VideoCases kvs trailer status=TRUE name=trailer demo.mp4 size=-1 dl=/get_file/1/trailerhash/0/502/502_premium_trailer.mp4/
+VideoCases kvs embed status=TRUE name=Plain Demo.mp4 size=-1 dl=/get_file/1/plainhash/0/501/501_480p.mp4/
+VideoCases kvs private status=TRUE name=private clip.mp4 size=-1 dl=-
+VideoCases kvs gone_dmca ERR:32:-1
+VideoCases kvs gone_404 ERR:32:-1
+VideoCases streamcash watch status=TRUE name=Sample & Clip.mp4 hls=/hls/AbCd123456/index.m3u8
+VideoCases streamcash embed status=TRUE name=Sample & Clip.mp4 hls=/hls/AbCd123456/index.m3u8
+VideoCases streamcash mp4title status=TRUE name=AlreadyNamed.mp4 hls=/hls/Mp4Title12/index.m3u8
+VideoCases streamcash processing status=TRUE name=x hls=-
+VideoCases streamcash nosrc status=TRUE name=No Stream Yet.mp4 hls=-
+VideoCases streamcash missing ERR:32:-1
+VideoCases streamcash processing_dl ERR:2048:300000
+VideoCases streamcash nosrc_dl ERR:4194304:-1
+VideoCases dood embed status=TRUE name=Dood Sample.mp4 size=-1
+VideoCases dood download status=TRUE name=Dood Sample.mp4 size=12500000
+VideoCases dood offline_iframe ERR:32:-1
+VideoCases dood offline_title ERR:32:-1
+VideoCases dood turnstile status=TRUE name=Guarded Clip.mp4 size=-1
+VideoCases dood turnstile_dl ERR:131072:-1
 XfsCases policy uploadrar.com domains=uploadrar.com,uploadrar.net,cloud.getpczone.com rewrite=null resume=true chunks=0 maxFree=-1 content=https://www.uploadrar.com/urfile000001/a%20b.rar.html fallback=a b.rar linkID=uploadrar.com://urfile000001
 XfsCases policy katfile.com domains=katfile.com,katfile.co,katfile.biz,katfile.space,katfile.ws,katfile.vip,katfile.online,katfile.cloud rewrite=katfile.com resume=false chunks=1 maxFree=1 content=https://katfile.biz/kffile000001 fallback=kffile000001 linkID=katfile.com://kffile000001
 XfsCases policy lulustream.com domains=lulustream.com,luluvdo.com,luluvid.com,lulu.st,tnmr.org,lulu0.ovh,luluvdoo.com,cdn1.site,lulust.com,luluvido.com,lplaygo.com,luplaylu.com rewrite=null resume=true chunks=0 maxFree=-1 content=https://lulustream.com/lufile000001 fallback=lufile000001.mp4 linkID=lulustream.com://lufile000001

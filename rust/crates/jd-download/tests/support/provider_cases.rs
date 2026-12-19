@@ -283,6 +283,103 @@ pub const CASES: &[Case] = &[
             "https://lulustream.com/e/short",
         ],
     },
+    Case {
+        provider: "kvs-demo",
+        java: "KvsDemoCom",
+        max_chunks: 2,
+        files: &[
+            (
+                "https://kvs-demo.com/video/422/sample-clip/",
+                "kvs-demo.com://422",
+            ),
+            (
+                "https://www.kvs-demo.com/videos/501/plain-demo/",
+                "kvs-demo.com://501",
+            ),
+            ("https://kvs-demo.com/embed/502/", "kvs-demo.com://502"),
+        ],
+        containers: &[],
+        aliases: &[
+            (
+                "https://kvs-demo.com/video/422/sample-clip/",
+                "https://www.kvs-demo.com/videos/422/other-slug/",
+            ),
+            (
+                "https://kvs-demo.com/en/video/423/second-clip/",
+                "https://kvs-demo.com/embed/423/",
+            ),
+        ],
+        distinct: &[(
+            "https://kvs-demo.com/video/601/first-distinct/",
+            "https://kvs-demo.com/video/602/second-distinct/",
+        )],
+        invalid: &[
+            "https://kvs-demo.com.example.test/video/422/sample-clip/",
+            "https://kvs-demo.com/categories/music/",
+            "https://kvs-demo.com/videos/422/",
+            "https://kvs-demo.com:8443/video/422/sample-clip/",
+        ],
+    },
+    Case {
+        provider: "streamcash",
+        java: "StreamcashTo",
+        max_chunks: 20,
+        files: &[
+            (
+                "https://streamcash.to/watch/AbCd123456",
+                "streamcash.to://AbCd123456",
+            ),
+            (
+                "https://www.streamcash.to/embed/XyZ9876543",
+                "streamcash.to://XyZ9876543",
+            ),
+        ],
+        containers: &[],
+        aliases: &[(
+            "https://streamcash.to/watch/AbCd123456",
+            "https://www.streamcash.to/embed/AbCd123456",
+        )],
+        distinct: &[(
+            "https://streamcash.to/watch/Dist111111",
+            "https://streamcash.to/watch/Dist222222",
+        )],
+        invalid: &[
+            "https://streamcash.to.example.test/watch/AbCd123456",
+            "https://streamcash.to/watch/short",
+            "https://streamcash.to/video/AbCd123456",
+            "https://streamcash.to:8443/watch/AbCd123456",
+        ],
+    },
+    Case {
+        provider: "my3cloud",
+        java: "DoodstreamCom",
+        max_chunks: 2,
+        files: &[
+            (
+                "https://my3cloud.com/e/abc123def456",
+                "my3cloud.com://abc123def456",
+            ),
+            (
+                "https://www.my3cloud.com/d/xyz987uvw654",
+                "my3cloud.com://xyz987uvw654",
+            ),
+        ],
+        containers: &[],
+        aliases: &[(
+            "https://my3cloud.com/e/abc123def456",
+            "https://www.my3cloud.com/d/abc123def456",
+        )],
+        distinct: &[(
+            "https://my3cloud.com/e/dist11111111",
+            "https://my3cloud.com/e/dist22222222",
+        )],
+        invalid: &[
+            "https://my3cloud.com.example.test/e/abc123def456",
+            "https://my3cloud.com/e/",
+            "https://my3cloud.com/v/abc123def456",
+            "https://my3cloud.com:8443/e/abc123def456",
+        ],
+    },
 ];
 
 pub const UNKNOWN: &[&str] = &[

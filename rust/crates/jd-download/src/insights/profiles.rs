@@ -113,6 +113,9 @@ impl ProviderCaps {
             Provider::Uploadrar => Self::from_spec(provider, &providers::UPLOADRAR),
             Provider::Katfile => Self::from_spec(provider, &providers::KATFILE),
             Provider::Lulustream => Self::from_spec(provider, &providers::LULUSTREAM),
+            Provider::KvsDemo => Self::from_spec(provider, &providers::KVS_DEMO),
+            Provider::Streamcash => Self::from_spec(provider, &providers::STREAMCASH),
+            Provider::My3cloud => Self::from_spec(provider, &providers::MY3CLOUD),
             Provider::Direct | Provider::Media => Self {
                 provider,
                 max_connections: HARD_MAX_CHUNKS_DIRECT,

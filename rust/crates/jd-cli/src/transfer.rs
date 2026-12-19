@@ -60,6 +60,7 @@ struct Target {
     filester: Option<jd_download::filester::File>,
     cyberfile: Option<jd_download::cyberfile::File>,
     xfs: Option<jd_download::xfs::File>,
+    kvs: Option<jd_download::kvs::File>,
 }
 
 impl Target {
@@ -74,6 +75,7 @@ impl Target {
                 filester: None,
                 cyberfile: None,
                 xfs: None,
+                kvs: None,
             })
         } else {
             Ok(Self {
@@ -109,6 +111,14 @@ impl Target {
                 } else {
                     None
                 },
+                kvs: if jd_download::kvs::is_file(&page) {
+                    Some(jd_download::kvs::File::resolve(
+                        &page,
+                        &jd_form::cancel::CancelToken::default(),
+                    )?)
+                } else {
+                    None
+                },
                 url: page,
                 page: None,
             })
@@ -138,6 +148,9 @@ impl Target {
         }
         if let Some(file) = &self.xfs {
             return session.get_xfs(file, headers);
+        }
+        if let Some(file) = &self.kvs {
+            return session.get_kvs(file, headers);
         }
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -215,6 +228,19 @@ impl Runtime {
             return Err(Error::Path);
         }
         self.monitor.update(job.id, State::Running, 0, None)?;
+        if let Ok(page) = url::Url::parse(&job.url)
+            && jd_download::streamcash::is_file(&page)
+        {
+            let resolved = jd_download::streamcash::resolve(&page, token)?;
+            return self.download_hls_job(
+                job,
+                dir,
+                token,
+                slot,
+                &resolved.hls_url,
+                Some(&resolved.referer),
+            );
+        }
         let mut transfer = Transfer {
             runtime: self,
             job,
@@ -265,6 +291,81 @@ impl Runtime {
     }
 }
 
+impl Runtime {
+    fn download_hls_job(
+        &self,
+        job: &Job,
+        dir: &Path,
+        token: &CancelToken,
+        slot: Reservation,
+        hls_url: &url::Url,
+        referer: Option<&str>,
+    ) -> Result {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| Error::Media(e.to_string()))?;
+        let overrides = jd_media::tools::ToolOverrides {
+            ytdlp: None,
+            ffmpeg: std::env::var_os("JD_FFMPEG").map(std::path::PathBuf::from),
+            ffprobe: None,
+            managed_dir: None,
+        };
+        let suite = rt.block_on(jd_media::tools::discover_suite(&overrides, token));
+        let ffmpeg_path = suite
+            .ffmpeg
+            .path
+            .as_deref()
+            .filter(|_| suite.ffmpeg.available)
+            .ok_or_else(|| Error::Media("ffmpeg is not available".to_owned()))?;
+        let target_url = match std::env::var(jd_download::streamcash::LOOPBACK_VAR)
+            .ok()
+            .and_then(|p| p.parse::<u16>().ok())
+            .filter(|p| *p != 0)
+        {
+            Some(port) => {
+                let mut local = format!("http://127.0.0.1:{port}{}", hls_url.path());
+                if let Some(q) = hls_url.query() {
+                    local.push('?');
+                    local.push_str(q);
+                }
+                local
+            }
+            None => hls_url.as_str().to_owned(),
+        };
+        let staged = dir.join("hls.part.mp4");
+        let _ = std::fs::remove_file(&staged);
+        let res = rt.block_on(jd_media::ffmpeg::download_hls(
+            ffmpeg_path,
+            &target_url,
+            referer,
+            &staged,
+            token,
+            |_| {},
+        ));
+        if let Err(err) = res {
+            let _ = std::fs::remove_file(&staged);
+            return Err(Error::Media(err.to_string()));
+        }
+        let meta = std::fs::metadata(&staged).map_err(Error::Io)?;
+        let total = meta.len();
+        if total == 0 {
+            let _ = std::fs::remove_file(&staged);
+            return Err(jd_download::streamcash::Error::Unavailable(300).into());
+        }
+        let file = std::fs::File::open(&staged).map_err(Error::Io)?;
+        let mut writer = HashWriter::new(slot.stage(total)?);
+        io::copy(&mut Cancellable::new(file, token.clone()), &mut writer)?;
+        let (stage, digest) = writer.complete(total, job.digest)?;
+        reconcile::record(dir, total, digest)?;
+        stage.publish()?;
+        let _ = std::fs::remove_file(&staged);
+        self.monitor
+            .update(job.id, State::Completed, total, Some(total))?;
+        Ok(())
+    }
+}
+
 fn provider_limit(requested: usize, bunkr: bool, gofile: bool) -> usize {
     if bunkr {
         1
@@ -286,7 +387,8 @@ impl Transfer<'_> {
             && self.target.pixeldrain.is_none()
             && self.target.filester.is_none()
             && self.target.cyberfile.is_none()
-            && self.target.xfs.is_none();
+            && self.target.xfs.is_none()
+            && self.target.kvs.is_none();
         if direct && expect::looks_like_page(headers) {
             return Err(Error::WebPage);
         }
@@ -337,6 +439,9 @@ impl Transfer<'_> {
             return file.max_chunks(requested);
         }
         if let Some(file) = &self.target.xfs {
+            return file.max_chunks(requested);
+        }
+        if let Some(file) = &self.target.kvs {
             return file.max_chunks(requested);
         }
         provider_limit(
@@ -484,7 +589,8 @@ impl Transfer<'_> {
             || self.target.pixeldrain.is_some()
             || self.target.filester.is_some()
             || self.target.cyberfile.is_some()
-            || self.target.xfs.is_some())
+            || self.target.xfs.is_some()
+            || self.target.kvs.is_some())
             && expected.is_none();
         let fetch = |headers: &HeaderMap| {
             if stream {
@@ -737,6 +843,7 @@ mod tests {
             filester: None,
             cyberfile: None,
             xfs: None,
+            kvs: None,
             url: Url::parse(&url).unwrap(),
         }
     }
@@ -844,6 +951,7 @@ mod tests {
             filester: None,
             cyberfile: None,
             xfs: None,
+            kvs: None,
             url: Url::parse("https://example.test/a.html").unwrap(),
         };
         let response = direct
@@ -1032,6 +1140,7 @@ mod tests {
                 filester: None,
                 cyberfile: None,
                 xfs: None,
+                kvs: None,
             },
             checks,
             expected_size,

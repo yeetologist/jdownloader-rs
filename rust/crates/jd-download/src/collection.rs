@@ -68,6 +68,9 @@ pub enum ProviderKind {
     Uploadrar,
     Katfile,
     Lulustream,
+    KvsDemo,
+    Streamcash,
+    My3cloud,
     Media,
 }
 
@@ -84,6 +87,9 @@ impl ProviderKind {
             Self::Uploadrar => "uploadrar",
             Self::Katfile => "katfile",
             Self::Lulustream => "lulustream",
+            Self::KvsDemo => "kvs-demo",
+            Self::Streamcash => "streamcash",
+            Self::My3cloud => "my3cloud",
             Self::Media => "media",
         }
     }

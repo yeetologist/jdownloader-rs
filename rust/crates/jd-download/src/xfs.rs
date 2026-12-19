@@ -1,11 +1,12 @@
 mod crawl;
+mod dood;
 mod file;
 mod page;
 mod sites;
 
 pub use crawl::{Crawl, Entry, Failure, collect};
 pub use file::{File, Info, Variant, check};
-pub use sites::{Content, Flavor, KATFILE, LULUSTREAM, PreWait, SITES, Site, UPLOADRAR};
+pub use sites::{Content, Flavor, KATFILE, LULUSTREAM, MY3CLOUD, PreWait, SITES, Site, UPLOADRAR};
 
 use crate::hostweb::text::{rx, url_name};
 use reqwest::Url;
@@ -146,6 +147,7 @@ fn file_pattern(site: &Site, rest: &str) -> bool {
         return false;
     }
     match site.flavor {
+        Flavor::Dood => rx!(r"^/(?:d|e)/[a-z0-9]+$").is_match(rest),
         Flavor::Lulustream => rx!(
             r"^/(?:d/[a-z0-9]+|(?:d|e)/[a-z0-9]{12}|embed(?:-|/)[a-z0-9]{12}|[a-z0-9]{12}(?:/[^/]+(?:\.html)?)?)$"
         )
@@ -163,6 +165,15 @@ fn url_kind(site: &Site, path: &str) -> Option<(UrlKind, String)> {
             .and_then(|c| c.get(1))
             .map(|m| m.as_str().to_owned())
     };
+    if site.flavor == Flavor::Dood {
+        if let Some(id) = grab(rx!(r"^/d/([a-z0-9]+)$")) {
+            return Some((UrlKind::Official, id));
+        }
+        if let Some(id) = grab(rx!(r"^/e/([a-z0-9]+)$")) {
+            return Some((UrlKind::EmbedE, id));
+        }
+        return None;
+    }
     if let Some(short) = grab(rx!(r"/d/([a-z0-9]+)")).filter(|s| s.len() < 12) {
         return Some((UrlKind::Short, short));
     }
@@ -229,7 +240,7 @@ pub fn parse(url: &Url) -> Option<Resource> {
         return None;
     }
     let (kind, fuid) = url_kind(site, url.path())?;
-    let name = (site.flavor != Flavor::Lulustream)
+    let name = (!matches!(site.flavor, Flavor::Lulustream | Flavor::Dood))
         .then(|| page::first_owned(rx!(r"^/[a-z0-9]{12}/(.*?)(?:\.html|$)"), url.path()))
         .flatten()
         .and_then(|n| url_name(&n));

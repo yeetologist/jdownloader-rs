@@ -113,8 +113,17 @@ impl Api for Net {
         headers: &HeaderMap,
         cookie: Option<HeaderValue>,
     ) -> std::io::Result<Response> {
-        self.client
-            .get_as(&self.target(url)?, headers, cookie, None, Some(UA))
+        let mut clean = headers.clone();
+        let referer = clean
+            .remove(header::REFERER)
+            .and_then(|v| v.to_str().ok().map(str::to_owned));
+        self.client.get_as(
+            &self.target(url)?,
+            &clean,
+            cookie,
+            referer.as_deref(),
+            Some(UA),
+        )
     }
 
     fn post(
@@ -302,6 +311,31 @@ impl<'a, A: Api + ?Sized> Session<'a, A> {
                 html,
                 downloadable: false,
             });
+        }
+        Err(Fault::Invalid)
+    }
+
+    pub(crate) fn get_headers(
+        &mut self,
+        start: &Url,
+        headers: &HeaderMap,
+    ) -> Result<Response, Fault> {
+        let mut url = start.clone();
+        for _ in 0..=MAX_REDIRECTS {
+            self.check()?;
+            if url.scheme() != "https" || !url.host_str().is_some_and(self.pages) {
+                return Err(Fault::Invalid);
+            }
+            let response = self
+                .api
+                .get(&url, headers, self.cookie())
+                .map_err(|_| Fault::Request)?;
+            self.absorb(response.headers());
+            if let Some(next) = redirect(response.status(), response.headers(), &url) {
+                url = next?;
+                continue;
+            }
+            return Ok(response);
         }
         Err(Fault::Invalid)
     }

@@ -103,6 +103,52 @@ where
     run_ffmpeg(ffmpeg_path, args, token, on_progress).await
 }
 
+pub async fn download_hls<F>(
+    ffmpeg_path: &Path,
+    hls_url: &str,
+    referer: Option<&str>,
+    output: &Path,
+    token: &CancelToken,
+    on_progress: F,
+) -> Result<(), Error>
+where
+    F: FnMut(FfmpegProgress) + Send,
+{
+    if !(hls_url.starts_with("https://") || hls_url.starts_with("http://127.0.0.1:"))
+        || hls_url.chars().any(|c| c.is_control() || c.is_whitespace())
+    {
+        return Err(Error::InvalidOption("invalid HLS URL".to_owned()));
+    }
+    validate_path(output)?;
+    let mut args = vec![
+        OsString::from("-hide_banner"),
+        OsString::from("-loglevel"),
+        OsString::from("error"),
+        OsString::from("-y"),
+    ];
+    if let Some(r) = referer {
+        if r.chars().any(char::is_control) {
+            return Err(Error::InvalidOption("invalid referer header".to_owned()));
+        }
+        args.push(OsString::from("-headers"));
+        args.push(OsString::from(format!("Referer: {r}\r\n")));
+    }
+    args.extend([
+        OsString::from("-i"),
+        OsString::from(hls_url),
+        OsString::from("-c"),
+        OsString::from("copy"),
+        OsString::from("-movflags"),
+        OsString::from("+faststart"),
+        OsString::from("-f"),
+        OsString::from("mp4"),
+        OsString::from("-progress"),
+        OsString::from("pipe:1"),
+        output.as_os_str().to_os_string(),
+    ]);
+    run_ffmpeg(ffmpeg_path, args, token, on_progress).await
+}
+
 pub async fn extract_audio<F>(
     ffmpeg_path: &Path,
     input: &Path,

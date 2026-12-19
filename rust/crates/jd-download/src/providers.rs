@@ -1,4 +1,6 @@
-use crate::{collection::ProviderKind, cyberfile, filester, gofile, grab, pixeldrain, xfs};
+use crate::{
+    collection::ProviderKind, cyberfile, filester, gofile, grab, kvs, pixeldrain, streamcash, xfs,
+};
 use serde::{Deserialize, Serialize, Serializer, ser::SerializeStruct};
 use std::fmt;
 use url::Url;
@@ -244,7 +246,43 @@ pub const LULUSTREAM: Spec = xfs_spec(
     never,
 );
 
-pub const NATIVE: [&Spec; 8] = [
+pub const KVS_DEMO: Spec = Spec {
+    id: ProviderKind::KvsDemo,
+    name: "KVS Demo",
+    java: &["KvsDemoCom", "KernelVideoSharingComV2"],
+    domains: &kvs::DOMAINS,
+    max_chunks: kvs::MAX_CHUNKS,
+    max_simultaneous: None,
+    features: &[Feature::SignedRenewal, Feature::CaptchaSurfaced],
+    file: kvs::is_file,
+    container: never,
+    link_id: kvs::link_id,
+    passive_host: no_hint,
+};
+
+pub const STREAMCASH: Spec = Spec {
+    id: ProviderKind::Streamcash,
+    name: "StreamCash",
+    java: &["StreamcashTo"],
+    domains: &streamcash::DOMAINS,
+    max_chunks: streamcash::MAX_CHUNKS,
+    max_simultaneous: None,
+    features: &[Feature::RetryAfter, Feature::CaptchaSurfaced],
+    file: streamcash::is_file,
+    container: never,
+    link_id: streamcash::link_id,
+    passive_host: no_hint,
+};
+
+pub const MY3CLOUD: Spec = xfs_spec(
+    ProviderKind::My3cloud,
+    &xfs::MY3CLOUD,
+    &[Feature::SignedRenewal, Feature::CaptchaSurfaced],
+    my3cloud_file,
+    never,
+);
+
+pub const NATIVE: [&Spec; 11] = [
     &GOFILE,
     &BUNKR,
     &PIXELDRAIN,
@@ -253,6 +291,9 @@ pub const NATIVE: [&Spec; 8] = [
     &UPLOADRAR,
     &KATFILE,
     &LULUSTREAM,
+    &KVS_DEMO,
+    &STREAMCASH,
+    &MY3CLOUD,
 ];
 
 pub const PASSIVE_MEDIA_HOSTS: [&str; 8] = [
@@ -493,4 +534,8 @@ fn katfile_folder(url: &Url) -> bool {
 
 fn lulustream_file(url: &Url) -> bool {
     xfs::is_site_file(&xfs::LULUSTREAM, url)
+}
+
+fn my3cloud_file(url: &Url) -> bool {
+    xfs::is_site_file(&xfs::MY3CLOUD, url)
 }

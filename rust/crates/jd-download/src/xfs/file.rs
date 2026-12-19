@@ -1,5 +1,6 @@
 use super::{
-    Error, Flavor, KATFILE, LULUSTREAM, Link, Site, UPLOADRAR, UrlKind, link, page, same_site,
+    Content, Error, Flavor, KATFILE, LULUSTREAM, Link, MY3CLOUD, Site, UPLOADRAR, UrlKind, dood,
+    link, page, same_site,
 };
 use crate::{
     hostweb::{self, Api, Method, Net, Page, Scope, Session},
@@ -72,11 +73,16 @@ fn lulustream_host(host: &str) -> bool {
     same_site(&LULUSTREAM, host)
 }
 
+fn my3cloud_host(host: &str) -> bool {
+    same_site(&MY3CLOUD, host)
+}
+
 pub(super) const fn hosts(site: &Site) -> fn(&str) -> bool {
     match site.flavor {
         Flavor::Uploadrar => uploadrar_host,
         Flavor::Katfile => katfile_host,
         Flavor::Lulustream => lulustream_host,
+        Flavor::Dood => my3cloud_host,
     }
 }
 
@@ -171,6 +177,9 @@ pub(crate) fn check_with(
     let start = link(url).ok_or(Error::Page)?;
     let site = start.site;
     let mut session = session(api, site, Some(cancel));
+    if site.content == Content::DoodVideo {
+        return dood::check(&mut session, &start);
+    }
     let (link, page) = landing(&mut session, &start)?;
     if page.downloadable {
         return Ok(Info {
@@ -241,6 +250,7 @@ pub struct File {
     link: Link,
     name: Option<String>,
     variant: Option<String>,
+    referer: Option<String>,
     pub(super) current: Arc<Mutex<Url>>,
 }
 
@@ -258,6 +268,7 @@ struct Resolved {
     media: Url,
     name: Option<String>,
     variant: Option<String>,
+    referer: Option<String>,
 }
 
 pub(super) fn cap_wait<A: Api + ?Sized>(
@@ -406,12 +417,22 @@ fn resolve(
 ) -> Result<Resolved, Error> {
     let site = start.site;
     let mut session = session(api, site, Some(cancel));
+    if site.content == Content::DoodVideo {
+        let (media, name, referer) = dood::resolve(&mut session, start)?;
+        return Ok(Resolved {
+            media,
+            name,
+            variant: None,
+            referer,
+        });
+    }
     let (link, page) = landing(&mut session, start)?;
     if page.downloadable {
         return Ok(Resolved {
             name: leaf(&page.url),
             media: media_url(site, page.url.as_str(), &page.url)?,
             variant: None,
+            referer: None,
         });
     }
     let scan = page::scan_info(site, &page.body, &link.fuid, None);
@@ -431,6 +452,7 @@ fn resolve(
         name: name.or_else(|| leaf(&media)),
         media,
         variant,
+        referer: None,
     })
 }
 
@@ -451,6 +473,7 @@ impl File {
             link: start,
             name: resolved.name,
             variant: resolved.variant,
+            referer: resolved.referer,
             current: Arc::new(Mutex::new(resolved.media)),
         })
     }
@@ -511,6 +534,12 @@ impl File {
         if !self.link.site.resumable {
             headers.remove(header::RANGE);
             headers.remove(header::IF_RANGE);
+        }
+        if let Some(referer) = &self.referer
+            && !headers.contains_key(header::REFERER)
+            && let Ok(val) = http::HeaderValue::from_str(referer)
+        {
+            headers.insert(header::REFERER, val);
         }
         let mut renewed = false;
         loop {

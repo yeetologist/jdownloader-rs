@@ -231,7 +231,13 @@ impl Failure {
                     .and_then(|e| e.downcast_ref::<jd_download::xfs::Error>())
                 {
                     Some(e) => Self::xfs(*e),
-                    None => Self::kind(error.kind()),
+                    None => match error
+                        .get_ref()
+                        .and_then(|e| e.downcast_ref::<jd_download::kvs::Error>())
+                    {
+                        Some(e) => Self::kvs(*e),
+                        None => Self::kind(error.kind()),
+                    },
                 },
             },
         }
@@ -254,6 +260,29 @@ impl Failure {
             | Cyberfile::Limit
             | Cyberfile::Page
             | Cyberfile::Partial(_) => Self::new(Category::Link, "-"),
+        }
+    }
+
+    fn kvs(error: jd_download::kvs::Error) -> Self {
+        use jd_download::kvs::Error as Kvs;
+        match error {
+            Kvs::Missing => Self::new(Category::NotFound, "removed"),
+            Kvs::Private => Self::new(Category::Denied, "-"),
+            Kvs::Captcha => Self::new(Category::Captcha, "-"),
+            Kvs::Request | Kvs::Unavailable(_) => Self::new(Category::Network, "-"),
+            Kvs::Cancelled => Self::new(Category::Cancelled, "-"),
+            Kvs::Invalid | Kvs::Unsupported => Self::new(Category::Link, "-"),
+        }
+    }
+
+    fn streamcash(error: jd_download::streamcash::Error) -> Self {
+        use jd_download::streamcash::Error as Sc;
+        match error {
+            Sc::Missing => Self::new(Category::NotFound, "removed"),
+            Sc::Captcha => Self::new(Category::Captcha, "-"),
+            Sc::Request | Sc::Unavailable(_) => Self::new(Category::Network, "-"),
+            Sc::Cancelled => Self::new(Category::Cancelled, "-"),
+            Sc::Invalid | Sc::Unsupported => Self::new(Category::Link, "-"),
         }
     }
 
@@ -301,6 +330,8 @@ impl Failure {
             Error::PageRequest(e) | Error::Io(e) => Self::io(e),
             Error::Cyberfile(e) => Self::cyberfile(*e),
             Error::Xfs(e) => Self::xfs(*e),
+            Error::Kvs(e) => Self::kvs(*e),
+            Error::Streamcash(e) => Self::streamcash(*e),
             Error::GoFile(
                 jd_download::gofile::Error::Request
                 | jd_download::gofile::Error::RateLimited
@@ -414,7 +445,7 @@ impl Failure {
 
 #[must_use]
 pub fn restriction(error: &Error) -> Option<Restriction> {
-    use jd_download::{cyberfile, filester, gofile, pixeldrain, xfs};
+    use jd_download::{cyberfile, filester, gofile, kvs, pixeldrain, streamcash, xfs};
     let typed = match error {
         Error::GoFile(gofile::Error::RateLimited | gofile::Error::Throttled(_))
         | Error::Pixeldrain(pixeldrain::Error::RateLimited)
@@ -422,12 +453,16 @@ pub fn restriction(error: &Error) -> Option<Restriction> {
         Error::Pixeldrain(pixeldrain::Error::Blocked)
         | Error::Filester(filester::Error::Unavailable)
         | Error::Cyberfile(cyberfile::Error::Unavailable(_))
-        | Error::Xfs(xfs::Error::Unavailable(_)) => Some(Restriction::Unavailable),
-        Error::Cyberfile(cyberfile::Error::Private) => Some(Restriction::Private),
-        Error::Cyberfile(cyberfile::Error::Unsupported)
-        | Error::Xfs(xfs::Error::Unsupported | xfs::Error::Refused) => {
-            Some(Restriction::Unsupported)
+        | Error::Xfs(xfs::Error::Unavailable(_))
+        | Error::Kvs(kvs::Error::Unavailable(_))
+        | Error::Streamcash(streamcash::Error::Unavailable(_)) => Some(Restriction::Unavailable),
+        Error::Cyberfile(cyberfile::Error::Private) | Error::Kvs(kvs::Error::Private) => {
+            Some(Restriction::Private)
         }
+        Error::Cyberfile(cyberfile::Error::Unsupported)
+        | Error::Xfs(xfs::Error::Unsupported | xfs::Error::Refused)
+        | Error::Kvs(kvs::Error::Unsupported)
+        | Error::Streamcash(streamcash::Error::Unsupported) => Some(Restriction::Unsupported),
         Error::Xfs(xfs::Error::Premium) => Some(Restriction::Premium),
         _ => None,
     };

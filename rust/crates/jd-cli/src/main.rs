@@ -143,6 +143,10 @@ enum Error {
     #[error(transparent)]
     Xfs(#[from] jd_download::xfs::Error),
     #[error(transparent)]
+    Kvs(#[from] jd_download::kvs::Error),
+    #[error(transparent)]
+    Streamcash(#[from] jd_download::streamcash::Error),
+    #[error(transparent)]
     LegacyImport(#[from] jd_download::legacy_import::Error),
     #[error("{0}")]
     LegacyImportUsage(String),
@@ -305,6 +309,8 @@ async fn download(job: Download) -> Result<(), Error> {
         jd_download::filester::File::resolve(&url)?.get(&client, &HeaderMap::new())
     } else if jd_download::xfs::is_file(&url) {
         jd_download::xfs::File::resolve(&url, &token)?.get(&client, &HeaderMap::new())
+    } else if jd_download::kvs::is_file(&url) {
+        jd_download::kvs::File::resolve(&url, &token)?.get(&client, &HeaderMap::new())
     } else {
         client.get(url.as_str(), &HeaderMap::new())
     }
@@ -476,17 +482,33 @@ impl Error {
             Self::Cyberfile(Cyberfile::Private) => 69,
             Self::Cyberfile(Cyberfile::Captcha) => 70,
             Self::Cyberfile(Cyberfile::Partial(_)) => 71,
-            Self::Xfs(Xfs::Request) => 72,
-            Self::Xfs(Xfs::Invalid | Xfs::Unsupported) => 73,
-            Self::Xfs(Xfs::Missing) => 74,
+            Self::Xfs(Xfs::Request)
+            | Self::Kvs(jd_download::kvs::Error::Request | jd_download::kvs::Error::Cancelled)
+            | Self::Streamcash(
+                jd_download::streamcash::Error::Request | jd_download::streamcash::Error::Cancelled,
+            ) => 72,
+            Self::Xfs(Xfs::Invalid | Xfs::Unsupported)
+            | Self::Kvs(jd_download::kvs::Error::Invalid | jd_download::kvs::Error::Unsupported)
+            | Self::Streamcash(
+                jd_download::streamcash::Error::Invalid
+                | jd_download::streamcash::Error::Unsupported,
+            ) => 73,
+            Self::Xfs(Xfs::Missing)
+            | Self::Kvs(jd_download::kvs::Error::Missing)
+            | Self::Streamcash(jd_download::streamcash::Error::Missing) => 74,
             Self::Xfs(Xfs::Password) => 75,
             Self::Xfs(Xfs::Empty) => 76,
             Self::Xfs(Xfs::RateLimited(_)) => 77,
-            Self::Xfs(Xfs::Unavailable(_)) => 78,
+            Self::Xfs(Xfs::Unavailable(_))
+            | Self::Kvs(jd_download::kvs::Error::Unavailable(_))
+            | Self::Streamcash(jd_download::streamcash::Error::Unavailable(_)) => 78,
             Self::Xfs(Xfs::Limit) => 79,
             Self::Xfs(Xfs::Page) => 80,
-            Self::Xfs(Xfs::Premium | Xfs::Account) => 81,
-            Self::Xfs(Xfs::Captcha) => 82,
+            Self::Xfs(Xfs::Premium | Xfs::Account)
+            | Self::Kvs(jd_download::kvs::Error::Private) => 81,
+            Self::Xfs(Xfs::Captcha)
+            | Self::Kvs(jd_download::kvs::Error::Captcha)
+            | Self::Streamcash(jd_download::streamcash::Error::Captcha) => 82,
             Self::Xfs(Xfs::Partial(_)) => 83,
             Self::Xfs(Xfs::Refused) => 84,
             _ => 1,

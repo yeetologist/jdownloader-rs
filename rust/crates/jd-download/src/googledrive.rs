@@ -708,7 +708,7 @@ pub(crate) fn classify_html_error(status: u16, url: &Url, body: &str) -> Option<
 }
 
 fn rate_limit_error(body: &str) -> Error {
-    if body.contains("g-recaptcha") || body.contains("recaptcha") {
+    if crate::providers::detection::detect_html_challenge(429, None, None, body).is_some() {
         Error::Captcha
     } else {
         Error::RateLimited(DEFAULT_RATE_LIMIT_WAIT_SECS)

@@ -319,12 +319,7 @@ pub(crate) fn extract_timer(body: &str) -> Option<TimerInfo> {
 }
 
 pub(crate) fn has_captcha(body: &str) -> bool {
-    static CAPTCHA: OnceLock<Regex> = OnceLock::new();
-    re(
-        &CAPTCHA,
-        r#"(?i)id=["']captchaform["']|cf-turnstile|challenges\.cloudflare\.com/turnstile|g-recaptcha|google\.com/recaptcha/api|api\.recaptcha\.net|api\.adsc(?:apchta|aptcha)\.com"#,
-    )
-    .is_match(body)
+    crate::providers::detection::detect_html_challenge(200, None, None, body).is_some()
 }
 
 pub(crate) fn extract_download_url(body: &str) -> Option<Url> {

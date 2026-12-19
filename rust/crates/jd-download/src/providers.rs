@@ -1,5 +1,8 @@
 pub(crate) mod api_response;
 pub(crate) mod api_tree;
+pub mod detection;
+
+pub use detection::{Detection, DetectionKind};
 
 use crate::{
     collection::ProviderKind, cyberfile, filester, gofile, googledrive, grab, k2s, kvs, mediafire,

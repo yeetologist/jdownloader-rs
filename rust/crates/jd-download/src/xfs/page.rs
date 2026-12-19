@@ -422,7 +422,11 @@ fn limits(html: &str) -> Result<(), Error> {
 }
 
 pub(super) fn challenge(html: &str) -> bool {
-    rx!(r"(?i)challenge-platform|cf-chl|cf-browser-verification|Just a moment\.\.\.|cf-turnstile|challenges\.cloudflare\.com/turnstile").is_match(html)
+    crate::providers::detection::detect_page_challenge(0, None, html).is_some()
+        || matches!(
+            crate::providers::detection::detect_embedded_captcha(None, html),
+            Some(crate::providers::detection::DetectionKind::Turnstile)
+        )
 }
 
 pub(super) fn check_errors(site: &Site, status: u16, url: &str, html: &str) -> Result<(), Error> {
@@ -651,18 +655,7 @@ pub(super) fn official_form(html: &str) -> Option<FormData> {
 }
 
 pub(super) fn captcha(_site: &Site, form: &str, html: &str) -> bool {
-    let recaptcha_class = rx!(r#"class\s*=\s*['"][^'"]*g-recaptcha"#).is_match(form);
-    rxc!(r#"(?i)\$\.post\(\s*"/ddl""#).is_match(html)
-        || rx!(r"cf-turnstile|challenges\.cloudflare\.com/turnstile").is_match(form)
-        || rx!(r#"class\s*=\s*['"][^'"]*h-captcha|hcaptcha\.com/1/api\.js"#).is_match(form)
-        || recaptcha_class
-        || rx!(r#"data-sitekey=""#).is_match(form)
-        || html
-            .to_ascii_lowercase()
-            .contains(";background:#ccc;text-align")
-        || html.to_ascii_lowercase().contains("/captchas/")
-        || rx!(r"api\.recaptcha\.net|google\.com/recaptcha/api/").is_match(html)
-        || rx!(r"cf-turnstile|challenges\.cloudflare\.com/turnstile").is_match(html)
+    crate::providers::detection::detect_embedded_captcha(Some(form), html).is_some()
 }
 
 const DL: &str = r"(?:\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}|[A-Za-z0-9\-\.]*)(?::(?:\d+)?)?/(?:files|d|cgi\-bin/dl\.cgi|dl)/(?:\d+/)?[a-z0-9]+/";

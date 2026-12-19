@@ -12,7 +12,8 @@ fn looks_supported(url: &Url) -> bool {
 }
 
 fn is_challenge(page: &Page) -> bool {
-    page::challenge(&page.body) || page.body.contains("op=validate&gc_response=")
+    crate::providers::detection::detect_html_challenge(page.status, None, None, &page.body)
+        .is_some()
 }
 
 fn check_access(page: &Page) -> Result<(), Error> {

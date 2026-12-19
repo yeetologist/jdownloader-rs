@@ -177,8 +177,8 @@ fn session<'a, A: Api + ?Sized>(api: &'a A, cancel: Option<&'a CancelToken>) -> 
 }
 
 fn is_challenge(page: &Page) -> bool {
-    rx!(r"(?i)challenge-platform|cf-chl|cf-browser-verification|Just a moment\.\.\.|cf-turnstile")
-        .is_match(&page.body)
+    crate::providers::detection::detect_html_challenge(page.status, None, None, &page.body)
+        .is_some()
 }
 
 fn is_processing(body: &str) -> bool {

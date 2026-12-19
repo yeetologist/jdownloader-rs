@@ -848,10 +848,8 @@ pub(crate) fn classify_page_error(url: &Url, body: &str) -> Option<Error> {
             .unwrap_or(60);
         return Some(Error::Unavailable(secs.saturating_add(2)));
     }
-    let captcha_re = CAPTCHA_RE
-        .get_or_init(|| Regex::new(r#"(?is)<form\b[^>]*name\s*=\s*["']form_captcha["']"#).ok())
-        .as_ref()?;
-    if captcha_re.is_match(body) {
+    let _ = &CAPTCHA_RE;
+    if crate::providers::detection::detect_html_challenge(200, None, None, body).is_some() {
         return Some(Error::Captcha);
     }
     None

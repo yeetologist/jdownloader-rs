@@ -6,6 +6,7 @@ import {
   hasCapability,
   isValidResponseEnvelope,
   PROTOCOL_VERSION,
+  validateAttentionId,
   validateHttpUrl,
 } from "../src/protocol.ts";
 
@@ -69,4 +70,13 @@ test("buildRequest and isValidResponseEnvelope enforce protocol version and shap
     ),
     true
   );
+});
+
+test("validateAttentionId accepts job/link ids and rejects traversal or arbitrary commands", () => {
+  assert.equal(validateAttentionId("job:1"), true);
+  assert.equal(validateAttentionId("link:42"), true);
+  assert.equal(validateAttentionId("job:0"), false);
+  assert.equal(validateAttentionId("../etc/passwd"), false);
+  assert.equal(validateAttentionId("job:1;rm -rf /"), false);
+  assert.equal(validateAttentionId(""), false);
 });

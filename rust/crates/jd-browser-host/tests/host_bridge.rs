@@ -302,6 +302,8 @@ fn real_framed_round_trip_linkgrabber_and_media_intent() -> TestResult {
                 package: Some("Releases - example.org".to_owned()),
                 page_url: Some("https://example.test/index.html".to_owned()),
                 handoff: None,
+                attention_id: None,
+                job_id: None,
             },
         },
         RequestEnvelope {
@@ -314,20 +316,18 @@ fn real_framed_round_trip_linkgrabber_and_media_intent() -> TestResult {
                 package: None,
                 page_url: None,
                 handoff: None,
+                attention_id: None,
+                job_id: None,
             },
         },
-        RequestEnvelope {
-            version: PROTOCOL_VERSION,
-            id: "4-media-queue".to_owned(),
-            request: RequestOp::SubmitLinks {
-                items: vec![link("https://media.example.test/watch/clip.mp4", None)],
-                intent: Intent::Media,
-                target: Target::Queue,
-                package: None,
-                page_url: None,
-                handoff: None,
-            },
-        },
+        submit_req(
+            "4-media-queue",
+            vec![link("https://media.example.test/watch/clip.mp4", None)],
+            Intent::Media,
+            Target::Queue,
+            None,
+            None,
+        ),
         RequestEnvelope {
             version: PROTOCOL_VERSION,
             id: "5-remove".to_owned(),
@@ -393,6 +393,8 @@ fn handoff_req(
             target: Target::Queue,
             package: None,
             page_url: None,
+            attention_id: None,
+            job_id: None,
             handoff: Some(TransferHandoff {
                 browser_download_id: download_id,
                 confirmed,
@@ -618,6 +620,8 @@ fn media_intent_queues_through_the_media_pipeline_into_the_default_directory() -
             package: None,
             page_url: None,
             handoff: None,
+            attention_id: None,
+            job_id: None,
         },
     };
     let (ok, responses, stderr) = run_host_session(
@@ -725,6 +729,8 @@ fn framed_native_aliases_reuse_inbox_without_network() -> TestResult {
             package: None,
             page_url: None,
             handoff: None,
+            attention_id: None,
+            job_id: None,
             items: items
                 .iter()
                 .map(|(a, b)| link(if aliases { b } else { a }, None))
@@ -757,5 +763,148 @@ fn framed_native_aliases_reuse_inbox_without_network() -> TestResult {
         rows.iter()
             .all(|r| r["route"]["backend"] == "native" && r["meta"].is_null())
     );
+    Ok(())
+}
+
+fn submit_req(
+    id: &str,
+    items: Vec<SubmittedLink>,
+    intent: Intent,
+    target: Target,
+    package: Option<String>,
+    page_url: Option<String>,
+) -> RequestEnvelope {
+    RequestEnvelope {
+        version: PROTOCOL_VERSION,
+        id: id.to_owned(),
+        request: RequestOp::SubmitLinks {
+            items,
+            intent,
+            target,
+            package,
+            page_url,
+            handoff: None,
+            attention_id: None,
+            job_id: None,
+        },
+    }
+}
+
+fn seed_attention_state(state: &Path, out: &Path, cli: &Path) -> TestResult {
+    let add = Command::new(cli)
+        .arg("--state")
+        .arg(state)
+        .args([
+            "add",
+            "http://127.0.0.1:9/challenge.bin",
+            "--output",
+            out.to_str().ok_or("utf8")?,
+        ])
+        .output()?;
+    assert!(add.status.success());
+    let payload = serde_json::json!({
+        "version": 1,
+        "items": [{
+            "id": "job:1",
+            "subject": {"scope": "job", "id": 1},
+            "provider": "KatFile",
+            "host": "127.0.0.1",
+            "source_url": "http://127.0.0.1:9/challenge.bin",
+            "filename": "challenge.bin",
+            "detection": "turnstile",
+            "restriction": "captcha",
+            "workflow": "pending",
+            "reason": "Cloudflare Turnstile challenge",
+            "limitation": "Browser verification does not transfer authorization to Rust.",
+            "created_ms": 1000,
+            "updated_ms": 1000
+        }]
+    });
+    std::fs::write(state.join("attention.json"), payload.to_string())?;
+    Ok(())
+}
+
+fn env_req(id: &str, request: RequestOp) -> RequestEnvelope {
+    RequestEnvelope {
+        version: PROTOCOL_VERSION,
+        id: id.to_owned(),
+        request,
+    }
+}
+
+#[test]
+fn framed_attention_workflow_enforces_binding_confirmation_and_anti_replay() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let state = dir.path().join("state");
+    let cli = cli_binary()?;
+    seed_attention_state(&state, &dir.path().join("challenge.bin"), &cli)?;
+
+    let requests = vec![
+        env_req("att-1", RequestOp::AttentionList),
+        env_req("att-1", RequestOp::AttentionList),
+        env_req(
+            "att-unconfirmed",
+            RequestOp::AttentionNavigate {
+                attention_id: "job:1".to_owned(),
+                job_id: Some(1),
+                confirmed: false,
+            },
+        ),
+        env_req(
+            "att-cross-job",
+            RequestOp::AttentionNavigate {
+                attention_id: "job:1".to_owned(),
+                job_id: Some(99),
+                confirmed: true,
+            },
+        ),
+        env_req(
+            "att-nav-ok",
+            RequestOp::AttentionNavigate {
+                attention_id: "job:1".to_owned(),
+                job_id: Some(1),
+                confirmed: true,
+            },
+        ),
+        env_req(
+            "att-retry-ok",
+            RequestOp::AttentionRetry {
+                attention_id: "job:1".to_owned(),
+                job_id: Some(1),
+                confirmed: true,
+            },
+        ),
+    ];
+
+    let (success, responses, stderr) =
+        run_host_session(&state, &cli, &[DEFAULT_FIREFOX_EXTENSION_ID], &requests)?;
+    assert!(success, "{stderr}");
+    assert_eq!(responses.len(), 6);
+    assert!(matches!(&responses[0].payload, ResponsePayload::Attention(rep) if rep.pending == 1));
+    assert!(matches!(
+        &responses[1].payload,
+        ResponsePayload::Error {
+            code: ErrorCode::ReplayDetected,
+            ..
+        }
+    ));
+    assert!(matches!(
+        &responses[2].payload,
+        ResponsePayload::Error {
+            code: ErrorCode::HandoffUnconfirmed,
+            ..
+        }
+    ));
+    assert!(matches!(
+        &responses[3].payload,
+        ResponsePayload::Error {
+            code: ErrorCode::CrossJobMismatch,
+            ..
+        }
+    ));
+    assert!(
+        matches!(&responses[4].payload, ResponsePayload::Navigation(nav) if nav.attention_id == "job:1" && nav.job_id == Some(1))
+    );
+    assert!(matches!(&responses[5].payload, ResponsePayload::Controlled(ctrl) if ctrl.applied));
     Ok(())
 }

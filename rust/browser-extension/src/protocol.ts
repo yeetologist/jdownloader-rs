@@ -14,7 +14,8 @@ export type Capability =
   | "daemon_control"
   | "job_control"
   | "media_pipeline"
-  | "transfer_handoff";
+  | "transfer_handoff"
+  | "attention_workflow";
 
 export type ErrorCode =
   | "invalid_request"
@@ -22,6 +23,8 @@ export type ErrorCode =
   | "unauthorized_caller"
   | "capability_unavailable"
   | "handoff_unconfirmed"
+  | "replay_detected"
+  | "cross_job_mismatch"
   | "host_unavailable"
   | "command_failed";
 
@@ -64,8 +67,23 @@ export type RequestOp =
       package?: string;
       page_url?: string;
       handoff?: TransferHandoff;
+      attention_id?: string;
+      job_id?: number;
     }
-  | { op: "control"; command: ControlAction };
+  | { op: "control"; command: ControlAction }
+  | { op: "attention_list" }
+  | {
+      op: "attention_navigate";
+      attention_id: string;
+      job_id?: number;
+      confirmed: boolean;
+    }
+  | {
+      op: "attention_retry";
+      attention_id: string;
+      job_id?: number;
+      confirmed: boolean;
+    };
 
 export interface RequestEnvelope {
   version: number;
@@ -113,11 +131,39 @@ export interface ControlOutcome {
   message: string;
 }
 
+export interface AttentionEntry {
+  id: string;
+  job_id?: number;
+  provider: string;
+  source_url: string;
+  detection: string;
+  workflow: string;
+  reason: string;
+  limitation?: string;
+  retry_after_ms?: number;
+}
+
+export interface AttentionReport {
+  pending: number;
+  downloads: number;
+  links: number;
+  items: AttentionEntry[];
+}
+
+export interface NavigationTarget {
+  attention_id: string;
+  job_id?: number;
+  url: string;
+  limitation?: string;
+}
+
 export type ResponsePayload =
   | { kind: "pong"; host_version: string; capabilities: Capabilities }
   | ({ kind: "submitted" } & SubmitOutcome)
   | ({ kind: "status" } & StatusReport)
   | ({ kind: "controlled" } & ControlOutcome)
+  | ({ kind: "attention" } & AttentionReport)
+  | ({ kind: "navigation" } & NavigationTarget)
   | { kind: "error"; code: ErrorCode; message: string };
 
 export interface ResponseEnvelope {
@@ -207,4 +253,8 @@ export function isValidResponseEnvelope(value: unknown): value is ResponseEnvelo
     candidate.payload !== null &&
     typeof (candidate.payload as Record<string, unknown>).kind === "string"
   );
+}
+
+export function validateAttentionId(raw: string): boolean {
+  return /^(?:job|link):[1-9][0-9]*$/.test(raw.trim());
 }

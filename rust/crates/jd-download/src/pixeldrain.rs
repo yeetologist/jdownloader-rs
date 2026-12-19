@@ -19,6 +19,9 @@ pub const DOMAINS: [&str; 7] = [
     "pixeldrain.dev",
 ];
 pub const ALT_DOMAIN: &str = "pixeldrain.eu.cc";
+pub const HOSTS: [&str; 8] = [
+    DOMAINS[0], DOMAINS[1], DOMAINS[2], DOMAINS[3], DOMAINS[4], DOMAINS[5], DOMAINS[6], ALT_DOMAIN,
+];
 const LIMIT: u64 = 8 << 20;
 const MAX_DEPTH: usize = 8;
 const MAX_FOLDERS: usize = 64;

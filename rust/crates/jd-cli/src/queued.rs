@@ -1520,8 +1520,9 @@ async fn grab_file(
             }
             Err(error) => {
                 batch.fail(url, &error);
+                let restriction = crate::diagnostics::restriction(&error);
                 partial.get_or_insert(error);
-                Ok::<_, Error>(vec![failed_folder(url, &batch)])
+                Ok::<_, Error>(vec![failed_folder(url, &batch, restriction)])
             }
         }
     });
@@ -1538,7 +1539,11 @@ async fn grab_file(
     gathered.failure.or(partial).map_or(Ok(()), Err)
 }
 
-fn failed_folder(url: &Url, batch: &crate::grabber::Batch) -> Collected {
+fn failed_folder(
+    url: &Url,
+    batch: &crate::grabber::Batch,
+    restriction: Option<jd_download::providers::Restriction>,
+) -> Collected {
     let mut meta = jd_download::linkmeta::Meta::listed(
         jd_download::collection::ProviderKind::detect(url).label(),
         None,
@@ -1547,6 +1552,7 @@ fn failed_folder(url: &Url, batch: &crate::grabber::Batch) -> Collected {
     .with_source(url);
     meta.availability = jd_download::linkmeta::Availability::Error;
     meta.reason = batch.failures.last().map(|f| f.reason.clone());
+    meta.restriction = restriction;
     Collected {
         url: url.clone(),
         folder: None,

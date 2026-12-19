@@ -1,3 +1,4 @@
+use jd_download::{collection::ProviderKind, providers};
 use serde::{Deserialize, Serialize};
 use url::Url;
 
@@ -15,6 +16,7 @@ pub enum RouteMode {
 pub enum RouteDecision {
     NativeGoFile,
     NativeBunkr,
+    NativeProvider,
     NativeDirect,
     MediaSite,
     MediaManifest,
@@ -35,35 +37,10 @@ impl RouteDecision {
     pub const fn uses_native_engine(self) -> bool {
         matches!(
             self,
-            Self::NativeGoFile | Self::NativeBunkr | Self::NativeDirect
+            Self::NativeGoFile | Self::NativeBunkr | Self::NativeProvider | Self::NativeDirect
         )
     }
 }
-
-const KNOWN_MEDIA_HOSTS: &[&str] = &[
-    "youtube.com",
-    "youtu.be",
-    "vimeo.com",
-    "twitch.tv",
-    "dailymotion.com",
-    "soundcloud.com",
-    "bandcamp.com",
-    "reddit.com",
-    "v.redd.it",
-    "tiktok.com",
-    "instagram.com",
-    "twitter.com",
-    "x.com",
-    "bilibili.com",
-    "nicovideo.jp",
-    "rumble.com",
-    "odysee.com",
-    "peertube.tv",
-    "nebula.tv",
-    "ted.com",
-    "bbc.co.uk",
-    "arte.tv",
-];
 
 const DIRECT_FILE_EXTENSIONS: &[&str] = &[
     ".zip", ".7z", ".rar", ".tar", ".gz", ".xz", ".bz2", ".zst", ".iso", ".img", ".exe", ".msi",
@@ -88,11 +65,8 @@ pub fn classify_url(url: &Url, mode: RouteMode) -> RouteDecision {
         }
         RouteMode::Auto => {}
     }
-    if is_gofile_host(url) {
-        return RouteDecision::NativeGoFile;
-    }
-    if is_bunkr_host(url) {
-        return RouteDecision::NativeBunkr;
+    if let Some(native) = native_route(url) {
+        return native;
     }
     if is_manifest_url(url) {
         return RouteDecision::MediaManifest;
@@ -110,42 +84,21 @@ pub fn classify_url(url: &Url, mode: RouteMode) -> RouteDecision {
 }
 
 fn classify_native_only(url: &Url) -> RouteDecision {
-    if is_gofile_host(url) {
-        RouteDecision::NativeGoFile
-    } else if is_bunkr_host(url) {
-        RouteDecision::NativeBunkr
-    } else {
-        RouteDecision::NativeDirect
-    }
+    native_route(url).unwrap_or(RouteDecision::NativeDirect)
 }
 
-fn host_matches(host: &str, domain: &str) -> bool {
-    host.eq_ignore_ascii_case(domain) || host.to_ascii_lowercase().ends_with(&format!(".{domain}"))
-}
-
-fn is_gofile_host(url: &Url) -> bool {
-    url.host_str().is_some_and(|h| host_matches(h, "gofile.io"))
-}
-
-fn is_bunkr_host(url: &Url) -> bool {
-    url.host_str().is_some_and(|h| {
-        let lower = h.to_ascii_lowercase();
-        lower == "bunkr.si"
-            || lower.ends_with(".bunkr.si")
-            || lower.starts_with("bunkr.")
-            || lower.contains(".bunkr.")
-            || lower.starts_with("bunkrr.")
-            || lower.contains(".bunkrr.")
-    })
+fn native_route(url: &Url) -> Option<RouteDecision> {
+    Some(
+        match url.host_str().and_then(providers::passive_provider)? {
+            ProviderKind::GoFile => RouteDecision::NativeGoFile,
+            ProviderKind::Bunkr => RouteDecision::NativeBunkr,
+            _ => RouteDecision::NativeProvider,
+        },
+    )
 }
 
 fn is_known_media_host(url: &Url) -> bool {
-    let Some(host) = url.host_str() else {
-        return false;
-    };
-    KNOWN_MEDIA_HOSTS
-        .iter()
-        .any(|domain| host_matches(host, domain))
+    url.host_str().is_some_and(providers::is_media_site)
 }
 
 #[must_use]

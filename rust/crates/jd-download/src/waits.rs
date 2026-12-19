@@ -375,15 +375,7 @@ impl Index {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Provider {
-    Direct,
-    Bunkr,
-    GoFile,
-    Pixeldrain,
-    Filester,
-    Cyberfile,
-}
+pub use crate::collection::ProviderKind as Provider;
 
 const fn mins(n: u64) -> Duration {
     Duration::from_mins(n)

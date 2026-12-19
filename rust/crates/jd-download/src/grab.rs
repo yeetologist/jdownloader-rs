@@ -206,7 +206,7 @@ fn bunkr_origin(url: &Url, host: &str) -> bool {
         && url.password().is_none()
 }
 
-const MIRRORS: [&str; 16] = [
+pub const MIRRORS: [&str; 16] = [
     "bunkr.cr",
     "bunkr.si",
     "bunkr.la",

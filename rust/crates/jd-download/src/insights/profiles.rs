@@ -1,4 +1,7 @@
-use crate::insights::{Provider, write_atomic};
+use crate::{
+    insights::{Provider, write_atomic},
+    providers,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     fmt, fs, io,
@@ -9,13 +12,16 @@ use url::Url;
 pub const FILE: &str = "speed-profiles.json";
 pub const VERSION: u8 = 1;
 pub const HARD_MAX_DOWNLOADS: usize = 40;
-pub const HARD_MAX_CHUNKS_DIRECT: usize = 20;
-pub const HARD_MAX_CHUNKS_GOFILE: usize = 3;
-pub const HARD_MAX_CHUNKS_BUNKR: usize = 1;
-pub const HARD_MAX_CHUNKS_PIXELDRAIN: usize = 1;
-pub const HARD_MAX_SIMULTAN_PIXELDRAIN: usize = 5;
-pub const HARD_MAX_CHUNKS_FILESTER: usize = 4;
-pub const HARD_MAX_CHUNKS_CYBERFILE: usize = crate::cyberfile::MAX_CHUNKS;
+pub const HARD_MAX_CHUNKS_DIRECT: usize = providers::DIRECT_MAX_CHUNKS;
+pub const HARD_MAX_CHUNKS_GOFILE: usize = providers::GOFILE.max_chunks;
+pub const HARD_MAX_CHUNKS_BUNKR: usize = providers::BUNKR.max_chunks;
+pub const HARD_MAX_CHUNKS_PIXELDRAIN: usize = providers::PIXELDRAIN.max_chunks;
+pub const HARD_MAX_SIMULTAN_PIXELDRAIN: usize = match providers::PIXELDRAIN.max_simultaneous {
+    Some(limit) => limit,
+    None => HARD_MAX_DOWNLOADS,
+};
+pub const HARD_MAX_CHUNKS_FILESTER: usize = providers::FILESTER.max_chunks;
+pub const HARD_MAX_CHUNKS_CYBERFILE: usize = providers::CYBERFILE.max_chunks;
 const MAX_PROFILES: usize = 64;
 const MAX_HOST_RULES: usize = 128;
 const MAX_FILE_BYTES: u64 = 256 * 1024;

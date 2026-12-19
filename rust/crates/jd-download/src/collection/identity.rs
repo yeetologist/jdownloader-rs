@@ -1,4 +1,4 @@
-use crate::{cyberfile, filester, pixeldrain};
+use crate::{pixeldrain, providers};
 use serde::Serialize;
 use std::collections::HashMap;
 use url::Url;
@@ -104,16 +104,10 @@ pub fn normalized_url(url: &Url) -> String {
 
 #[must_use]
 pub fn provider_id(url: &Url) -> Option<String> {
-    if pixeldrain::is_file(url) || pixeldrain::is_filesystem_file(url) {
-        return pixeldrain::link_id(url);
-    }
-    if filester::is_file(url) {
-        return filester::link_id(url);
-    }
-    if cyberfile::is_file(url) {
-        return cyberfile::link_id(url);
-    }
-    None
+    let route = providers::classify(url);
+    (route.backend == providers::Backend::Native && route.kind == providers::LinkKind::File)
+        .then_some(route.id)
+        .flatten()
 }
 
 #[must_use]

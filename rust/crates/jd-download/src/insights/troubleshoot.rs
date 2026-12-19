@@ -114,6 +114,8 @@ pub struct TroubleshootItem {
     pub cooldown_until_ms: Option<u64>,
     pub retries: u32,
     pub actions: Vec<ActionKind>,
+    #[serde(default)]
+    pub routing: String,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -151,18 +153,13 @@ pub fn load_waits(root: &Path) -> Result<Vec<WaitEntry>, Error> {
     Ok(doc.entries)
 }
 
-#[must_use]
-pub fn build_summary(
-    jobs: &[Job],
-    diagnostics: &[DiagnosticEntry],
-    waits: &[WaitEntry],
-    now_ms: u64,
-) -> TroubleshootSummary {
-    let mut latest_diag: HashMap<u64, &DiagnosticEntry> = HashMap::new();
-    for entry in diagnostics {
-        latest_diag.insert(entry.job_id, entry);
-    }
+type WaitIndex<'a> = (
+    HashMap<u64, &'a WaitEntry>,
+    HashMap<String, &'a WaitEntry>,
+    Vec<HostCooldown>,
+);
 
+fn index_waits(waits: &[WaitEntry], now_ms: u64) -> WaitIndex<'_> {
     let mut job_waits: HashMap<u64, &WaitEntry> = HashMap::new();
     let mut host_waits: HashMap<String, &WaitEntry> = HashMap::new();
     let mut host_cooldowns = Vec::new();
@@ -191,6 +188,22 @@ pub fn build_summary(
         }
     }
     host_cooldowns.sort_by(|a, b| a.host.cmp(&b.host));
+    (job_waits, host_waits, host_cooldowns)
+}
+
+#[must_use]
+pub fn build_summary(
+    jobs: &[Job],
+    diagnostics: &[DiagnosticEntry],
+    waits: &[WaitEntry],
+    now_ms: u64,
+) -> TroubleshootSummary {
+    let mut latest_diag: HashMap<u64, &DiagnosticEntry> = HashMap::new();
+    for entry in diagnostics {
+        latest_diag.insert(entry.job_id, entry);
+    }
+
+    let (job_waits, host_waits, host_cooldowns) = index_waits(waits, now_ms);
 
     let mut items = Vec::new();
     for job in jobs {
@@ -258,6 +271,10 @@ pub fn build_summary(
             cooldown_until_ms: until_ms,
             retries,
             actions,
+            routing: url::Url::parse(&job.url).map_or_else(
+                |_| String::new(),
+                |u| crate::providers::classify(&u).explain(),
+            ),
         });
     }
 

@@ -45,16 +45,11 @@ fn host(url: &str) -> Option<String> {
 }
 
 fn provider(url: &Url) -> Provider {
-    if jd_download::grab::is_file_page(url) {
-        Provider::Bunkr
-    } else if gofile::is_entry(url).unwrap_or(false) {
-        Provider::GoFile
-    } else if pixeldrain::is_entry(url) {
-        Provider::Pixeldrain
-    } else if filester::is_file(url) {
-        Provider::Filester
-    } else if jd_download::cyberfile::is_file(url) {
-        Provider::Cyberfile
+    let route = jd_download::providers::classify(url);
+    if route.backend == jd_download::providers::Backend::Native
+        && route.kind == jd_download::providers::LinkKind::File
+    {
+        route.provider
     } else {
         Provider::Direct
     }

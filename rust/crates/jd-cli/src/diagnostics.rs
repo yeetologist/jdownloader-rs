@@ -2,7 +2,7 @@ use crate::Error;
 use http::StatusCode;
 use jd_download::{
     backoff, catalog::State, checkpoint::JobId, contentrange, destination, integrity, probe,
-    rangeget, reconcile, segments,
+    providers::Restriction, rangeget, reconcile, segments,
 };
 use std::{
     fmt, fs,
@@ -383,6 +383,31 @@ impl Failure {
             _ => Self::new(Category::Interrupted, "-"),
         }
     }
+}
+
+#[must_use]
+pub fn restriction(error: &Error) -> Option<Restriction> {
+    use jd_download::{cyberfile, filester, gofile, pixeldrain};
+    let typed = match error {
+        Error::GoFile(gofile::Error::RateLimited | gofile::Error::Throttled(_))
+        | Error::Pixeldrain(pixeldrain::Error::RateLimited)
+        | Error::Filester(filester::Error::RateLimited) => Some(Restriction::RateLimited),
+        Error::Pixeldrain(pixeldrain::Error::Blocked)
+        | Error::Filester(filester::Error::Unavailable)
+        | Error::Cyberfile(cyberfile::Error::Unavailable(_)) => Some(Restriction::Unavailable),
+        Error::Cyberfile(cyberfile::Error::Private) => Some(Restriction::Private),
+        Error::Cyberfile(cyberfile::Error::Unsupported) => Some(Restriction::Unsupported),
+        _ => None,
+    };
+    typed.or_else(|| match Failure::classify(error).category {
+        Category::Password => Some(Restriction::Password),
+        Category::Captcha => Some(Restriction::Captcha),
+        Category::Account => Some(Restriction::Account),
+        Category::RateLimited => Some(Restriction::RateLimited),
+        Category::NotFound => Some(Restriction::Removed),
+        Category::Denied => Some(Restriction::Private),
+        _ => None,
+    })
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

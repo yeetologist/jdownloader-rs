@@ -62,7 +62,15 @@ fn key(url: &Url) -> String {
         return id;
     }
     let raw = url.as_str();
-    if matches!(url.host_str(), Some("bunkr.cr" | "gofile.io")) && url.path().len() > 1 {
+    if matches!(
+        url.host_str()
+            .and_then(jd_download::providers::host_provider),
+        Some(
+            jd_download::collection::ProviderKind::Bunkr
+                | jd_download::collection::ProviderKind::GoFile
+        )
+    ) && url.path().len() > 1
+    {
         raw.trim_end_matches('/').to_owned()
     } else {
         raw.to_owned()
@@ -170,7 +178,7 @@ pub fn gather<E, T: Item>(
             Ok(items) => {
                 out.summary.pages += 1;
                 for item in items {
-                    if seen.insert(key(item.url())) {
+                    if item.url() == &url || seen.insert(key(item.url())) {
                         out.summary.count(kind(item.url()));
                         out.urls.push(item);
                     } else {

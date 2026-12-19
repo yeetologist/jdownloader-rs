@@ -270,6 +270,24 @@ struct Row {
     url: String,
     folder: Option<String>,
     meta: Option<Meta>,
+    route: Route,
+}
+
+#[derive(Serialize)]
+struct Route {
+    #[serde(flatten)]
+    route: jd_download::providers::Route,
+    explain: String,
+}
+
+impl Route {
+    fn of(url: &Url) -> Self {
+        let route = jd_download::providers::classify(url);
+        Self {
+            explain: route.explain(),
+            route,
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -297,6 +315,7 @@ pub(crate) async fn links_json(root: &Path) -> Result {
         .zip(folders)
         .map(|((id, url), folder)| Row {
             id,
+            route: Route::of(&url),
             meta: metas.remove(url.as_str()),
             url: url.into(),
             folder: folder.and_then(|f| f.to_str().map(str::to_owned)),

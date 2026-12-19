@@ -40,6 +40,7 @@ pub mod pixeldrain;
 pub mod plugin;
 pub mod probe;
 pub mod progress;
+pub mod providers;
 pub mod publish;
 pub mod queue;
 pub mod rangeget;

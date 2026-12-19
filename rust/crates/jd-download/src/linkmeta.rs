@@ -95,6 +95,8 @@ pub struct Meta {
     pub discovered_ms: u64,
     pub checked_ms: Option<u64>,
     pub media: Option<Media>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub restriction: Option<crate::providers::Restriction>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

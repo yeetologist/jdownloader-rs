@@ -186,6 +186,8 @@ impl Guest {
     }
 }
 
+pub const DOMAINS: [&str; 1] = ["gofile.io"];
+
 fn identifier(s: &str) -> bool {
     (1..=128).contains(&s.len())
         && s.bytes()
@@ -194,7 +196,7 @@ fn identifier(s: &str) -> bool {
 
 fn path(url: &Url) -> Option<&str> {
     (url.scheme() == "https"
-        && url.host_str() == Some("gofile.io")
+        && url.host_str() == Some(DOMAINS[0])
         && url.port().is_none()
         && url.username().is_empty()
         && url.password().is_none()
@@ -227,8 +229,14 @@ fn split_entry(url: &Url) -> Result<(&str, &str), Error> {
     }
 }
 
+#[must_use]
+pub fn entry_id(url: &Url) -> Option<String> {
+    let (code, id) = split_entry(url).ok()?;
+    Some(format!("gofile:{code}/{id}"))
+}
+
 pub fn is_entry(url: &Url) -> Result<bool, Error> {
-    if url.host_str() != Some("gofile.io") {
+    if url.host_str() != Some(DOMAINS[0]) {
         return Ok(false);
     }
     split_entry(url).map(|_| true)

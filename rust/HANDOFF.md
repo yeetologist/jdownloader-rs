@@ -1,3 +1,7 @@
+# Checkpoint — 2026-12-19 (Needs attention workflow)
+
+`feature/verification-center` (from `14aee660`, local only, not promoted): consolidated typed restriction/challenge detection (`jd_download::providers::detection`), persistent non-sensitive Needs attention store (`STATE/attention.json`) with active slot release and expiry, validated transactional manual browser completion (`jd_download::manual_import`, `jd-cli attention complete`), bound Native Messaging navigation/retry with anti-replay and zero manifest privilege expansion (`jd-browser-host`, `rust/browser-extension`), and shared inline Needs attention indicators/actions in existing desktop Downloads, LinkGrabber and Diagnostics views (no new tab). See [Needs attention evidence](evidence/needs-attention.md).
+
 # Checkpoint — 2026-12-19 (provider integration)
 
 `families/integration-2jAsnFPf` stages the reviewed provider tips, not promoted. [Integration evidence](evidence/provider-integration.md) supersedes individual tip notes for diagnostics, waits, variants, scoped HLS, partial crawls and support limits. Single Ctrl+Enter, cancellation, selection, queue and synthetic recovery exercised in debug and release. Await user review.

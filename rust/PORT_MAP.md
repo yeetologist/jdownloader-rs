@@ -1,5 +1,7 @@
 # JDownloader migration checkpoint
 
+[Needs attention](evidence/needs-attention.md): `LinkCrawler`, `DownloadWatchDog`, `PluginForHost`, `XFileSharingProBasic.handleCaptcha`, `DoodstreamCom`, `KatfileCom`, `CloudflareTurnstileChallenge`, `antiDDoSForHost` → `jd-download::{providers::detection, attention, manual_import}`, `jd-cli::attention`, `jd-browser-host` bound navigation/retry, and inline desktop Downloads/LinkGrabber/Diagnostics integration. Synthetic offline contracts and mock framed browser tests; not a Java UI gate or automated solver.
+
 [Provider integration](evidence/provider-integration.md): `LinkCrawler`, `LinkCollector` and the approved host/crawler overrides → `jd-download::providers`, `jd-cli::queued`, `transfer`, `jd-media::ffmpeg` and the existing LinkGrabber. Original cases, synthetic recovery and inherited landing evidence are separate.
 
 [Daily insights](evidence/daily-insights.md): `DiskSpaceManager`, `GeneralSettings`, `DomainRule`, `CleanAfterDownloadAction`, `DownloadWatchDog` and host plugin hard caps → native `jd-download::insights`, `jd-cli` (`history`, `profile`, `disk`, `troubleshoot`) and desktop History, Diagnostics/Disk and Speed/Host Profile panels. Synthetic loopback and 10k history checks; not a Java UI gate.

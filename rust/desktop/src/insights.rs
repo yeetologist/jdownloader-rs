@@ -162,6 +162,8 @@ pub struct TroubleshootItemDto {
     pub retries: u32,
     #[serde(default)]
     pub actions: Vec<String>,
+    #[serde(default)]
+    pub routing: String,
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, Deserialize)]

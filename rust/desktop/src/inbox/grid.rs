@@ -250,6 +250,9 @@ pub(crate) fn is_folder_link(name: &str, info: Option<&Info>) -> bool {
     if info.is_some_and(Info::is_folder) {
         return true;
     }
+    if let Some(container) = info.and_then(Info::route_container) {
+        return container;
+    }
     let (host, path) = name.split_once('/').unwrap_or((name, ""));
     let host = host.strip_prefix("www.").unwrap_or(host);
     let segments: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();

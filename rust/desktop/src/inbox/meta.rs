@@ -35,6 +35,16 @@ pub(crate) struct Media {
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(default)]
+pub(crate) struct Route {
+    pub provider: String,
+    pub kind: String,
+    pub backend: String,
+    pub id: Option<String>,
+    pub explain: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
 pub(crate) struct Info {
     pub name: Option<String>,
     pub size: Option<u64>,
@@ -51,6 +61,9 @@ pub(crate) struct Info {
     pub discovered_ms: u64,
     pub checked_ms: Option<u64>,
     pub media: Option<Media>,
+    pub restriction: Option<String>,
+    #[serde(skip)]
+    pub route: Option<Route>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -78,6 +91,10 @@ impl Info {
     pub(crate) fn is_folder(&self) -> bool {
         self.name.is_none() && self.source.is_some() && !self.is_media()
     }
+
+    pub(crate) fn route_container(&self) -> Option<bool> {
+        self.route.as_ref().map(|r| r.kind == "container")
+    }
 }
 
 #[derive(Deserialize)]
@@ -88,6 +105,8 @@ struct Row {
     folder: Option<String>,
     #[serde(default)]
     meta: Option<Info>,
+    #[serde(default)]
+    route: Option<Route>,
 }
 
 #[derive(Deserialize)]
@@ -147,6 +166,7 @@ pub(crate) fn load(raw: &str, data: &mut Data) -> Result<(), Error> {
         if info.folder.is_none() {
             info.folder = row.folder;
         }
+        info.route = row.route;
         if info != Info::default() {
             data.info.insert(row.id, info);
         }
@@ -211,6 +231,28 @@ mod tests {
         assert!(load(r#"{"version":2,"links":[]}"#, &mut Data::default()).is_err());
         let unordered = r#"{"version":1,"links":[{"id":2,"url":"https://a.test/a"},{"id":1,"url":"https://a.test/b"}]}"#;
         assert!(load(unordered, &mut Data::default()).is_err());
+    }
+
+    #[test]
+    fn cli_routes_mark_alias_folders_and_typed_restrictions() {
+        use crate::inbox::grid::is_folder_link;
+        let raw = r#"{"version":1,"links":[{"id":1,"url":"https://pixeldrain.net/l/List1234","route":{"provider":"pixeldrain","kind":"container","backend":"native","id":"pixeldrain.com://list/List1234","explain":"Native Pixeldrain folder or album"}},{"id":2,"url":"https://filester.si/d/Abc1234","route":{"provider":"filester","kind":"file","backend":"native","id":"filester.me://Abc1234","explain":"Native Filester file"}},{"id":3,"url":"https://cyberfile.me/folder/0123456789abcdef0123456789abcdef","meta":{"provider":"cyberfile","availability":"error","reason":"CyberFile file or folder not found","source":"https://cyberfile.me/folder/0123456789abcdef0123456789abcdef","restriction":"removed"},"route":{"provider":"cyberfile","kind":"container","backend":"native","explain":"Native CyberFile folder or album"}},{"id":4,"url":"https://files.example.test/d/Synth01"}]}"#;
+        let mut data = Data::default();
+        load(raw, &mut data).unwrap();
+        let folder =
+            |i: usize| is_folder_link(&data.links[i].name, data.info.get(&data.links[i].id));
+        assert!(!is_folder_link(&data.links[0].name, None));
+        assert!(folder(0));
+        assert!(!folder(1));
+        assert!(folder(2));
+        assert!(!folder(3));
+        assert_eq!(data.info[&3].restriction.as_deref(), Some("removed"));
+        assert_eq!(data.info[&3].state(), State::Failed);
+        assert_eq!(
+            data.info[&1].route.as_ref().map(|r| r.explain.as_str()),
+            Some("Native Pixeldrain folder or album")
+        );
+        assert!(!data.info.contains_key(&4));
     }
 
     #[test]

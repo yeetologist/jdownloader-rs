@@ -257,7 +257,15 @@ fn troubleshoot_card(item: &TroubleshootItemDto) -> Element<'_, Message> {
         .size(13)
         .font(BOLD),
         text(&item.meaningful_cause).size(13),
-        text(format!("Source (sanitized): {}", item.sanitized_source)).size(12),
+        text(if item.routing.is_empty() {
+            format!("Source (sanitized): {}", item.sanitized_source)
+        } else {
+            format!(
+                "Source (sanitized): {} · {}",
+                item.sanitized_source, item.routing
+            )
+        })
+        .size(12),
     ]
     .spacing(3)
     .width(Fill);

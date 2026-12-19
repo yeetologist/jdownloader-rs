@@ -603,6 +603,12 @@ impl App {
             if let Some(reason) = &info.reason {
                 lines.push(format!("Status: {reason}"));
             }
+            if let Some(restriction) = &info.restriction {
+                lines.push(format!("Restriction: {}", restriction.replace('_', " ")));
+            }
+            if let Some(route) = &info.route {
+                lines.push(format!("Route: {}", route.explain));
+            }
         }
         let body = column(lines.into_iter().map(|l| text(l).size(12).into())).spacing(2);
         Some(

@@ -35,6 +35,7 @@ pub mod lifecycle;
 pub mod linkmeta;
 pub mod live_queue;
 pub mod local;
+pub mod manual_import;
 pub mod mediafire;
 pub mod metadata;
 pub mod mirrors;

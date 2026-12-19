@@ -1,11 +1,13 @@
 use crate::{Error, diagnostics};
 use jd_download::{
     attention::{
-        self, AttentionItem, AttentionStore, AttentionSummary, Decision, NewAttention, Subject,
-        WorkflowState, now_ms,
+        self, AttentionItem, AttentionStore, AttentionSummary, Decision, ManualImportRecord,
+        NewAttention, Subject, VerificationLevel, WorkflowState, now_ms,
     },
     catalog::{Catalog, Job, State},
     checkpoint::JobId,
+    manual_import::{self, ImportRequest, TrustedDigest},
+    packages::Packages,
     providers::{self, Detection},
     waits::{self, Waits},
 };
@@ -286,32 +288,220 @@ async fn apply_decision(root: &Path, id: &str, decision: Decision, json: bool) -
     Ok(())
 }
 
+#[derive(Serialize)]
+struct CompletePayload {
+    job_id: u64,
+    published_path: String,
+    bytes: u64,
+    sha256: String,
+    verification: VerificationLevel,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    digest_algorithm: Option<String>,
+    extracted: bool,
+}
+
+fn parse_job_ref(raw: &str) -> Result<u64> {
+    let digits = raw.strip_prefix("job:").unwrap_or(raw);
+    digits
+        .parse::<u64>()
+        .ok()
+        .filter(|&v| v > 0)
+        .ok_or(Error::Usage)
+}
+
+fn cleanup_partials(root: &Path, job_id: u64, output: &Path) {
+    let dir = root.join(job_id.to_string());
+    if dir.exists() {
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    let mut part = output.as_os_str().to_os_string();
+    part.push(".part");
+    let part_path = std::path::PathBuf::from(part);
+    if part_path.is_file() {
+        let _ = std::fs::remove_file(part_path);
+    }
+}
+
+async fn complete_job(
+    root: &Path,
+    raw_job: &str,
+    source_path: &Path,
+    confirmed: bool,
+    extract: bool,
+    json: bool,
+) -> Result {
+    let job_id = parse_job_ref(raw_job)?;
+    let catalog = Catalog::open(&root.join("catalog.db")).await?;
+    let job = catalog
+        .list()
+        .await?
+        .into_iter()
+        .find(|j| j.id == JobId(job_id))
+        .ok_or_else(|| std::io::Error::other(format!("unknown job {job_id}")))?;
+    if job.state == State::Completed {
+        return Err(Error::Conflict("job is already completed"));
+    }
+    if job.state == State::Running {
+        return Err(Error::QueueBusy);
+    }
+    if job.state == State::Cancelled {
+        return Err(Error::Conflict(
+            "cancelled job cannot be manually completed",
+        ));
+    }
+
+    let store = attention::load(root)?;
+    let att = store.find(&Subject::Job(job_id).attention_id()).cloned();
+    let expected_size = att.as_ref().and_then(|a| a.expected_size);
+    let trusted_digest = job
+        .digest
+        .as_ref()
+        .and_then(|d| TrustedDigest::from_hex(&d.to_string()))
+        .or_else(|| {
+            att.as_ref()
+                .and_then(|a| a.expected_sha256.as_deref())
+                .and_then(TrustedDigest::from_hex)
+        })
+        .or_else(|| {
+            att.as_ref()
+                .and_then(|a| a.expected_md5.as_deref())
+                .and_then(TrustedDigest::from_hex)
+        });
+
+    let outcome = manual_import::import_file(&ImportRequest {
+        source: source_path,
+        destination: &job.output,
+        expected_size,
+        trusted_digest,
+        confirmed,
+    })?;
+
+    if job.state != State::Queued {
+        catalog.transition(job.id, job.state, State::Queued).await?;
+    }
+    catalog
+        .transition(job.id, State::Queued, State::Running)
+        .await?;
+    catalog
+        .transition(job.id, State::Running, State::Completed)
+        .await?;
+
+    cleanup_partials(root, job_id, &job.output);
+    let _ = crate::existing::clear(root, job.id);
+    let _ = Waits::update(root, |list| list.clear_job(job_id));
+    let root_owned = root.to_path_buf();
+    let job_owned = job.clone();
+    let _ = tokio::task::spawn_blocking(move || {
+        crate::insights::record_finished(&root_owned, &job_owned, State::Completed);
+    })
+    .await;
+
+    let completed_ms = now_ms();
+    let published_name = outcome
+        .published_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("")
+        .to_owned();
+    let record = ManualImportRecord {
+        verification: outcome.verification,
+        bytes: outcome.bytes,
+        digest_algorithm: outcome.digest_algorithm.clone(),
+        published_name,
+        completed_ms,
+    };
+    let _ = attention::mark_manually_completed(root, job_id, record, completed_ms)?;
+
+    let should_extract = extract
+        || crate::collection::extraction_pref(root, job_id)
+            .await
+            .unwrap_or(false);
+    if should_extract {
+        let package = package_name_for_job(root, job.id).await;
+        crate::extraction::completed(root, &outcome.published_path, &package, &job.url);
+    }
+    print_complete_outcome(job_id, &outcome, should_extract, json)
+}
+
+async fn package_name_for_job(root: &Path, job_id: JobId) -> String {
+    let Ok(packages) = Packages::open(&root.join("packages.db")).await else {
+        return String::new();
+    };
+    let Ok(bindings) = packages.assignments().await else {
+        return String::new();
+    };
+    bindings
+        .get(&job_id)
+        .map_or_else(String::new, |pkg| pkg.name.clone())
+}
+
+fn print_complete_outcome(
+    job_id: u64,
+    outcome: &manual_import::ImportOutcome,
+    extracted: bool,
+    json: bool,
+) -> Result {
+    if json {
+        let payload = CompletePayload {
+            job_id,
+            published_path: outcome.published_path.display().to_string(),
+            bytes: outcome.bytes,
+            sha256: outcome.sha256.clone(),
+            verification: outcome.verification,
+            digest_algorithm: outcome.digest_algorithm.clone(),
+            extracted,
+        };
+        println!(
+            "{}",
+            serde_json::to_string(&payload).map_err(|e| std::io::Error::other(e.to_string()))?
+        );
+    } else {
+        let status = match outcome.verification {
+            VerificationLevel::DigestVerified => "verified",
+            VerificationLevel::ManuallyConfirmed => "manually_confirmed",
+        };
+        println!(
+            "{} Completed {} {} {}",
+            job_id,
+            status,
+            outcome.bytes,
+            outcome.published_path.display()
+        );
+    }
+    Ok(())
+}
+
 pub async fn run(root: &Path, args: &[OsString]) -> Result {
     let mut json = false;
     let mut include_resolved = false;
+    let mut confirmed = false;
+    let mut extract = false;
     let mut scope = ScopeFilter::All;
-    let mut positional: Vec<&str> = Vec::new();
+    let mut positional: Vec<&OsString> = Vec::new();
     let mut i = 0_usize;
     while i < args.len() {
-        let token = parse_text(args.get(i))?;
-        match token {
-            "--json" => json = true,
-            "--include-resolved" => include_resolved = true,
-            "--scope" => {
+        let raw = args.get(i).ok_or(Error::Usage)?;
+        match raw.to_str() {
+            Some("--json") => json = true,
+            Some("--include-resolved") => include_resolved = true,
+            Some("--confirm") => confirmed = true,
+            Some("--extract") => extract = true,
+            Some("--scope") => {
                 i += 1;
                 scope = parse_scope(parse_text(args.get(i))?)?;
             }
-            other => positional.push(other),
+            _ => positional.push(raw),
         }
         i += 1;
     }
 
-    match positional.as_slice() {
-        [] | ["list"] => {
+    let cmd = positional.first().and_then(|s| s.to_str());
+    match (cmd, positional.len()) {
+        (None | Some("list"), 0 | 1) => {
             let store = attention::list(root, now_ms())?;
             print_list(&store, scope, include_resolved, json)
         }
-        ["expire"] => {
+        (Some("expire"), 1) => {
             let count = attention::expire(root, now_ms())?;
             if json {
                 println!("{{\"expired\":{count}}}");
@@ -320,11 +510,56 @@ pub async fn run(root: &Path, args: &[OsString]) -> Result {
             }
             Ok(())
         }
-        ["review", id] => apply_decision(root, id, Decision::Review, json).await,
-        ["skip", id] => apply_decision(root, id, Decision::Skip, json).await,
-        ["cancel", id] => apply_decision(root, id, Decision::Cancel, json).await,
-        ["retry", id] => apply_decision(root, id, Decision::Retry, json).await,
-        ["open-url", id] => apply_decision(root, id, Decision::OpenBrowser, json).await,
+        (Some("review"), 2) => {
+            apply_decision(
+                root,
+                parse_text(positional.get(1).copied())?,
+                Decision::Review,
+                json,
+            )
+            .await
+        }
+        (Some("skip"), 2) => {
+            apply_decision(
+                root,
+                parse_text(positional.get(1).copied())?,
+                Decision::Skip,
+                json,
+            )
+            .await
+        }
+        (Some("cancel"), 2) => {
+            apply_decision(
+                root,
+                parse_text(positional.get(1).copied())?,
+                Decision::Cancel,
+                json,
+            )
+            .await
+        }
+        (Some("retry"), 2) => {
+            apply_decision(
+                root,
+                parse_text(positional.get(1).copied())?,
+                Decision::Retry,
+                json,
+            )
+            .await
+        }
+        (Some("open-url"), 2) => {
+            apply_decision(
+                root,
+                parse_text(positional.get(1).copied())?,
+                Decision::OpenBrowser,
+                json,
+            )
+            .await
+        }
+        (Some("complete"), 3) => {
+            let job = parse_text(positional.get(1).copied())?;
+            let path = Path::new(positional[2]);
+            complete_job(root, job, path, confirmed, extract, json).await
+        }
         _ => Err(Error::Usage),
     }
 }

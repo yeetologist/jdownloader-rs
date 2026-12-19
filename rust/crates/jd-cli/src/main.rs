@@ -125,6 +125,8 @@ enum Error {
     Conflicts(#[from] jd_download::conflicts::Error),
     #[error(transparent)]
     Attention(#[from] jd_download::attention::Error),
+    #[error(transparent)]
+    ManualImport(#[from] jd_download::manual_import::Error),
     #[error("expected an HTTP or HTTPS URL without credentials")]
     Url,
     #[error("expected a file path with a UTF-8 filename")]

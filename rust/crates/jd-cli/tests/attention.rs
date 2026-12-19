@@ -140,3 +140,158 @@ fn attention_workflow_decisions_slot_release_and_diagnostics() {
     let cancel_json: Value = serde_json::from_slice(&cancel.stdout).unwrap();
     assert_eq!(cancel_json["workflow"], "cancelled");
 }
+
+#[test]
+fn manual_completion_verifies_digest_preserves_partial_until_publish_and_is_idempotent() {
+    let state = tempfile::tempdir().unwrap();
+    let work = tempfile::tempdir().unwrap();
+    let dst = work.path().join("archive.bin");
+    let src_bad = work.path().join("wrong.bin");
+    let src_good = work.path().join("browser_good.bin");
+    let part = work.path().join("archive.bin.part");
+
+    let payload = b"authentic-browser-downloaded-payload";
+    std::fs::write(&src_bad, b"corrupted").unwrap();
+    std::fs::write(&src_good, payload).unwrap();
+    std::fs::write(&part, b"prior-partial-bytes").unwrap();
+
+    let computed = "b6ba9b1c5970e426ba167469217b7db019e0f38134976151eb77e5b641f65f4c".to_owned();
+
+    let add = cli(
+        state.path(),
+        &[
+            "add",
+            "http://127.0.0.1:9/archive.bin",
+            "--output",
+            dst.to_str().unwrap(),
+            "--sha256",
+            &computed,
+        ],
+    )
+    .unwrap();
+    assert!(
+        add.status.success(),
+        "{}",
+        String::from_utf8_lossy(&add.stderr)
+    );
+
+    jd_download::attention::record(
+        state.path(),
+        jd_download::attention::NewAttention {
+            subject: jd_download::attention::Subject::Job(1),
+            provider: "Direct".to_owned(),
+            source_url: "http://127.0.0.1:9/archive.bin".to_owned(),
+            filename: Some("archive.bin".to_owned()),
+            expected_size: Some(payload.len() as u64),
+            expected_sha256: Some(computed),
+            expected_md5: None,
+            detection: jd_download::providers::Detection::from_kind(
+                jd_download::providers::DetectionKind::PageChallenge,
+            ),
+            retry_after_ms: None,
+            ttl_ms: Some(300_000),
+        },
+        jd_download::attention::now_ms(),
+    )
+    .unwrap();
+
+    let bad = cli(
+        state.path(),
+        &["attention", "complete", "job:1", src_bad.to_str().unwrap()],
+    )
+    .unwrap();
+    assert!(!bad.status.success());
+    assert!(!dst.exists());
+    assert!(part.exists());
+
+    let ok = cli(
+        state.path(),
+        &[
+            "attention",
+            "complete",
+            "job:1",
+            src_good.to_str().unwrap(),
+            "--json",
+        ],
+    )
+    .unwrap();
+    assert!(
+        ok.status.success(),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&ok.stdout),
+        String::from_utf8_lossy(&ok.stderr)
+    );
+    let parsed: Value = serde_json::from_slice(&ok.stdout).unwrap();
+    assert_eq!(parsed["verification"], "digest_verified");
+    assert_eq!(parsed["digest_algorithm"], "sha256");
+    assert_eq!(std::fs::read(&dst).unwrap(), payload);
+    assert_eq!(std::fs::read(&src_good).unwrap(), payload);
+    assert!(!part.exists());
+
+    let repeat = cli(
+        state.path(),
+        &["attention", "complete", "job:1", src_good.to_str().unwrap()],
+    )
+    .unwrap();
+    assert!(!repeat.status.success());
+
+    let list = cli(state.path(), &["attention", "--include-resolved", "--json"]).unwrap();
+    let list_json: Value = serde_json::from_slice(&list.stdout).unwrap();
+    assert_eq!(list_json["items"][0]["workflow"], "manually_completed");
+    assert_eq!(
+        list_json["items"][0]["manual_import"]["verification"],
+        "digest_verified"
+    );
+}
+
+#[test]
+fn manual_completion_without_digest_requires_confirmation_and_marks_manually_confirmed() {
+    let state = tempfile::tempdir().unwrap();
+    let work = tempfile::tempdir().unwrap();
+    let dst = work.path().join("manual.bin");
+    let src = work.path().join("browser_manual.bin");
+    let payload = b"unhashed-browser-file";
+    std::fs::write(&src, payload).unwrap();
+
+    let add = cli(
+        state.path(),
+        &[
+            "add",
+            "http://127.0.0.1:9/manual.bin",
+            "--output",
+            dst.to_str().unwrap(),
+        ],
+    )
+    .unwrap();
+    assert!(add.status.success());
+
+    let unconfirmed = cli(
+        state.path(),
+        &["attention", "complete", "1", src.to_str().unwrap()],
+    )
+    .unwrap();
+    assert!(!unconfirmed.status.success());
+    assert!(!dst.exists());
+
+    let confirmed = cli(
+        state.path(),
+        &[
+            "attention",
+            "complete",
+            "1",
+            src.to_str().unwrap(),
+            "--confirm",
+            "--json",
+        ],
+    )
+    .unwrap();
+    assert!(
+        confirmed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&confirmed.stderr)
+    );
+    let parsed: Value = serde_json::from_slice(&confirmed.stdout).unwrap();
+    assert_eq!(parsed["verification"], "manually_confirmed");
+    assert_eq!(std::fs::read(&dst).unwrap(), payload);
+    assert_eq!(std::fs::read(&src).unwrap(), payload);
+}

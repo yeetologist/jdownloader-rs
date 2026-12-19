@@ -126,6 +126,32 @@ pub enum Error {
     CyberfileCaptcha,
     #[error("Some CyberFile folders could not be read; the others were collected. Retry later.")]
     CyberfilePartial,
+    #[error("The file host did not respond successfully. Check your connection and retry.")]
+    FileHostRequest,
+    #[error("The file host returned a page or route that is not supported.")]
+    FileHostUnsupported,
+    #[error("This file host file or folder was not found.")]
+    FileHostMissing,
+    #[error("This file host item is password-protected; passwords are not supported for it.")]
+    FileHostPassword,
+    #[error("This file host folder is empty.")]
+    FileHostEmpty,
+    #[error("The file host is limiting free downloads. The job waits and retries automatically.")]
+    FileHostRateLimited,
+    #[error("This file host item is temporarily unavailable. Retry later.")]
+    FileHostUnavailable,
+    #[error("This file host folder exceeds the import limits. Try a smaller subfolder.")]
+    FileHostLimit,
+    #[error("Paste the file host folder into LinkGrabber and choose Add links.")]
+    FileHostPage,
+    #[error("This file host item needs an account or premium; it was not downloaded.")]
+    FileHostAccount,
+    #[error("The file host requires a CAPTCHA in a browser; JDownloader does not solve it.")]
+    FileHostCaptcha,
+    #[error("Some file host folders could not be read; the others were collected. Retry later.")]
+    FileHostPartial,
+    #[error("The file host refuses this download.")]
+    FileHostRefused,
     #[error("Filester is limiting requests. Wait before retrying.")]
     FilesterRateLimited,
     #[error("Filester file download is temporarily unavailable. Retry later.")]
@@ -228,6 +254,19 @@ impl Error {
             Some(69) => Self::CyberfilePrivate,
             Some(70) => Self::CyberfileCaptcha,
             Some(71) => Self::CyberfilePartial,
+            Some(72) => Self::FileHostRequest,
+            Some(73) => Self::FileHostUnsupported,
+            Some(74) => Self::FileHostMissing,
+            Some(75) => Self::FileHostPassword,
+            Some(76) => Self::FileHostEmpty,
+            Some(77) => Self::FileHostRateLimited,
+            Some(78) => Self::FileHostUnavailable,
+            Some(79) => Self::FileHostLimit,
+            Some(80) => Self::FileHostPage,
+            Some(81) => Self::FileHostAccount,
+            Some(82) => Self::FileHostCaptcha,
+            Some(83) => Self::FileHostPartial,
+            Some(84) => Self::FileHostRefused,
             _ => self,
         }
     }
@@ -828,6 +867,10 @@ mod tests {
             assert_eq!(action.diagnostic(Some(63)), Error::CyberfilePassword);
             assert_eq!(action.diagnostic(Some(70)), Error::CyberfileCaptcha);
             assert_eq!(action.diagnostic(Some(71)), Error::CyberfilePartial);
+            assert_eq!(action.diagnostic(Some(75)), Error::FileHostPassword);
+            assert_eq!(action.diagnostic(Some(81)), Error::FileHostAccount);
+            assert_eq!(action.diagnostic(Some(82)), Error::FileHostCaptcha);
+            assert_eq!(action.diagnostic(Some(83)), Error::FileHostPartial);
             assert_eq!(action.diagnostic(Some(55)), Error::FilesterEmpty);
             assert_eq!(action.diagnostic(Some(56)), Error::FilesterRateLimited);
             assert_eq!(action.diagnostic(Some(57)), Error::FilesterUnavailable);

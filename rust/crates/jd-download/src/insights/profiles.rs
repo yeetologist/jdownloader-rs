@@ -71,6 +71,17 @@ pub struct ProviderCaps {
 }
 
 impl ProviderCaps {
+    const fn from_spec(provider: Provider, spec: &providers::Spec) -> Self {
+        Self {
+            provider,
+            max_connections: spec.max_chunks,
+            max_simultaneous: match spec.max_simultaneous {
+                Some(limit) => limit,
+                None => HARD_MAX_DOWNLOADS,
+            },
+        }
+    }
+
     #[must_use]
     pub const fn for_provider(provider: Provider) -> Self {
         match provider {
@@ -99,6 +110,9 @@ impl ProviderCaps {
                 max_connections: HARD_MAX_CHUNKS_CYBERFILE,
                 max_simultaneous: HARD_MAX_DOWNLOADS,
             },
+            Provider::Uploadrar => Self::from_spec(provider, &providers::UPLOADRAR),
+            Provider::Katfile => Self::from_spec(provider, &providers::KATFILE),
+            Provider::Lulustream => Self::from_spec(provider, &providers::LULUSTREAM),
             Provider::Direct | Provider::Media => Self {
                 provider,
                 max_connections: HARD_MAX_CHUNKS_DIRECT,

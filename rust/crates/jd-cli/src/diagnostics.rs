@@ -226,7 +226,13 @@ impl Failure {
                 .and_then(|e| e.downcast_ref::<jd_download::cyberfile::Error>())
             {
                 Some(e) => Self::cyberfile(*e),
-                None => Self::kind(error.kind()),
+                None => match error
+                    .get_ref()
+                    .and_then(|e| e.downcast_ref::<jd_download::xfs::Error>())
+                {
+                    Some(e) => Self::xfs(*e),
+                    None => Self::kind(error.kind()),
+                },
             },
         }
     }
@@ -248,6 +254,26 @@ impl Failure {
             | Cyberfile::Limit
             | Cyberfile::Page
             | Cyberfile::Partial(_) => Self::new(Category::Link, "-"),
+        }
+    }
+
+    fn xfs(error: jd_download::xfs::Error) -> Self {
+        use jd_download::xfs::Error as Xfs;
+        match error {
+            Xfs::Request | Xfs::Unavailable(_) => Self::new(Category::Network, "-"),
+            Xfs::RateLimited(_) => Self::new(Category::RateLimited, "-"),
+            Xfs::Captcha => Self::new(Category::Captcha, "-"),
+            Xfs::Password => Self::new(Category::Password, "-"),
+            Xfs::Premium | Xfs::Account => Self::new(Category::Account, "-"),
+            Xfs::Missing => Self::new(Category::NotFound, "removed"),
+            Xfs::Refused => Self::new(Category::Denied, "-"),
+            Xfs::Cancelled => Self::new(Category::Cancelled, "-"),
+            Xfs::Invalid
+            | Xfs::Empty
+            | Xfs::Unsupported
+            | Xfs::Limit
+            | Xfs::Page
+            | Xfs::Partial(_) => Self::new(Category::Link, "-"),
         }
     }
 
@@ -274,6 +300,7 @@ impl Failure {
             Error::Get(kind) => Self::new(Category::Network, format!("io-{kind:?}")),
             Error::PageRequest(e) | Error::Io(e) => Self::io(e),
             Error::Cyberfile(e) => Self::cyberfile(*e),
+            Error::Xfs(e) => Self::xfs(*e),
             Error::GoFile(
                 jd_download::gofile::Error::Request
                 | jd_download::gofile::Error::RateLimited
@@ -387,16 +414,21 @@ impl Failure {
 
 #[must_use]
 pub fn restriction(error: &Error) -> Option<Restriction> {
-    use jd_download::{cyberfile, filester, gofile, pixeldrain};
+    use jd_download::{cyberfile, filester, gofile, pixeldrain, xfs};
     let typed = match error {
         Error::GoFile(gofile::Error::RateLimited | gofile::Error::Throttled(_))
         | Error::Pixeldrain(pixeldrain::Error::RateLimited)
         | Error::Filester(filester::Error::RateLimited) => Some(Restriction::RateLimited),
         Error::Pixeldrain(pixeldrain::Error::Blocked)
         | Error::Filester(filester::Error::Unavailable)
-        | Error::Cyberfile(cyberfile::Error::Unavailable(_)) => Some(Restriction::Unavailable),
+        | Error::Cyberfile(cyberfile::Error::Unavailable(_))
+        | Error::Xfs(xfs::Error::Unavailable(_)) => Some(Restriction::Unavailable),
         Error::Cyberfile(cyberfile::Error::Private) => Some(Restriction::Private),
-        Error::Cyberfile(cyberfile::Error::Unsupported) => Some(Restriction::Unsupported),
+        Error::Cyberfile(cyberfile::Error::Unsupported)
+        | Error::Xfs(xfs::Error::Unsupported | xfs::Error::Refused) => {
+            Some(Restriction::Unsupported)
+        }
+        Error::Xfs(xfs::Error::Premium) => Some(Restriction::Premium),
         _ => None,
     };
     typed.or_else(|| match Failure::classify(error).category {

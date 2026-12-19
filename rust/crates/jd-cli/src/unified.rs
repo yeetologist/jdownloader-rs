@@ -1,4 +1,4 @@
-use jd_download::{cyberfile, filester, gofile, grab, pixeldrain};
+use jd_download::{cyberfile, filester, gofile, grab, pixeldrain, xfs};
 use std::{collections::BTreeSet, fmt};
 use url::Url;
 
@@ -18,6 +18,8 @@ pub enum Kind {
     FilesterFolder,
     CyberfileFile,
     CyberfileCollection,
+    XfsFile,
+    XfsFolder,
 }
 
 #[must_use]
@@ -46,6 +48,10 @@ pub fn kind(url: &Url) -> Kind {
         Kind::CyberfileCollection
     } else if cyberfile::is_file(url) {
         Kind::CyberfileFile
+    } else if xfs::is_folder(url) {
+        Kind::XfsFolder
+    } else if xfs::is_file(url) {
+        Kind::XfsFile
     } else {
         Kind::Direct
     }
@@ -58,7 +64,7 @@ fn key(url: &Url) -> String {
     if let Some(canon) = filester::canonical(url) {
         return canon.as_str().to_owned();
     }
-    if let Some(id) = cyberfile::link_id(url) {
+    if let Some(id) = cyberfile::link_id(url).or_else(|| xfs::link_id(url)) {
         return id;
     }
     let raw = url.as_str();
@@ -85,6 +91,7 @@ pub struct Summary {
     pub pixeldrain: usize,
     pub filester: usize,
     pub cyberfile: usize,
+    pub xfs: usize,
     pub pages: usize,
     pub duplicates: usize,
     pub failed: usize,
@@ -103,6 +110,7 @@ impl Summary {
             | Kind::PixeldrainFsFile => self.pixeldrain += 1,
             Kind::FilesterFile | Kind::FilesterFolder => self.filester += 1,
             Kind::CyberfileFile | Kind::CyberfileCollection => self.cyberfile += 1,
+            Kind::XfsFile | Kind::XfsFolder => self.xfs += 1,
         }
     }
 }
@@ -121,6 +129,9 @@ impl fmt::Display for Summary {
             self.pages,
             self.duplicates
         )?;
+        if self.xfs > 0 {
+            write!(f, "; {} file-host links", self.xfs)?;
+        }
         if self.failed > 0 {
             write!(f, "; {} pages failed", self.failed)?;
         }
@@ -169,6 +180,7 @@ pub fn gather<E, T: Item>(
                 | Kind::PixeldrainDir
                 | Kind::FilesterFolder
                 | Kind::CyberfileCollection
+                | Kind::XfsFolder
         ) {
             out.summary.count(found);
             out.urls.push(T::from(url));
@@ -244,6 +256,7 @@ mod tests {
                 pixeldrain: 0,
                 filester: 0,
                 cyberfile: 0,
+                xfs: 0,
                 pages: 2,
                 duplicates: 4,
                 failed: 0

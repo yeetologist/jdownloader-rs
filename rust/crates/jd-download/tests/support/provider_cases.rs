@@ -161,6 +161,128 @@ pub const CASES: &[Case] = &[
             "https://synthetic@cyberfile.me/AbCd",
         ],
     },
+    Case {
+        provider: "uploadrar",
+        java: "UploadrarCom",
+        max_chunks: 20,
+        files: &[
+            (
+                "https://uploadrar.com/synthfile001",
+                "uploadrar.com://synthfile001",
+            ),
+            (
+                "https://www.uploadrar.net/synthfile002/synthetic.rar.html",
+                "uploadrar.com://synthfile002",
+            ),
+            (
+                "https://cloud.getpczone.com/e/synthfile003",
+                "uploadrar.com://synthfile003",
+            ),
+            ("https://uploadrar.com/d/sy12c", "uploadrar.com://sy12c"),
+        ],
+        containers: &[],
+        aliases: &[
+            (
+                "https://uploadrar.net/synthfile004",
+                "https://uploadrar.com/embed-synthfile004.html",
+            ),
+            (
+                "https://uploadrar.com/d/synthfile005",
+                "https://www.uploadrar.com/synthfile005/x.zip",
+            ),
+        ],
+        distinct: &[(
+            "https://uploadrar.com/synthfile006",
+            "https://uploadrar.com/synthfile007",
+        )],
+        invalid: &[
+            "https://uploadrar.com.example.test/synthfile001",
+            "https://synthetic@uploadrar.com/synthfile001",
+            "https://dl.uploadrar.com/synthfile001",
+            "https://uploadrar.com/synthfile01",
+            "https://uploadrar.com/file/synthfile001",
+            "https://uploadrar.com/users/synthetic",
+        ],
+    },
+    Case {
+        provider: "katfile",
+        java: "KatfileCom",
+        max_chunks: 1,
+        files: &[
+            (
+                "https://katfile.com/synthfile001",
+                "katfile.com://synthfile001",
+            ),
+            (
+                "https://katfile.ws/synthfile002/a.7z.html",
+                "katfile.com://synthfile002",
+            ),
+        ],
+        containers: &[
+            (
+                "https://katfile.com/users/synthetic",
+                "katfile.com://users/synthetic",
+            ),
+            (
+                "https://katfile.cloud/users/synthetic/77/Sub_Pack",
+                "katfile.com://users/synthetic/77/Sub_Pack",
+            ),
+        ],
+        aliases: &[(
+            "https://katfile.biz/synthfile003",
+            "https://www.katfile.vip/e/synthfile003",
+        )],
+        distinct: &[(
+            "https://katfile.com/synthfile004",
+            "https://katfile.com/synthfile005",
+        )],
+        invalid: &[
+            "https://katfile.example.test/synthfile001",
+            "https://katfile.biz/users/synthetic",
+            "https://katfile.com/users/synth.etic",
+            "https://katfile.com/users/synthetic?op=1",
+        ],
+    },
+    Case {
+        provider: "lulustream",
+        java: "LulustreamCom",
+        max_chunks: 20,
+        files: &[
+            (
+                "https://lulustream.com/synthvideo01",
+                "lulustream.com://synthvideo01",
+            ),
+            (
+                "https://luluvdo.com/e/synthvideo02",
+                "lulustream.com://synthvideo02",
+            ),
+            (
+                "https://lulustream.com/embed/synthvideo03",
+                "lulustream.com://synthvideo03",
+            ),
+        ],
+        containers: &[],
+        aliases: &[
+            (
+                "https://lulu.st/synthvideo04",
+                "https://lulustream.com/d/synthvideo04",
+            ),
+            (
+                "https://tnmr.org/embed-synthvideo05",
+                "https://www.lulustream.com/synthvideo05/clip.html",
+            ),
+        ],
+        distinct: &[(
+            "https://lulustream.com/synthvideo06",
+            "https://lulustream.com/synthvideo07",
+        )],
+        invalid: &[
+            "https://lulustream.com.example.test/synthvideo01",
+            "https://lulustream.com/embed-synthvideo01.html",
+            "https://lulustream.com/synthvideo01/a/b",
+            "https://lulustream.com/e/short",
+        ],
+    },
 ];
 
 pub const UNKNOWN: &[&str] = &[

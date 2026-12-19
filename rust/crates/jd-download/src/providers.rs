@@ -1,4 +1,4 @@
-use crate::{collection::ProviderKind, cyberfile, filester, gofile, grab, pixeldrain};
+use crate::{collection::ProviderKind, cyberfile, filester, gofile, grab, pixeldrain, xfs};
 use serde::{Deserialize, Serialize, Serializer, ser::SerializeStruct};
 use std::fmt;
 use url::Url;
@@ -184,7 +184,76 @@ pub const CYBERFILE: Spec = Spec {
     passive_host: cyberfile::media_host,
 };
 
-pub const NATIVE: [&Spec; 5] = [&GOFILE, &BUNKR, &PIXELDRAIN, &FILESTER, &CYBERFILE];
+const fn xfs_spec(
+    id: ProviderKind,
+    site: &'static xfs::Site,
+    features: &'static [Feature],
+    file: fn(&Url) -> bool,
+    container: fn(&Url) -> bool,
+) -> Spec {
+    Spec {
+        id,
+        name: site.name,
+        java: site.java,
+        domains: site.domains,
+        max_chunks: site.max_chunks,
+        max_simultaneous: site.max_simultaneous,
+        features,
+        file,
+        container,
+        link_id: xfs::link_id,
+        passive_host: no_hint,
+    }
+}
+
+const XFS_FEATURES: &[Feature] = &[
+    Feature::Password,
+    Feature::RetryAfter,
+    Feature::CaptchaSurfaced,
+    Feature::SignedRenewal,
+];
+
+pub const UPLOADRAR: Spec = xfs_spec(
+    ProviderKind::Uploadrar,
+    &xfs::UPLOADRAR,
+    XFS_FEATURES,
+    uploadrar_file,
+    never,
+);
+
+pub const KATFILE: Spec = xfs_spec(
+    ProviderKind::Katfile,
+    &xfs::KATFILE,
+    &[
+        Feature::Folders,
+        Feature::NestedFolders,
+        Feature::Password,
+        Feature::RetryAfter,
+        Feature::CaptchaSurfaced,
+        Feature::SignedRenewal,
+    ],
+    katfile_file,
+    katfile_folder,
+);
+
+pub const LULUSTREAM: Spec = xfs_spec(
+    ProviderKind::Lulustream,
+    &xfs::LULUSTREAM,
+    XFS_FEATURES,
+    lulustream_file,
+    never,
+);
+
+pub const NATIVE: [&Spec; 8] = [
+    &GOFILE,
+    &BUNKR,
+    &PIXELDRAIN,
+    &FILESTER,
+    &CYBERFILE,
+    &UPLOADRAR,
+    &KATFILE,
+    &LULUSTREAM,
+];
 
 pub const PASSIVE_MEDIA_HOSTS: [&str; 8] = [
     "youtube.com",
@@ -404,4 +473,24 @@ fn bunkr_host(host: &str) -> bool {
 
 fn no_hint(_: &str) -> bool {
     false
+}
+
+fn never(_: &Url) -> bool {
+    false
+}
+
+fn uploadrar_file(url: &Url) -> bool {
+    xfs::is_site_file(&xfs::UPLOADRAR, url)
+}
+
+fn katfile_file(url: &Url) -> bool {
+    xfs::is_site_file(&xfs::KATFILE, url)
+}
+
+fn katfile_folder(url: &Url) -> bool {
+    xfs::is_site_folder(&xfs::KATFILE, url)
+}
+
+fn lulustream_file(url: &Url) -> bool {
+    xfs::is_site_file(&xfs::LULUSTREAM, url)
 }

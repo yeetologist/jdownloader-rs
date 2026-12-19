@@ -524,7 +524,8 @@ fn remote_page(raw: &str) -> Result<Command, Error> {
         && (jd_download::pixeldrain::parse_target(&parsed).is_some()
             || jd_download::filester::is_folder(&parsed)
             || jd_download::filester::is_file(&parsed)
-            || jd_download::cyberfile::is_supported(&parsed))
+            || jd_download::cyberfile::is_supported(&parsed)
+            || jd_download::xfs::is_supported(&parsed))
     {
         return Ok(Command::RemotePage(parsed));
     }

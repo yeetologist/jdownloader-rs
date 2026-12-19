@@ -250,6 +250,20 @@ async fn remote_page(root: &Path, url: Url) -> Result {
         )
         .await;
     }
+    if jd_download::xfs::is_folder(&url) {
+        let (items, partial) = xfs_items(&url)?;
+        collect(root, items, &mut crate::grabber::Batch::default()).await?;
+        return partial.map_or(Ok(()), Err);
+    }
+    if jd_download::xfs::is_file(&url) {
+        let canon = jd_download::xfs::canonical(&url).unwrap_or(url);
+        return collect(
+            root,
+            vec![canon.into()],
+            &mut crate::grabber::Batch::default(),
+        )
+        .await;
+    }
     if jd_download::filester::is_folder(&url) {
         return collect(
             root,
@@ -320,6 +334,15 @@ async fn inbox(root: &Path, command: Command) -> Result {
         Command::Check(id) => {
             let urls = links(root).await?;
             let stored = link(&urls, id)?.clone();
+            if jd_download::xfs::is_file(&stored) {
+                let info = jd_download::metadata::check_xfs(&stored)?;
+                let extra = collection::file_pass(root, &stored, &info).await?;
+                println!("{id} {info}");
+                for line in extra {
+                    println!("{id} {line}");
+                }
+                return Ok(());
+            }
             let url = if jd_download::cyberfile::is_file(&stored) {
                 Resolved {
                     stored: stored.clone(),
@@ -1387,6 +1410,21 @@ pub fn resolve_page(url: Url) -> Result<Resolved> {
             digest: None,
         });
     }
+    if jd_download::xfs::is_folder(&url) {
+        return Err(jd_download::xfs::Error::Page.into());
+    }
+    if jd_download::xfs::is_file(&url) {
+        let info = jd_download::metadata::check_xfs(&url)?;
+        if !info.available {
+            return Err(jd_download::xfs::Error::Missing.into());
+        }
+        return Ok(Resolved {
+            stored: jd_download::xfs::canonical(&url).unwrap_or(url),
+            dynamic: None,
+            filename: info.filename().map(str::to_owned),
+            digest: None,
+        });
+    }
     if jd_download::filester::is_folder(&url) {
         return Err(jd_download::filester::Error::Page.into());
     }
@@ -1431,6 +1469,7 @@ fn header_name(url: &Url) -> Option<PathBuf> {
         || jd_download::pixeldrain::is_entry(url)
         || jd_download::filester::is_file(url)
         || jd_download::cyberfile::is_supported(url)
+        || jd_download::xfs::is_supported(url)
     {
         return None;
     }
@@ -1511,6 +1550,10 @@ async fn grab_file(
             | crate::unified::Kind::PixeldrainAltAlbum
             | crate::unified::Kind::PixeldrainDir => pixeldrain_items(url, selection),
             crate::unified::Kind::FilesterFolder => filester_items(url),
+            crate::unified::Kind::XfsFolder => xfs_items(url).map(|(items, failed)| {
+                partial = partial.take().or(failed);
+                items
+            }),
             _ => album_links(url).map(plain),
         };
         match found {
@@ -1776,6 +1819,46 @@ async fn remember_cyberfile(root: &Path, entries: &[jd_download::cyberfile::Entr
             .map_err(|e| io::Error::other(e.to_string()))?;
     }
     Ok(())
+}
+
+fn xfs_items(url: &Url) -> Result<(Vec<Collected>, Option<Error>)> {
+    use jd_download::xfs::{Error as Xfs, collect};
+    let label = url
+        .host_str()
+        .and_then(jd_download::providers::host_provider)
+        .map_or("direct", jd_download::collection::ProviderKind::label);
+    let crawl = collect(url, &CancelToken::default())?;
+    for failure in &crawl.failures {
+        eprintln!(
+            "{label}: folder {:?} failed: {}",
+            failure.folder.join("/"),
+            failure.error
+        );
+    }
+    let partial = if !crawl.failures.is_empty() {
+        Some(Xfs::Partial(crawl.failures.len()).into())
+    } else if crawl.truncated {
+        eprintln!("{label}: collection stopped at import bounds");
+        Some(Xfs::Limit.into())
+    } else {
+        None
+    };
+    let items = crawl
+        .entries
+        .into_iter()
+        .map(|entry| {
+            let meta = jd_download::linkmeta::Meta::listed(label, entry.name, entry.size)
+                .with_folder(&entry.folder)
+                .with_source(url)
+                .online();
+            Collected {
+                folder: folder_of(&entry.folder),
+                url: entry.stored,
+                meta: Some(meta),
+            }
+        })
+        .collect();
+    Ok((items, partial))
 }
 
 fn filester_items(url: &Url) -> Result<Vec<Collected>> {

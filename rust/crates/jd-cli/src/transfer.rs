@@ -59,6 +59,7 @@ struct Target {
     pixeldrain: Option<jd_download::pixeldrain::File>,
     filester: Option<jd_download::filester::File>,
     cyberfile: Option<jd_download::cyberfile::File>,
+    xfs: Option<jd_download::xfs::File>,
 }
 
 impl Target {
@@ -72,6 +73,7 @@ impl Target {
                 pixeldrain: None,
                 filester: None,
                 cyberfile: None,
+                xfs: None,
             })
         } else {
             Ok(Self {
@@ -94,6 +96,14 @@ impl Target {
                     Some(jd_download::cyberfile::File::resolve(
                         &page,
                         crate::secrets::book(),
+                        &jd_form::cancel::CancelToken::default(),
+                    )?)
+                } else {
+                    None
+                },
+                xfs: if jd_download::xfs::is_file(&page) {
+                    Some(jd_download::xfs::File::resolve(
+                        &page,
                         &jd_form::cancel::CancelToken::default(),
                     )?)
                 } else {
@@ -125,6 +135,9 @@ impl Target {
         }
         if let Some(file) = &self.cyberfile {
             return session.get_cyberfile(file, headers);
+        }
+        if let Some(file) = &self.xfs {
+            return session.get_xfs(file, headers);
         }
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -272,7 +285,8 @@ impl Transfer<'_> {
             && self.target.gofile.is_none()
             && self.target.pixeldrain.is_none()
             && self.target.filester.is_none()
-            && self.target.cyberfile.is_none();
+            && self.target.cyberfile.is_none()
+            && self.target.xfs.is_none();
         if direct && expect::looks_like_page(headers) {
             return Err(Error::WebPage);
         }
@@ -320,6 +334,9 @@ impl Transfer<'_> {
             return file.max_chunks(requested);
         }
         if let Some(file) = &self.target.cyberfile {
+            return file.max_chunks(requested);
+        }
+        if let Some(file) = &self.target.xfs {
             return file.max_chunks(requested);
         }
         provider_limit(
@@ -466,7 +483,8 @@ impl Transfer<'_> {
             || self.target.page.is_some()
             || self.target.pixeldrain.is_some()
             || self.target.filester.is_some()
-            || self.target.cyberfile.is_some())
+            || self.target.cyberfile.is_some()
+            || self.target.xfs.is_some())
             && expected.is_none();
         let fetch = |headers: &HeaderMap| {
             if stream {
@@ -718,6 +736,7 @@ mod tests {
             pixeldrain: None,
             filester: None,
             cyberfile: None,
+            xfs: None,
             url: Url::parse(&url).unwrap(),
         }
     }
@@ -824,6 +843,7 @@ mod tests {
             pixeldrain: None,
             filester: None,
             cyberfile: None,
+            xfs: None,
             url: Url::parse("https://example.test/a.html").unwrap(),
         };
         let response = direct
@@ -1011,6 +1031,7 @@ mod tests {
                 pixeldrain: None,
                 filester: None,
                 cyberfile: None,
+                xfs: None,
             },
             checks,
             expected_size,

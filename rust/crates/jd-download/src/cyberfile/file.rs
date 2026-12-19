@@ -2,7 +2,7 @@ use super::{
     Error, HOST, MAX_CHUNKS, Passwords, Resource,
     crawl::submit_password,
     media_host,
-    net::{Api, Method, Net, Page, Session, redirect},
+    net::{self, Api, Method, Net, Page, Session, redirect},
     page, parse,
 };
 use crate::probe::Response;
@@ -34,7 +34,7 @@ fn origin(url: &Url) -> Result<(String, Url), Error> {
 }
 
 pub fn check(url: &Url, cancel: &CancelToken) -> Result<Info, Error> {
-    check_with(&Net::new()?, url, cancel)
+    check_with(&Net::create()?, url, cancel)
 }
 
 pub(crate) fn check_with(
@@ -50,13 +50,13 @@ pub(crate) fn check_with(
         _ => id.clone(),
     };
     let info_url = Url::parse(&format!("https://www.{HOST}/{id}~i")).map_err(|_| Error::Invalid)?;
-    let mut session = Session::new(api, Some(cancel));
+    let mut session = net::session(api, Some(cancel));
     let online = Info {
         available: true,
         name: Some(fallback),
         size: None,
     };
-    let page = match session.page(Method::Get, &info_url) {
+    let page = match session.page(Method::Get, &info_url).map_err(Error::from) {
         Ok(page) => page,
         Err(Error::Cancelled) => return Err(Error::Cancelled),
         Err(_) => return Ok(online),
@@ -106,7 +106,7 @@ struct Resolved {
 
 impl File {
     pub fn resolve(url: &Url, passwords: &Passwords, cancel: &CancelToken) -> Result<Self, Error> {
-        Self::open(&Net::new()?, url, passwords, cancel)
+        Self::open(&Net::create()?, url, passwords, cancel)
     }
 
     pub(crate) fn open(
@@ -305,7 +305,7 @@ fn resolve(
     passwords: &Passwords,
     cancel: &CancelToken,
 ) -> Result<Resolved, Error> {
-    let mut session = Session::new(api, Some(cancel));
+    let mut session = net::session(api, Some(cancel));
     let page = landing(&mut session, page_url)?;
     if page.downloadable {
         return Ok(Resolved {

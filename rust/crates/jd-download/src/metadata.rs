@@ -93,6 +93,9 @@ pub fn check(url: &Url) -> Result<Metadata, Error> {
             filename: file.name().filter(|n| safe_name(n)).map(str::to_owned),
         });
     }
+    if crate::xfs::is_file(url) {
+        return check_xfs(url).map_err(|_| Error::Fetch);
+    }
     if crate::cyberfile::is_file(url) {
         return match crate::cyberfile::check(url, &CancelToken::default()) {
             Ok(info) => Ok(Metadata {
@@ -120,6 +123,31 @@ pub fn check(url: &Url) -> Result<Metadata, Error> {
         .resolve(url, &CancelToken::default())
         .map_err(|_| Error::InvalidUrl)?;
     inspect(&plan.url, plan.filename)
+}
+
+pub fn check_xfs(url: &Url) -> Result<Metadata, crate::xfs::Error> {
+    let info = match crate::xfs::check(url, &CancelToken::default()) {
+        Err(crate::xfs::Error::Missing) => {
+            return Ok(Metadata {
+                status: StatusCode::NOT_FOUND,
+                available: false,
+                length: None,
+                content_type: None,
+                filename: None,
+            });
+        }
+        found => found?,
+    };
+    if let Some(restriction) = info.restriction {
+        return Err(restriction);
+    }
+    Ok(Metadata {
+        status: StatusCode::OK,
+        available: info.available,
+        length: info.size,
+        content_type: None,
+        filename: info.name.filter(|n| safe_name(n)),
+    })
 }
 
 pub fn check_bunkr(file: &crate::bunkr::File) -> Result<Metadata, Error> {

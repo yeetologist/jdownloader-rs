@@ -1,5 +1,7 @@
 # Checkpoint — 2026-12-19
 
+XFileSharing Wave 1 (`families/xfs-2jAsnFPf` from `faf84fc7`, local only, not promoted): one reusable XFS core (`jd_download::xfs`) with UploadRAR, KatFile (files and bounded user folders) and LuluStream (official video variants) as data plus small `Flavor` overrides, registered through the shared `providers::Spec`/contract `Case`. The scoped anonymous session moved to `hostweb` and CyberFile now uses it. Unmodified `XFileSharingProBasic`, `GenericXFileShareProFolder`, `UploadrarCom`, `KatfileCom` and `LulustreamCom` are replayed by `XfsCases` (120 rows). KatFile has no live evidence (403). The Dood extension point is designed but not coded; My3Cloud is not implemented. See [XFS evidence](evidence/xfs.md).
+
 Provider foundation (`families/foundation-2jAsnFPf` from `b1fe43f5`, local only, not promoted): `jd_download::providers` is now the only provider classification for jd-download, jd-media, the CLI and (via `links --json` routes) the desktop. It gives typed routes (file/container/media/direct, native/media/direct backend), stable Java-style IDs, alias domains, caps and typed restrictions. Fixed on the app path: Bunkr mirror and GoFile entry aliases are re-added as duplicates, failed top-level folders are silently dropped, and desktop folder detection misses aliases. Adapter agents extend one `Spec` and one contract `Case`. See [provider foundation evidence](evidence/provider-foundation.md).
 
 # Checkpoint — 2026-12-18

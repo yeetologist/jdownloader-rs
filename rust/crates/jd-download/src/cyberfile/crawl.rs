@@ -1,6 +1,6 @@
 use super::{
     Error, HOST, Password, Passwords, Resource,
-    net::{Api, Method, Net, Page, Session},
+    net::{self, Api, Method, Net, Page, Session},
     page, parse,
 };
 use jd_form::cancel::CancelToken;
@@ -51,7 +51,7 @@ struct State<'a> {
 }
 
 pub fn collect(url: &Url, passwords: &Passwords, cancel: &CancelToken) -> Result<Crawl, Error> {
-    let net = Net::new()?;
+    let net = Net::create()?;
     crawl(&net, url, passwords, cancel)
 }
 
@@ -80,7 +80,7 @@ pub(crate) fn crawl(
         if cancel.is_cancelled() {
             return Err(Error::Cancelled);
         }
-        let mut session = Session::new(api, Some(cancel));
+        let mut session = net::session(api, Some(cancel));
         let path = job.parent.clone();
         let result = folder(&mut session, &mut state, &job);
         match result {
@@ -165,7 +165,7 @@ pub(super) fn submit_password<A: Api + ?Sized>(
         body.append_pair(key, value);
     }
     body.append_pair("folderPassword", password.expose());
-    session.page(Method::Post(body.finish()), &action)
+    Ok(session.page(Method::Post(body.finish()), &action)?)
 }
 
 fn unlock<A: Api + ?Sized>(

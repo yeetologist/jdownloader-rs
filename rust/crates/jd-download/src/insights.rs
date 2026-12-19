@@ -15,6 +15,9 @@ pub enum Provider {
     Pixeldrain,
     Filester,
     Cyberfile,
+    Uploadrar,
+    Katfile,
+    Lulustream,
     Media,
 }
 
@@ -43,6 +46,9 @@ impl Provider {
             Self::Pixeldrain => "pixeldrain",
             Self::Filester => "filester",
             Self::Cyberfile => "cyberfile",
+            Self::Uploadrar => "uploadrar",
+            Self::Katfile => "katfile",
+            Self::Lulustream => "lulustream",
             Self::Media => "media",
         }
     }
@@ -56,6 +62,9 @@ impl Provider {
             "pixeldrain" => Some(Self::Pixeldrain),
             "filester" => Some(Self::Filester),
             "cyberfile" => Some(Self::Cyberfile),
+            "uploadrar" => Some(Self::Uploadrar),
+            "katfile" => Some(Self::Katfile),
+            "lulustream" => Some(Self::Lulustream),
             "media" => Some(Self::Media),
             _ => None,
         }
@@ -72,6 +81,9 @@ impl From<crate::collection::ProviderKind> for Provider {
             Kind::Pixeldrain => Self::Pixeldrain,
             Kind::Filester => Self::Filester,
             Kind::Cyberfile => Self::Cyberfile,
+            Kind::Uploadrar => Self::Uploadrar,
+            Kind::Katfile => Self::Katfile,
+            Kind::Lulustream => Self::Lulustream,
             Kind::Media => Self::Media,
         }
     }

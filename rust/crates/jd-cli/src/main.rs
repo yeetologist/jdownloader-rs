@@ -141,6 +141,8 @@ enum Error {
     #[error(transparent)]
     Cyberfile(#[from] jd_download::cyberfile::Error),
     #[error(transparent)]
+    Xfs(#[from] jd_download::xfs::Error),
+    #[error(transparent)]
     LegacyImport(#[from] jd_download::legacy_import::Error),
     #[error("{0}")]
     LegacyImportUsage(String),
@@ -301,6 +303,8 @@ async fn download(job: Download) -> Result<(), Error> {
         jd_download::pixeldrain::File::resolve(&url)?.get(&client, &HeaderMap::new())
     } else if jd_download::filester::is_file(&url) {
         jd_download::filester::File::resolve(&url)?.get(&client, &HeaderMap::new())
+    } else if jd_download::xfs::is_file(&url) {
+        jd_download::xfs::File::resolve(&url, &token)?.get(&client, &HeaderMap::new())
     } else {
         client.get(url.as_str(), &HeaderMap::new())
     }
@@ -415,7 +419,7 @@ impl Error {
     fn desktop_code(&self) -> u8 {
         use jd_download::{
             cyberfile::Error as Cyberfile, filester::Error as Filester, gofile::Error as GoFile,
-            grab::Error as Grab, pixeldrain::Error as Pixeldrain,
+            grab::Error as Grab, pixeldrain::Error as Pixeldrain, xfs::Error as Xfs,
         };
         match self {
             Self::Promotion(code) => *code,
@@ -472,6 +476,19 @@ impl Error {
             Self::Cyberfile(Cyberfile::Private) => 69,
             Self::Cyberfile(Cyberfile::Captcha) => 70,
             Self::Cyberfile(Cyberfile::Partial(_)) => 71,
+            Self::Xfs(Xfs::Request) => 72,
+            Self::Xfs(Xfs::Invalid | Xfs::Unsupported) => 73,
+            Self::Xfs(Xfs::Missing) => 74,
+            Self::Xfs(Xfs::Password) => 75,
+            Self::Xfs(Xfs::Empty) => 76,
+            Self::Xfs(Xfs::RateLimited(_)) => 77,
+            Self::Xfs(Xfs::Unavailable(_)) => 78,
+            Self::Xfs(Xfs::Limit) => 79,
+            Self::Xfs(Xfs::Page) => 80,
+            Self::Xfs(Xfs::Premium | Xfs::Account) => 81,
+            Self::Xfs(Xfs::Captcha) => 82,
+            Self::Xfs(Xfs::Partial(_)) => 83,
+            Self::Xfs(Xfs::Refused) => 84,
             _ => 1,
         }
     }

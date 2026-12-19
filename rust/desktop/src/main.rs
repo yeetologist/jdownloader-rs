@@ -1,4 +1,5 @@
 mod activity;
+mod attention;
 mod automation;
 mod automation_hub;
 mod cli;
@@ -65,6 +66,7 @@ fn main() -> ExitCode {
 
 struct App {
     activity: activity::Activity,
+    attention: attention::Attention,
     cli: Cli,
     desktop: desktop::Desktop,
     extraction: extraction::State,
@@ -93,6 +95,7 @@ struct App {
 enum Message {
     Cyberfile(cyberfile::Msg),
     Activity(activity::Msg),
+    Attention(attention::Msg),
     Desktop(desktop::Msg),
     Extraction(extraction::Msg),
     Folders(folders::Msg),
@@ -139,6 +142,7 @@ impl App {
             inbox: inbox::State::load(&cli.state),
             insights: insights::Insights::default(),
             logs: logs::Logs::default(),
+            attention: attention::Attention::default(),
             decisions: decisions::Decisions::default(),
             extraction: extraction::State::default(),
             media: media::State::default(),
@@ -158,6 +162,7 @@ impl App {
         app.table.widths = app.shell.layout.columns;
         app.table.load_collapsed(&app.cli.state);
         let load = app.refresh();
+        let att = app.update_attention(attention::Msg::Load);
         let tools = app.update_media(media::Msg::CheckTools);
         let rules = app.load_automation();
         let hub = app.load_automation_hub();
@@ -166,7 +171,10 @@ impl App {
         let attach = Task::perform(async move { cli.attach().await }, |r| {
             Message::Activity(activity::Msg::Polled(r))
         });
-        (app, Task::batch([load, attach, tools, rules, hub, mirrors]))
+        (
+            app,
+            Task::batch([load, att, attach, tools, rules, hub, mirrors]),
+        )
     }
 
     fn subscription(&self) -> Subscription<Message> {
@@ -325,6 +333,7 @@ impl App {
             Message::Inbox(msg) => return self.update_inbox(msg),
             Message::Insights(msg) => return self.insights_update(msg),
             Message::Logs(msg) => return self.update_logs(msg),
+            Message::Attention(msg) => return self.update_attention(msg),
             Message::Decisions(msg) => return self.update_decisions(msg),
             Message::Extraction(msg) => return self.update_extraction(msg),
             Message::Cyberfile(msg) => return self.update_cyberfile(msg),
@@ -344,7 +353,7 @@ impl App {
             Message::Refresh if model.idle() => {
                 model.error = None;
                 model.notice = "";
-                return self.refresh();
+                return Task::batch([self.refresh(), self.update_attention(attention::Msg::Load)]);
             }
             Message::Loaded(result) => {
                 model.work = Work::Idle;

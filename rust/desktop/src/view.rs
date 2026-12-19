@@ -10,9 +10,21 @@ use iced::{
 };
 
 impl App {
+    fn with_attention<'a>(
+        &'a self,
+        downloads_only: bool,
+        inner: Element<'a, Message>,
+    ) -> Element<'a, Message> {
+        if let Some(strip) = self.attention_strip(downloads_only) {
+            column![strip, inner].spacing(8).into()
+        } else {
+            inner
+        }
+    }
+
     pub fn view(&self) -> Element<'_, Message> {
         let m = &self.model;
-        let tabs = row![
+        let mut tabs_row = row![
             tab(m, Tab::Downloads, "Downloads", m.data.jobs.len()),
             tab(m, Tab::Links, "LinkGrabber", m.data.links.len()),
             tab(m, Tab::Packages, "Packages", m.data.packages.len()),
@@ -39,11 +51,14 @@ impl App {
                 .on_press(Message::Select(Tab::Settings)),
         ]
         .spacing(6)
-        .align_y(Center)
-        .wrap();
+        .align_y(Center);
+        if let Some(badge) = self.attention_badge() {
+            tabs_row = tabs_row.push(badge);
+        }
+        let tabs = tabs_row.wrap();
         let body = match m.tab {
-            Tab::Downloads => panel(self.downloads()),
-            Tab::Links => crate::inbox::layer::own(self.inbox()),
+            Tab::Downloads => self.with_attention(true, panel(self.downloads())),
+            Tab::Links => self.with_attention(false, crate::inbox::layer::own(self.inbox())),
             Tab::Packages => self.packages(),
             Tab::Settings => iced::widget::scrollable(
                 column![

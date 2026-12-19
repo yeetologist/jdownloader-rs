@@ -174,6 +174,9 @@ impl App {
         };
 
         let mut root = column![nav].spacing(10);
+        if self.attention.summary.pending > 0 || self.attention.summary.expired > 0 {
+            root = root.push(self.attention_diagnostics_summary());
+        }
         if let Some(notice) = &st.notice {
             root = root.push(text(notice).size(13));
         }

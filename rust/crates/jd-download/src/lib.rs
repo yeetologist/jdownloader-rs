@@ -68,6 +68,7 @@ pub mod simulation;
 pub mod space;
 pub mod staging;
 pub mod streamcash;
+pub mod templates;
 pub mod throttle;
 pub mod transport;
 pub mod turbobit;

@@ -99,7 +99,6 @@ public class BrowserAdapter {
                 if (in != null) {
                     in.readAllBytes();
                 }
-            } catch (IOException ignore) {
             } finally {
                 connection.disconnect();
             }

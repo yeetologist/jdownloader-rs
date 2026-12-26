@@ -274,14 +274,19 @@ fn leaf(url: &Url) -> Option<String> {
 }
 
 #[derive(Clone)]
+pub(super) struct Live {
+    pub(super) media: Url,
+    pub(super) cookies: CookieJar,
+    pub(super) referer: Option<String>,
+}
+
+#[derive(Clone)]
 pub struct File {
     cancel: CancelToken,
     link: Link,
     name: Option<String>,
     variant: Option<String>,
-    referer: Option<String>,
-    cookies: CookieJar,
-    pub(super) current: Arc<Mutex<Url>>,
+    pub(super) current: Arc<Mutex<Live>>,
 }
 
 impl std::fmt::Debug for File {
@@ -540,9 +545,11 @@ impl File {
             link: start,
             name: resolved.name,
             variant: resolved.variant,
-            referer: resolved.referer,
-            cookies: resolved.cookies,
-            current: Arc::new(Mutex::new(resolved.media)),
+            current: Arc::new(Mutex::new(Live {
+                media: resolved.media,
+                cookies: resolved.cookies,
+                referer: resolved.referer,
+            })),
         })
     }
 
@@ -598,35 +605,47 @@ impl File {
         headers: &HeaderMap,
     ) -> io::Result<Response> {
         let failed = io::Error::other;
-        let mut headers = headers.clone();
+        let mut base_headers = headers.clone();
         if !self.link.site.resumable {
-            headers.remove(header::RANGE);
-            headers.remove(header::IF_RANGE);
+            base_headers.remove(header::RANGE);
+            base_headers.remove(header::IF_RANGE);
         }
-        if !headers.contains_key(header::ACCEPT_ENCODING) {
-            headers.insert(
+        if !base_headers.contains_key(header::ACCEPT_ENCODING) {
+            base_headers.insert(
                 header::ACCEPT_ENCODING,
                 http::HeaderValue::from_static("identity"),
             );
         }
-        let caller_referer = headers.contains_key(header::REFERER);
-        if let Some(referer) = &self.referer
-            && !caller_referer
-            && let Ok(val) = http::HeaderValue::from_str(referer)
-        {
-            headers.insert(header::REFERER, val);
-        }
-        let mut cookies = self.cookies.clone();
+        let caller_referer = base_headers.contains_key(header::REFERER);
         let mut renewed = false;
         loop {
-            let link = self
+            let mut live = self
                 .current
                 .lock()
                 .map_err(|_| failed(Error::Request))?
                 .clone();
-            let response = media(api, self.link.site, &link, &headers, &cookies)?;
+            let mut req_headers = base_headers.clone();
+            if !caller_referer
+                && let Some(referer) = &live.referer
+                && let Ok(val) = http::HeaderValue::from_str(referer)
+            {
+                req_headers.insert(header::REFERER, val);
+            }
+            let response = media(
+                api,
+                self.link.site,
+                &live.media,
+                &req_headers,
+                &mut live.cookies,
+            )?;
             let error = match usable(response) {
-                Ok(response) => return Ok(response),
+                Ok(response) => {
+                    let mut guard = self.current.lock().map_err(|_| failed(Error::Request))?;
+                    if guard.media == live.media {
+                        guard.cookies = live.cookies;
+                    }
+                    return Ok(response);
+                }
                 Err(error) => error,
             };
             if renewed || matches!(error, Error::RateLimited(_)) {
@@ -637,16 +656,11 @@ impl File {
             if fresh.variant != self.variant {
                 return Err(failed(Error::Unsupported));
             }
-            cookies = fresh.cookies;
-            if !caller_referer {
-                headers.remove(header::REFERER);
-                if let Some(referer) = fresh.referer
-                    && let Ok(val) = http::HeaderValue::from_str(&referer)
-                {
-                    headers.insert(header::REFERER, val);
-                }
-            }
-            *self.current.lock().map_err(|_| failed(Error::Request))? = fresh.media;
+            *self.current.lock().map_err(|_| failed(Error::Request))? = Live {
+                media: fresh.media,
+                cookies: fresh.cookies,
+                referer: fresh.referer,
+            };
         }
     }
 }
@@ -656,7 +670,7 @@ fn media(
     site: &Site,
     start: &Url,
     headers: &HeaderMap,
-    cookies: &CookieJar,
+    cookies: &mut CookieJar,
 ) -> io::Result<Response> {
     let mut url = start.clone();
     for _ in 0..=MEDIA_REDIRECTS {
@@ -664,6 +678,7 @@ fn media(
             return Err(io::Error::other(Error::Unsupported));
         }
         let response = api.get(&url, headers, cookies.header_for(&url))?;
+        cookies.absorb(&url, response.headers());
         if let Some(secs) = crate::retry::response_delay(&response) {
             return Err(io::Error::other(Error::RateLimited(secs)));
         }

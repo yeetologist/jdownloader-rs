@@ -224,7 +224,7 @@ fn downloads_follow_java_flows() {
         match (expected, error) {
             (Some(link), None) => {
                 let file = opened.unwrap_or_else(|e| panic!("{case}: {e}"));
-                assert_eq!(file.current.lock().unwrap().as_str(), link, "{case}");
+                assert_eq!(file.current.lock().unwrap().media.as_str(), link, "{case}");
                 let name = &row[row.find(" name=").unwrap() + 6..row.find(" dl0=").unwrap()];
                 assert_eq!(Some(name), file.name(), "{case}");
                 let body = read_all(file.fetch(&api, &HeaderMap::new()).unwrap());
@@ -482,7 +482,7 @@ fn renewal_and_html_bodies_never_become_content() {
         &CancelToken::default(),
     )
     .unwrap();
-    *file.current.lock().unwrap() = url("https://s1.uploadrar.com/gone/expired.rar");
+    file.current.lock().unwrap().media = url("https://s1.uploadrar.com/gone/expired.rar");
     let body = read_all(file.fetch(&api, &HeaderMap::new()).unwrap());
     assert_eq!(body.len(), 4096);
     assert_eq!(file.max_chunks(8), 8.min(UPLOADRAR.max_chunks));
@@ -494,10 +494,10 @@ fn renewal_and_html_bodies_never_become_content() {
     )
     .unwrap();
     assert_eq!((kat.max_chunks(8), kat.resumable()), (1, false));
-    *kat.current.lock().unwrap() = url("https://katfile.com/kfgone000002");
+    kat.current.lock().unwrap().media = url("https://katfile.com/kfgone000002");
     let error = kat.fetch(&api, &HeaderMap::new()).map(|_| ());
     assert!(error.is_ok(), "renewal re-resolves after an HTML body");
-    *kat.current.lock().unwrap() = url("https://evil.test/x");
+    kat.current.lock().unwrap().media = url("https://evil.test/x");
     assert!(kat.fetch(&api, &HeaderMap::new()).is_err());
 }
 

@@ -75,6 +75,7 @@ pub(crate) fn crawl(
     };
     let root = folder.url().ok_or(Error::Invalid)?;
     let mut session = Session::new(api, Some(cancel), file::hosts(folder.site));
+    session.seed_domain(folder.site.host, "lang", "english");
     let mut state = State {
         site: folder.site,
         files: HashSet::new(),

@@ -12,9 +12,10 @@
         "headers": [
           ["user-agent", "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:76.0) Gecko/20100101 Firefox/76.0"],
           ["accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"],
-          ["accept-language", "de,en-gb;q=0.7,en;q=0.3"],
+          ["accept-language", "en-gb, en;q=0.8"],
           ["accept-encoding", "gzip, deflate, br"],
-          ["cache-control", "no-cache"]
+          ["cache-control", "no-cache"],
+          ["cookie", "lang=english"]
         ],
         "body": null
       },
@@ -35,13 +36,14 @@
         "headers": [
           ["user-agent", "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:76.0) Gecko/20100101 Firefox/76.0"],
           ["accept", "*/*"],
-          ["accept-language", "de,en-gb;q=0.7,en;q=0.3"],
+          ["accept-language", "en-gb, en;q=0.8"],
           ["accept-encoding", "gzip, deflate, br"],
           ["cache-control", "no-cache"],
           ["referer", "https://katfile.com/users/synthuser/77/Sub_Pack"],
           ["x-requested-with", "XMLHttpRequest"],
           ["content-type", "application/x-www-form-urlencoded; charset=UTF-8"],
-          ["content-length", "75"]
+          ["content-length", "75"],
+          ["cookie", "lang=english"]
         ],
         "body": "op=user_public&load=files&fld_id=77&usr_login=synthuser&token=tok123&page=2"
       },
@@ -62,13 +64,14 @@
         "headers": [
           ["user-agent", "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:76.0) Gecko/20100101 Firefox/76.0"],
           ["accept", "*/*"],
-          ["accept-language", "de,en-gb;q=0.7,en;q=0.3"],
+          ["accept-language", "en-gb, en;q=0.8"],
           ["accept-encoding", "gzip, deflate, br"],
           ["cache-control", "no-cache"],
           ["referer", "https://katfile.com/users/synthuser/77/Sub_Pack"],
           ["x-requested-with", "XMLHttpRequest"],
           ["content-type", "application/x-www-form-urlencoded; charset=UTF-8"],
-          ["content-length", "75"]
+          ["content-length", "75"],
+          ["cookie", "lang=english"]
         ],
         "body": "op=user_public&load=files&fld_id=77&usr_login=synthuser&token=tok123&page=3"
       },

@@ -58,7 +58,7 @@
   "waits_ms": [],
   "outcome": {
     "kind": "error",
-    "category": "plugin_error",
+    "category": "plugin_defect",
     "retry_ms": null,
     "java_exception": "PluginException",
     "java_status": 4194304,

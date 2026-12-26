@@ -194,22 +194,29 @@ public final class XfsHost {
         return p;
     }
 
-    private PluginForDecrypt newCrawler() throws Exception {
+    private PluginForDecrypt newCrawler(String expectedHost, String url) throws Exception {
         LazyCrawlerPlugin lazy = null;
         for (LazyCrawlerPlugin c : CrawlerPluginController.getInstance().list()) {
-            if (c.getClassName().endsWith("GenericXFileShareProFolder")) {
+            if (c.getClassName().endsWith("GenericXFileShareProFolder")
+                && c.getPattern() != null
+                && c.getPattern().matcher(url).matches()) {
                 lazy = c;
                 break;
             }
         }
         if (lazy == null) {
-            throw new IllegalStateException("GenericXFileShareProFolder not registered");
+            throw new IllegalStateException("GenericXFileShareProFolder not matched for " + url);
         }
         PluginWrapper wrapper = new PluginWrapper(lazy) {};
         Class<?> cls = loader.loadClass("jd.plugins.decrypter.TapeGenericXfsFolder");
         Constructor<?> ctor = cls.getConstructor(PluginWrapper.class);
         PluginForDecrypt p = (PluginForDecrypt) ctor.newInstance(wrapper);
         p.setLazyC(lazy);
+        if (!expectedHost.equalsIgnoreCase(p.getHost())) {
+            throw new IllegalStateException(
+                "crawler host mismatch for " + url + ": expected " + expectedHost + ", got " + p.getHost()
+            );
+        }
         p.setBrowser(p.createNewBrowserInstance());
         return p;
     }
@@ -261,7 +268,7 @@ public final class XfsHost {
         }
     }
 
-    private static Map<String, Object> errorOutcome(Throwable t) {
+    private static Map<String, Object> errorOutcome(Throwable t) throws Throwable {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("kind", "error");
         if (t instanceof TapeHooks.Signal) {
@@ -274,7 +281,7 @@ public final class XfsHost {
             out.put("message", sig.detail);
             return out;
         }
-        String category = "plugin_error";
+        String category;
         Long retryMs = null;
         Integer status = null;
         Long value = null;
@@ -295,10 +302,16 @@ public final class XfsHost {
                 }
             } else if (status == LinkStatus.ERROR_FATAL) {
                 category = "unsupported";
+            } else if (status == LinkStatus.ERROR_PLUGIN_DEFECT) {
+                category = "plugin_defect";
+            } else {
+                throw t;
             }
         } else if (t instanceof DecrypterRetryException) {
             DecrypterRetryException re = (DecrypterRetryException) t;
             category = "retry:" + re.getReason();
+        } else {
+            throw t;
         }
         out.put("category", category);
         out.put("retry_ms", retryMs);
@@ -392,8 +405,14 @@ public final class XfsHost {
                 } finally {
                     HttpTape.setCurrent(null);
                 }
-            } catch (Exception e) {
-                throw new RuntimeException(e);
+            } catch (Throwable t) {
+                if (t instanceof RuntimeException) {
+                    throw (RuntimeException) t;
+                }
+                if (t instanceof Error) {
+                    throw (Error) t;
+                }
+                throw new RuntimeException(t);
             }
         });
         HttpTape tape = tapeRef.get();
@@ -401,15 +420,15 @@ public final class XfsHost {
         tape.writeJson(outDir.resolve(caseName + ".json"));
     }
 
-    private void recordCrawl(String caseName, String url) throws Exception {
-        PluginForDecrypt c = newCrawler();
+    private void recordCrawl(String caseName, String host, String url) throws Exception {
+        PluginForDecrypt c = newCrawler(host, url);
         CryptedLink param = new CryptedLink(url);
         AtomicReference<HttpTape> tapeRef = new AtomicReference<>();
         AtomicReference<Throwable> fatal = new AtomicReference<>();
         Thread th = new LinkCrawlerThread(() -> {
             PluginClassLoader.setThreadPluginClassLoaderChild(loader, loader);
             try {
-                HttpTape tape = new HttpTape("crawl", "katfile.com", url, envName(c), shaToFile, shaToMediaLen);
+                HttpTape tape = new HttpTape("crawl", host, url, envName(c), shaToFile, shaToMediaLen);
                 tapeRef.set(tape);
                 HttpTape.setCurrent(tape);
                 try {
@@ -476,7 +495,7 @@ public final class XfsHost {
             recordResolve("uploadrar-wait", "uploadrar.com", "https://uploadrar.com/urwait000003");
             recordCheck("katfile-check", "katfile.com", "https://katfile.com/kffile000001");
             recordResolve("katfile-resolve", "katfile.com", "https://katfile.com/kffile000001");
-            recordCrawl("katfile-crawl-ajax", "https://katfile.com/users/synthuser/77/Sub_Pack");
+            recordCrawl("katfile-crawl-ajax", "katfile.com", "https://katfile.com/users/synthuser/77/Sub_Pack");
             recordCheck("lulustream-check", "lulustream.com", "https://lulustream.com/lufile000001");
             recordResolve("lulustream-resolve", "lulustream.com", "https://lulustream.com/lufile000001");
             recordResolve("lulustream-official-resolve", "lulustream.com", "https://lulustream.com/d/lufile000001");

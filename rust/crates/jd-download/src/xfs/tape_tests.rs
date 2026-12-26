@@ -1,12 +1,29 @@
 use super::{crawl::crawl, file::check_with, *};
-use crate::hostweb::tape::Tape;
-use http::HeaderMap;
+use crate::{
+    hostweb::{Api, tape::Tape},
+    probe::Response,
+};
+use http::{HeaderMap, HeaderValue, header};
 use jd_form::cancel::CancelToken;
 use serde_json::Value;
-use std::{collections::BTreeSet, io::Read, path::PathBuf};
+use std::{
+    collections::{BTreeSet, VecDeque},
+    io::{self, Cursor, Read},
+    path::PathBuf,
+    sync::Mutex,
+};
 
 fn dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/xfs")
+}
+
+fn expected_chunks(chunks: i64) -> usize {
+    match chunks {
+        0 => crate::providers::DIRECT_MAX_CHUNKS,
+        1 => 1,
+        c if c < 0 => usize::try_from(-c).unwrap(),
+        c => usize::try_from(c).unwrap(),
+    }
 }
 
 fn replay_check(tape: &Tape) {
@@ -24,7 +41,7 @@ fn replay_check(tape: &Tape) {
     assert_eq!(link_id(&input).as_deref(), out["link_id"].as_str());
 }
 
-fn replay_resolve(tape: &Tape) {
+fn replay_resolve(case_name: &str, tape: &Tape) {
     let input = Url::parse(&tape.file.input).unwrap();
     let out = &tape.file.outcome;
     match out["kind"].as_str().unwrap() {
@@ -32,13 +49,13 @@ fn replay_resolve(tape: &Tape) {
             let file = File::open(tape, &input, &CancelToken::default())
                 .unwrap_or_else(|e| panic!("open failed: {e}"));
             assert_eq!(
-                file.current.lock().unwrap().as_str(),
+                file.current.lock().unwrap().media.as_str(),
                 out["url"].as_str().unwrap()
             );
             assert_eq!(file.name(), out["filename"].as_str());
             assert_eq!(file.resumable(), out["resume"].as_bool().unwrap());
             let chunks = out["chunks"].as_i64().unwrap();
-            assert_eq!(file.max_chunks(8) == 1, chunks == 1);
+            assert_eq!(file.max_chunks(usize::MAX), expected_chunks(chunks));
             let mut resp = file
                 .fetch(tape, &HeaderMap::new())
                 .unwrap_or_else(|e| panic!("fetch failed: {e}"));
@@ -56,13 +73,13 @@ fn replay_resolve(tape: &Tape) {
         "error" => {
             let err = File::open(tape, &input, &CancelToken::default()).unwrap_err();
             tape.verify().unwrap_or_else(|e| panic!("{e}"));
-            assert_error_outcome(err, out);
+            assert_error_outcome(case_name, err, out);
         }
         other => panic!("unexpected resolve outcome kind {other}"),
     }
 }
 
-fn assert_error_outcome(err: Error, out: &Value) {
+fn assert_error_outcome(case_name: &str, err: Error, out: &Value) {
     let category = out["category"].as_str().unwrap();
     match category {
         "password" => assert_eq!(err, Error::Password),
@@ -73,8 +90,12 @@ fn assert_error_outcome(err: Error, out: &Value) {
         }
         "offline" => assert_eq!(err, Error::Missing),
         "premium" => assert_eq!(err, Error::Premium),
-        "plugin_error" | "unsupported" => assert_eq!(err, Error::Unsupported),
-        other => panic!("unhandled error category {other}: got {err:?}"),
+        "unsupported" => assert_eq!(err, Error::Unsupported),
+        "plugin_defect" if case_name == "lulustream-unavailable" => {
+            assert_eq!(out["java_status"].as_i64(), Some(4_194_304));
+            assert_eq!(err, Error::Unsupported);
+        }
+        other => panic!("{case_name}: unhandled error category {other}: got {err:?}"),
     }
 }
 
@@ -102,39 +123,32 @@ fn replay_crawl(tape: &Tape) {
     }
 }
 
-fn run_case(name: &str) {
-    let mut tape = Tape::load(dir(), name).unwrap_or_else(|e| panic!("{e}"));
-    if name == "lulustream-resolve" {
-        tape = tape
-            .skip_duplicate_get(2, "https://lulustream.com/d/lufile000001")
-            .unwrap_or_else(|e| panic!("{e}"));
-    }
+fn run_tape(name: &str, tape: &Tape) {
     match tape.file.operation.as_str() {
         "check" => {
             assert_eq!(tape.file.environment, "LINK_CHECK");
-            replay_check(&tape);
+            replay_check(tape);
         }
         "resolve" => {
             assert_eq!(tape.file.environment, "DOWNLOAD");
-            replay_resolve(&tape);
+            replay_resolve(name, tape);
         }
         "crawl" => {
             assert_eq!(tape.file.environment, "CRAWLER");
-            replay_crawl(&tape);
+            replay_crawl(tape);
         }
         other => panic!("{name}: unknown operation {other}"),
     }
 }
 
 #[test]
-fn replays_all_java_recorded_xfs_tapes() {
-    let expected: BTreeSet<String> = [
+fn replays_strict_java_recorded_xfs_tapes() {
+    let strict: BTreeSet<String> = [
         "katfile-check",
         "katfile-crawl-ajax",
         "katfile-resolve",
         "lulustream-check",
         "lulustream-official-resolve",
-        "lulustream-resolve",
         "lulustream-unavailable",
         "uploadrar-captcha",
         "uploadrar-check",
@@ -145,6 +159,10 @@ fn replays_all_java_recorded_xfs_tapes() {
     .into_iter()
     .map(str::to_owned)
     .collect();
+    let documented: BTreeSet<String> = ["lulustream-resolve"]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
 
     let mut actual = BTreeSet::new();
     for entry in std::fs::read_dir(dir().join("cases")).unwrap() {
@@ -154,11 +172,22 @@ fn replays_all_java_recorded_xfs_tapes() {
             actual.insert(stem);
         }
     }
+    let expected: BTreeSet<String> = strict.union(&documented).cloned().collect();
     assert_eq!(actual, expected);
 
-    for name in &actual {
-        run_case(name);
+    for name in &strict {
+        let tape = Tape::load(dir(), name).unwrap_or_else(|e| panic!("{e}"));
+        run_tape(name, &tape);
     }
+}
+
+#[test]
+fn replays_lulustream_resolve_documented_divergence() {
+    let tape = Tape::load(dir(), "lulustream-resolve")
+        .unwrap_or_else(|e| panic!("{e}"))
+        .skip_identical_duplicate_get(2, "https://lulustream.com/d/lufile000001")
+        .unwrap_or_else(|e| panic!("{e}"));
+    run_tape("lulustream-resolve", &tape);
 }
 
 #[test]
@@ -189,4 +218,178 @@ fn katfile_tenths_truncates_like_java_and_download2_fills_fields() {
         .unwrap();
     assert_eq!(device.len(), 36);
     assert_eq!(device.as_bytes()[14], b'4');
+}
+
+struct SeqReq {
+    url: String,
+    referer: Option<String>,
+    cookie: Option<String>,
+}
+
+struct SeqApi {
+    seen: Mutex<Vec<SeqReq>>,
+    replies: Mutex<VecDeque<Response>>,
+}
+
+impl SeqApi {
+    fn new(replies: Vec<Response>) -> Self {
+        Self {
+            seen: Mutex::new(Vec::new()),
+            replies: Mutex::new(replies.into()),
+        }
+    }
+}
+
+impl Api for SeqApi {
+    fn get(
+        &self,
+        url: &Url,
+        headers: &HeaderMap,
+        cookie: Option<HeaderValue>,
+    ) -> io::Result<Response> {
+        let referer = headers
+            .get(header::REFERER)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned);
+        self.seen.lock().unwrap().push(SeqReq {
+            url: url.as_str().to_owned(),
+            referer,
+            cookie: cookie.and_then(|v| v.to_str().ok().map(str::to_owned)),
+        });
+        self.replies
+            .lock()
+            .unwrap()
+            .pop_front()
+            .ok_or_else(|| io::Error::other("no reply"))
+    }
+
+    fn post(
+        &self,
+        url: &Url,
+        headers: &HeaderMap,
+        _body: String,
+        cookie: Option<HeaderValue>,
+    ) -> io::Result<Response> {
+        let referer = headers
+            .get(header::REFERER)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned);
+        self.seen.lock().unwrap().push(SeqReq {
+            url: url.as_str().to_owned(),
+            referer,
+            cookie: cookie.and_then(|v| v.to_str().ok().map(str::to_owned)),
+        });
+        self.replies
+            .lock()
+            .unwrap()
+            .pop_front()
+            .ok_or_else(|| io::Error::other("no reply"))
+    }
+}
+
+fn resp(status: u16, body: &[u8], headers: &[(&str, &str)]) -> Response {
+    let mut b = http::Response::builder().status(status);
+    for (k, v) in headers {
+        b = b.header(*k, *v);
+    }
+    let reader: Box<dyn Read + Send> = Box::new(Cursor::new(body.to_vec()));
+    b.body(reader).unwrap()
+}
+
+#[test]
+fn renewal_persists_rotated_cookies_and_referer_and_media_redirects_absorb_cookies() {
+    let landing_v1 = r#"<html><input name="fname" value="demo.rar"><a href="https://s1.uploadrar.com/d/oldtok/demo.rar">direct</a></html>"#;
+    let landing_v2 = r#"<html><input name="fname" value="demo.rar"><a href="https://s1.uploadrar.com/d/newtok/demo.rar">direct</a></html>"#;
+    let api = SeqApi::new(vec![
+        resp(
+            200,
+            landing_v1.as_bytes(),
+            &[
+                ("content-type", "text/html"),
+                ("set-cookie", "xfss=tok1; Domain=uploadrar.com; Path=/"),
+            ],
+        ),
+        resp(403, b"expired", &[("content-type", "text/plain")]),
+        resp(
+            302,
+            b"",
+            &[("location", "https://uploadrar.com/urfile000001?v=2")],
+        ),
+        resp(
+            200,
+            landing_v2.as_bytes(),
+            &[
+                ("content-type", "text/html"),
+                ("set-cookie", "xfss=tok2; Domain=uploadrar.com; Path=/"),
+            ],
+        ),
+        resp(
+            302,
+            b"",
+            &[
+                ("location", "https://s2.uploadrar.com/d/final/demo.rar"),
+                ("set-cookie", "cdn=hop1; Domain=uploadrar.com; Path=/"),
+            ],
+        ),
+        resp(
+            200,
+            b"DATA1",
+            &[("content-type", "application/octet-stream")],
+        ),
+        resp(
+            200,
+            b"DATA2",
+            &[("content-type", "application/octet-stream")],
+        ),
+    ]);
+    let input = Url::parse("https://uploadrar.com/urfile000001").unwrap();
+    let file = File::open(&api, &input, &CancelToken::default()).unwrap();
+    let cloned = file.clone();
+
+    let mut r1 = file.fetch(&api, &HeaderMap::new()).unwrap();
+    let mut b1 = Vec::new();
+    r1.body_mut().read_to_end(&mut b1).unwrap();
+    assert_eq!(b1, b"DATA1");
+
+    let mut r2 = cloned.fetch(&api, &HeaderMap::new()).unwrap();
+    let mut b2 = Vec::new();
+    r2.body_mut().read_to_end(&mut b2).unwrap();
+    assert_eq!(b2, b"DATA2");
+
+    let seen = api.seen.lock().unwrap();
+    let redirect_hop = &seen[5];
+    assert_eq!(
+        redirect_hop.url,
+        "https://s2.uploadrar.com/d/final/demo.rar"
+    );
+    assert_eq!(
+        redirect_hop.referer.as_deref(),
+        Some("https://uploadrar.com/urfile000001?v=2")
+    );
+    assert!(
+        redirect_hop
+            .cookie
+            .as_deref()
+            .unwrap()
+            .contains("xfss=tok2")
+    );
+    assert!(redirect_hop.cookie.as_deref().unwrap().contains("cdn=hop1"));
+
+    let second_fetch = &seen[6];
+    assert_eq!(
+        second_fetch.url,
+        "https://s1.uploadrar.com/d/newtok/demo.rar"
+    );
+    assert_eq!(
+        second_fetch.referer.as_deref(),
+        Some("https://uploadrar.com/urfile000001?v=2")
+    );
+    assert!(
+        second_fetch
+            .cookie
+            .as_deref()
+            .unwrap()
+            .contains("xfss=tok2")
+    );
+    assert!(second_fetch.cookie.as_deref().unwrap().contains("cdn=hop1"));
 }

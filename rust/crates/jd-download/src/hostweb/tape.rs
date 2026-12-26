@@ -1,5 +1,6 @@
 use super::{Api, fixture::media_bytes};
 use crate::probe::Response;
+use base64::Engine as _;
 use http::{HeaderMap, HeaderName, HeaderValue, header};
 use reqwest::Url;
 use serde::Deserialize;
@@ -34,7 +35,7 @@ pub(crate) struct TapeStep {
     pub(crate) response: TapeResponse,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub(crate) struct TapeRequest {
     pub(crate) method: String,
     pub(crate) url: String,
@@ -42,12 +43,13 @@ pub(crate) struct TapeRequest {
     pub(crate) body: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub(crate) struct TapeResponse {
     pub(crate) status: u16,
     pub(crate) headers: Vec<(String, String)>,
     pub(crate) body_file: Option<String>,
     pub(crate) body_media_len: Option<usize>,
+    pub(crate) body_base64: Option<String>,
     pub(crate) body_sha256: String,
 }
 
@@ -103,18 +105,33 @@ impl Tape {
         }
     }
 
-    pub(crate) fn skip_duplicate_get(mut self, index: usize, url: &str) -> Result<Self, String> {
+    pub(crate) fn skip_identical_duplicate_get(
+        mut self,
+        index: usize,
+        url: &str,
+    ) -> Result<Self, String> {
         if index == 0 || index >= self.steps.len() {
             return Err(format!("{}: invalid skip index {index}", self.case_name));
         }
-        let prev = &self.steps[index - 1].request;
-        let curr = &self.steps[index].request;
-        if prev.method != "GET" || curr.method != "GET" || prev.url != url || curr.url != url {
+        let prev = &self.steps[index - 1];
+        let curr = &self.steps[index];
+        if prev.request.method != "GET"
+            || prev.request.url != url
+            || curr.request != prev.request
+            || curr.response != prev.response
+        {
             return Err(format!(
-                "{}: step {index} is not an adjacent duplicate GET {url}",
+                "{}: step {index} is not an identical adjacent duplicate GET {url}",
                 self.case_name
             ));
         }
+        if self.expected_waits.iter().any(|w| w.after_step == index) {
+            return Err(format!(
+                "{}: cannot skip step {index} because a wait separates the duplicate GET",
+                self.case_name
+            ));
+        }
+        let _ = build_response(&self.fixture_dir, &self.case_name, index, &curr.response)?;
         self.steps.remove(index);
         for wait in &mut self.expected_waits {
             if wait.after_step > index {
@@ -359,10 +376,10 @@ fn check_headers(
     cookie: Option<&HeaderValue>,
 ) -> Result<(), String> {
     let exp_cookies = parse_cookies(&expected_header(&step.request.headers, "cookie"));
-    let got_cookie_raw = cookie
-        .and_then(|v| v.to_str().ok())
-        .into_iter()
-        .collect::<Vec<_>>();
+    let mut got_cookie_raw = actual_header(actual, "cookie");
+    if let Some(v) = cookie.and_then(|v| v.to_str().ok()) {
+        got_cookie_raw.push(v);
+    }
     let got_cookies = parse_cookies(&got_cookie_raw);
     if exp_cookies != got_cookies {
         return Err(format!(
@@ -528,6 +545,11 @@ fn check_dynamic_uuid(
             ));
         }
     } else {
+        if uuids.values().any(|used| used == &normalized) {
+            return Err(format!(
+                "{ctx}: device_id collision for {placeholder}: {normalized} already bound to another placeholder"
+            ));
+        }
         uuids.insert(placeholder.to_owned(), normalized);
     }
     Ok(())
@@ -555,6 +577,10 @@ fn build_response(
             .map_err(|e| format!("{case_name} step {index}: read {}: {e}", path.display()))?
     } else if let Some(len) = resp.body_media_len {
         media_bytes(len)
+    } else if let Some(encoded) = &resp.body_base64 {
+        base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .map_err(|e| format!("{case_name} step {index}: decode body_base64: {e}"))?
     } else {
         Vec::new()
     };
@@ -605,6 +631,7 @@ mod tests {
                 headers: vec![("content-type".to_owned(), "text/html".to_owned())],
                 body_file: None,
                 body_media_len: None,
+                body_base64: None,
                 body_sha256: empty_sha,
             },
         }
@@ -813,5 +840,86 @@ mod tests {
         );
         tape.get(&url_a, &HeaderMap::new(), None).unwrap();
         assert!(tape.verify().unwrap_err().contains("unused tape steps"));
+    }
+
+    #[test]
+    fn enforces_header_map_cookies_distinct_uuids_base64_and_identical_skip() {
+        let url = Url::parse("https://example.test/a").unwrap();
+        let tape = make_tape(
+            vec![sample_step(
+                "GET",
+                "https://example.test/a",
+                vec![("cookie", "a=1")],
+                None,
+            )],
+            vec![],
+        );
+        let mut h = HeaderMap::new();
+        h.insert(header::COOKIE, HeaderValue::from_static("a=2"));
+        assert!(tape.get(&url, &h, None).is_err());
+        assert!(tape.verify().unwrap_err().contains("cookie mismatch"));
+
+        let mut post_h = HeaderMap::new();
+        post_h.insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/x-www-form-urlencoded"),
+        );
+        let uuid_tape = make_tape(
+            vec![
+                sample_step(
+                    "POST",
+                    "https://example.test/a",
+                    vec![("content-type", "application/x-www-form-urlencoded")],
+                    Some("device_id=00000000-0000-4000-8000-000000000001"),
+                ),
+                sample_step(
+                    "POST",
+                    "https://example.test/a",
+                    vec![("content-type", "application/x-www-form-urlencoded")],
+                    Some("device_id=00000000-0000-4000-8000-000000000002"),
+                ),
+            ],
+            vec![],
+        );
+        let same = "device_id=11111111-2222-4333-8444-555555555555";
+        uuid_tape
+            .post(&url, &post_h, same.to_owned(), None)
+            .unwrap();
+        assert!(
+            uuid_tape
+                .post(&url, &post_h, same.to_owned(), None)
+                .is_err()
+        );
+        assert!(uuid_tape.verify().unwrap_err().contains("collision"));
+
+        let payload = b"hello base64";
+        let mut step = sample_step("GET", "https://example.test/a", vec![], None);
+        step.response.body_base64 = Some(base64::engine::general_purpose::STANDARD.encode(payload));
+        step.response.body_sha256 = sha256_hex(payload);
+        let b64_tape = make_tape(vec![step], vec![]);
+        let mut resp = b64_tape.get(&url, &HeaderMap::new(), None).unwrap();
+        let mut got = Vec::new();
+        resp.body_mut().read_to_end(&mut got).unwrap();
+        assert_eq!(got, payload);
+        b64_tape.verify().unwrap();
+
+        let step0 = sample_step(
+            "GET",
+            "https://example.test/a",
+            vec![("referer", "https://example.test/1")],
+            None,
+        );
+        let step1 = sample_step(
+            "GET",
+            "https://example.test/a",
+            vec![("referer", "https://example.test/2")],
+            None,
+        );
+        let diff_tape = make_tape(vec![step0, step1], vec![]);
+        assert!(
+            diff_tape
+                .skip_identical_duplicate_get(1, "https://example.test/a")
+                .is_err()
+        );
     }
 }

@@ -512,6 +512,7 @@ fn validate_provider_headers(headers: &HeaderMap) -> io::Result<()> {
             || name
                 .as_str()
                 .eq_ignore_ascii_case("x-goog-drive-resource-keys")
+            || name.as_str().eq_ignore_ascii_case("x-page-token")
             || name.as_str().eq_ignore_ascii_case("x-test-host");
         if !allowed || headers.get_all(name).iter().count() != 1 {
             return Err(io::Error::new(

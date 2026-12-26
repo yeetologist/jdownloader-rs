@@ -263,7 +263,7 @@ impl File {
             let response = api
                 .get(&url, &h, cookies.header_for(&url))
                 .map_err(|_| Error::Request)?;
-            cookies.absorb(url.host_str().ok_or(Error::Invalid)?, response.headers());
+            cookies.absorb(&url, response.headers());
             let status = response.status().as_u16();
             if status == 429 {
                 return Err(Error::RateLimited(

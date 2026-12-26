@@ -26,6 +26,7 @@ pub mod gofile;
 pub mod googledrive;
 pub mod grab;
 pub mod hosts_file;
+pub mod hosts_video;
 pub(crate) mod hostweb;
 pub mod insights;
 pub mod integrity;

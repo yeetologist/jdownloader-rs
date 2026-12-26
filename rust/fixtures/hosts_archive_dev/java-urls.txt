@@ -1,0 +1,12 @@
+MATCH ArchiveOrg https://archive.org/download/item/book.zip/page.txt
+MATCH CivitaiCom https://civitai.red/images/54
+MATCH CloudMailRu https://cloud.mail.ru/public/abc/DEF/file.zip
+MATCH ApkmirrorCom https://apkmirror.com/apk/a/b/c/d-apk-download/
+MATCH ModDbCom https://moddbdecrypted.com/games/foo/downloads/bar
+MATCH NexusmodsCom https://www.nexusmods.com/Core/Libs/Common/Widgets/DownloadPopUp?id=123&game_id=9
+MATCH KemonoParty https://kemono.party/site/user/4/post/7
+MATCH TumblrCom https://64.media.tumblr.com/a/b.png
+MATCH PinterestCom https://de.pinterest.de/pin/56/
+MATCH UploadhavenCom https://uploadhaven.com/download/0123456789abcdef0123456789abcdef
+MATCH OneDriveLiveComCrawler https://onedrive.live.com/redir.aspx?cid=ABC&resid=ABC%21123&authkey=%21a
+MATCH TeraboxComFolder https://www.dubox.com/sharing/link?surl=foo&fsid=12

@@ -142,6 +142,42 @@ pub const TURBOBIT: Config = Config {
     loopback_var: LOOPBACK_VAR,
 };
 
+pub const EXTRA_DOMAINS: &[&str] = &["hitfile.net"];
+pub const HITFILE: Config = Config {
+    host: "hitfile.net",
+    domains: EXTRA_DOMAINS,
+    dead_domains: &[],
+    needs_html_ending: false,
+    min_pre_download_wait_secs: 38,
+    ..TURBOBIT
+};
+
+fn site(url: &Url) -> Option<&'static Config> {
+    static SITES: &[Config] = &[TURBOBIT, HITFILE];
+    let host = url.host_str()?;
+    SITES.iter().find(|config| config.matches_file_host(host))
+}
+
+#[must_use]
+pub fn site_host(url: &Url) -> Option<&'static str> {
+    let config = site(url)?;
+    parse_with(config, url).map(|_| config.host)
+}
+
+#[must_use]
+pub fn is_extra_file(url: &Url) -> bool {
+    site(url).is_some_and(|c| {
+        c.host != HOST && matches!(parse_with(c, url), Some(Resource::File { .. }))
+    })
+}
+
+#[must_use]
+pub fn is_extra_folder(url: &Url) -> bool {
+    site(url).is_some_and(|c| {
+        c.host != HOST && matches!(parse_with(c, url), Some(Resource::Folder { .. }))
+    })
+}
+
 impl Config {
     #[must_use]
     pub fn matches_file_host(&self, host: &str) -> bool {
@@ -302,7 +338,7 @@ pub fn media_host(host: &str) -> bool {
 
 #[must_use]
 pub fn parse(url: &Url) -> Option<Resource> {
-    parse_with(&TURBOBIT, url)
+    parse_with(site(url)?, url)
 }
 
 #[must_use]
@@ -351,7 +387,8 @@ pub fn parse_with(config: &Config, url: &Url) -> Option<Resource> {
         });
     }
     if segs.len() == 1 {
-        if let Some(id) = segs[0].strip_suffix(".html")
+        if config.needs_html_ending
+            && let Some(id) = segs[0].strip_suffix(".html")
             && valid_alnum_id(id)
         {
             return Some(Resource::File { id: id.to_owned() });
@@ -360,14 +397,15 @@ pub fn parse_with(config: &Config, url: &Url) -> Option<Resource> {
             && valid_alnum_id(segs[0])
             && !RESERVED_PATHS
                 .iter()
-                .any(|r| segs[0].eq_ignore_ascii_case(r))
+                .any(|r| segs[0].to_ascii_lowercase().starts_with(r))
         {
             return Some(Resource::File {
                 id: segs[0].to_owned(),
             });
         }
     }
-    if segs.len() == 2
+    if config.needs_html_ending
+        && segs.len() == 2
         && valid_alnum_id(segs[0])
         && std::path::Path::new(segs[1])
             .extension()
@@ -383,22 +421,22 @@ pub fn parse_with(config: &Config, url: &Url) -> Option<Resource> {
 
 #[must_use]
 pub fn is_file(url: &Url) -> bool {
-    matches!(parse(url), Some(Resource::File { .. }))
+    matches!(parse_with(&TURBOBIT, url), Some(Resource::File { .. }))
 }
 
 #[must_use]
 pub fn is_folder(url: &Url) -> bool {
-    matches!(parse(url), Some(Resource::Folder { .. }))
+    matches!(parse_with(&TURBOBIT, url), Some(Resource::Folder { .. }))
 }
 
 #[must_use]
 pub fn is_supported(url: &Url) -> bool {
-    parse(url).is_some()
+    parse_with(&TURBOBIT, url).is_some()
 }
 
 #[must_use]
 pub fn canonical(url: &Url) -> Option<Url> {
-    canonical_with(&TURBOBIT, url)
+    canonical_with(site(url)?, url)
 }
 
 #[must_use]
@@ -413,7 +451,7 @@ pub fn canonical_with(config: &Config, url: &Url) -> Option<Url> {
 
 #[must_use]
 pub fn link_id(url: &Url) -> Option<String> {
-    link_id_with(&TURBOBIT, url)
+    link_id_with(site(url)?, url)
 }
 
 #[must_use]
@@ -434,19 +472,22 @@ pub fn extract_md5(url: &Url) -> Option<String> {
 }
 
 pub fn check(url: &Url, cancel: &CancelToken) -> Result<Info, Error> {
-    let net = Net::new(&TURBOBIT)?;
-    check_with(&TURBOBIT, &net, url, cancel)
+    let config = site(url).ok_or(Error::Invalid)?;
+    let net = Net::new(config)?;
+    check_with(config, &net, url, cancel)
 }
 
 pub fn collect(url: &Url, cancel: &CancelToken) -> Result<Crawl, Error> {
-    let net = Net::new(&TURBOBIT)?;
-    collect_with(&TURBOBIT, &net, url, cancel)
+    let config = site(url).ok_or(Error::Invalid)?;
+    let net = Net::new(config)?;
+    collect_with(config, &net, url, cancel)
 }
 
 impl File {
     pub fn resolve(url: &Url, cancel: &CancelToken) -> Result<Self, Error> {
-        let net = Net::new(&TURBOBIT)?;
-        Self::resolve_with(&TURBOBIT, &net, url, cancel)
+        let config = site(url).ok_or(Error::Invalid)?;
+        let net = Net::new(config)?;
+        Self::resolve_with(config, &net, url, cancel)
     }
 
     #[must_use]

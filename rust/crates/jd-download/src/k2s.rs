@@ -57,6 +57,48 @@ pub const KEEP2SHARE: Config = Config {
     loopback_var: LOOPBACK_VAR,
 };
 
+pub const EXTRA_DOMAINS: &[&str] = &["fileboom.me", "fboom.me", "tezfiles.com", "publish2.me"];
+pub const FILEBOOM: Config = Config {
+    host: "fileboom.me",
+    api_domain: "fboom.me",
+    domains: &["fileboom.me", "fboom.me"],
+    dead_domains: &[],
+    ..KEEP2SHARE
+};
+pub const TEZFILES: Config = Config {
+    host: "tezfiles.com",
+    api_domain: "tezfiles.com",
+    domains: &["tezfiles.com", "publish2.me"],
+    dead_domains: &[],
+    ..KEEP2SHARE
+};
+
+fn site(url: &Url) -> Option<&'static Config> {
+    static SITES: &[Config] = &[KEEP2SHARE, FILEBOOM, TEZFILES];
+    let host = url.host_str()?;
+    SITES.iter().find(|config| config.matches_host(host))
+}
+
+#[must_use]
+pub fn site_host(url: &Url) -> Option<&'static str> {
+    let config = site(url)?;
+    parse_with(config, url).map(|_| config.host)
+}
+
+#[must_use]
+pub fn is_extra_file(url: &Url) -> bool {
+    site(url).is_some_and(|c| {
+        c.host != HOST && matches!(parse_with(c, url), Some(Resource::File { .. }))
+    })
+}
+
+#[must_use]
+pub fn is_extra_folder(url: &Url) -> bool {
+    site(url).is_some_and(|c| {
+        c.host != HOST && matches!(parse_with(c, url), Some(Resource::Folder { .. }))
+    })
+}
+
 impl Config {
     #[must_use]
     pub fn matches_host(&self, host: &str) -> bool {
@@ -247,7 +289,7 @@ pub fn media_host(host: &str) -> bool {
 
 #[must_use]
 pub fn parse(url: &Url) -> Option<Resource> {
-    parse_with(&KEEP2SHARE, url)
+    parse_with(site(url)?, url)
 }
 
 #[must_use]
@@ -313,22 +355,22 @@ pub fn parse_with(config: &Config, url: &Url) -> Option<Resource> {
 
 #[must_use]
 pub fn is_file(url: &Url) -> bool {
-    matches!(parse(url), Some(Resource::File { .. }))
+    matches!(parse_with(&KEEP2SHARE, url), Some(Resource::File { .. }))
 }
 
 #[must_use]
 pub fn is_folder(url: &Url) -> bool {
-    matches!(parse(url), Some(Resource::Folder { .. }))
+    matches!(parse_with(&KEEP2SHARE, url), Some(Resource::Folder { .. }))
 }
 
 #[must_use]
 pub fn is_supported(url: &Url) -> bool {
-    parse(url).is_some()
+    parse_with(&KEEP2SHARE, url).is_some()
 }
 
 #[must_use]
 pub fn canonical(url: &Url) -> Option<Url> {
-    canonical_with(&KEEP2SHARE, url)
+    canonical_with(site(url)?, url)
 }
 
 #[must_use]
@@ -343,7 +385,7 @@ pub fn canonical_with(config: &Config, url: &Url) -> Option<Url> {
 
 #[must_use]
 pub fn link_id(url: &Url) -> Option<String> {
-    link_id_with(&KEEP2SHARE, url)
+    link_id_with(site(url)?, url)
 }
 
 #[must_use]
@@ -355,19 +397,22 @@ pub fn link_id_with(config: &Config, url: &Url) -> Option<String> {
 }
 
 pub fn check(url: &Url, cancel: &CancelToken) -> Result<Info, Error> {
-    let net = Net::new(&KEEP2SHARE)?;
-    check_with(&KEEP2SHARE, &net, url, cancel)
+    let config = site(url).ok_or(Error::Invalid)?;
+    let net = Net::new(config)?;
+    check_with(config, &net, url, cancel)
 }
 
 pub fn collect(url: &Url, cancel: &CancelToken) -> Result<Crawl, Error> {
-    let net = Net::new(&KEEP2SHARE)?;
-    collect_with(&KEEP2SHARE, &net, url, cancel)
+    let config = site(url).ok_or(Error::Invalid)?;
+    let net = Net::new(config)?;
+    collect_with(config, &net, url, cancel)
 }
 
 impl File {
     pub fn resolve(url: &Url, cancel: &CancelToken) -> Result<Self, Error> {
-        let net = Net::new(&KEEP2SHARE)?;
-        Self::resolve_with(&KEEP2SHARE, &net, url, cancel)
+        let config = site(url).ok_or(Error::Invalid)?;
+        let net = Net::new(config)?;
+        Self::resolve_with(config, &net, url, cancel)
     }
 
     #[must_use]

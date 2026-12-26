@@ -402,3 +402,38 @@ fn folder_crawl_preserves_nested_paths_and_partial_failures() {
         Err(Error::RateLimited(77))
     );
 }
+
+#[test]
+fn sibling_api_and_folder_identity() {
+    for (alias, host, api_host) in [
+        ("fboom.me", "fileboom.me", "fboom.me"),
+        ("publish2.me", "tezfiles.com", "tezfiles.com"),
+    ] {
+        let url = u(&format!("https://{alias}/file/eee5555555555"));
+        let config = site(&url).unwrap();
+        assert_eq!(site_host(&url), Some(host));
+        assert!(is_extra_file(&url));
+        assert_eq!(canonical(&url).unwrap().host_str(), Some(host));
+        assert_eq!(link_id(&url), Some(format!("{host}://eee5555555555")));
+        assert_eq!(
+            config.api_url("/geturl").unwrap().host_str(),
+            Some(api_host)
+        );
+        assert_eq!(config.dead_domains, &[] as &[&str]);
+        let api = MockApi::new();
+        let cancel = CancelToken::default();
+        api.push_post(StatusCode::OK,r#"{"status":"success","code":200,"files":[{"id":"eee5555555555","name":"demo.bin","is_available":true,"is_folder":false,"size":5,"access":"public"}]}"#);
+        api.push_post(
+            StatusCode::OK,
+            &format!(r#"{{"status":"success","code":200,"url":"https://dl.{api_host}/one"}}"#),
+        );
+        let file = File::resolve_with(config, &api, &url, &cancel).unwrap();
+        assert_eq!(file.name(), "demo.bin");
+        assert_eq!(file.max_chunks(5), 1);
+        let folder = u(&format!("https://{alias}/folder/root111111111"));
+        assert!(is_extra_folder(&folder));
+        api.push_post(StatusCode::OK,r#"{"status":"success","code":200,"name":"Root","is_available":true,"is_folder":true,"files":[{"id":"aaa1111111111","name":"one.bin","is_available":true,"is_folder":false,"size":100,"access":"public"}]}"#);
+        let crawl = collect_with(config, &api, &folder, &cancel).unwrap();
+        assert_eq!(crawl.entries[0].stored.host_str(), Some(host));
+    }
+}

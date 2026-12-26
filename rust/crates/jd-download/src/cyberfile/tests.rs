@@ -233,7 +233,7 @@ fn error_classification_matches_java_rows() {
     for row in java_rows("errors") {
         let path = row.split(' ').next().unwrap();
         let api = Fixture::new();
-        let mut session = net::session(&api, None);
+        let mut session = net::session(site(&url("https://cyberfile.me")).unwrap(), &api, None);
         let page = session
             .page(
                 net::Method::Get,
@@ -548,4 +548,228 @@ fn passwords_are_scoped_and_never_printed() {
         Passwords::read_lines("{\"url\":\"https://example.com/x\",\"password\":\"p\"}".as_bytes())
             .is_err()
     );
+}
+
+fn yetishare() -> Fixture {
+    Fixture(Routes::new(dir().with_file_name("yetishare")))
+}
+
+#[test]
+fn catalog_matches_java_inventory() {
+    let inventory = include_str!("../../../../fixtures/yetishare/inventory.tsv");
+    let mut domains = std::collections::HashSet::new();
+    assert_eq!(ALL_SITES.len(), 85);
+    for s in ALL_SITES {
+        assert_eq!(s.domains[0], s.host);
+        for &domain in s.domains.iter().chain(s.dead_domains) {
+            assert!(domains.insert(domain), "{domain}");
+            assert_eq!(domain, domain.to_ascii_lowercase());
+            for spec in crate::providers::NATIVE {
+                if spec.id != crate::providers::CYBERFILE.id {
+                    assert!(!spec.domains.contains(&domain), "{domain}");
+                }
+            }
+            let file = url(&format!("http://{domain}/Ab9/demo.bin"));
+            assert_eq!(site_host(&file), Some(s.host));
+            assert_eq!(is_extra_file(&file), s.host != HOST);
+            assert_eq!(link_id(&file).unwrap(), format!("{}://Ab9", s.host));
+            let normalized = canonical(&file).unwrap();
+            assert_eq!(normalized.host_str(), Some(s.host));
+            assert_eq!(normalized.scheme(), "https");
+            assert_eq!(canonical(&normalized), Some(normalized));
+            for path in [
+                "folder/abcdef0123456789abcdef0123456789",
+                "shared/Ab_C-9",
+                "folder/123/Title?sharekey=abc",
+            ] {
+                let folder = url(&format!("https://{domain}/{path}"));
+                assert!(is_collection(&folder));
+                assert_eq!(is_extra_collection(&folder), s.host != HOST);
+                assert_eq!(
+                    canonical(&folder).unwrap().as_str(),
+                    format!("https://{}/{path}", s.host)
+                );
+            }
+        }
+    }
+    assert_eq!(domains.len(), 113);
+    assert_eq!(inventory.lines().skip(1).count(), 85);
+    for row in inventory.lines().skip(1) {
+        let fields: Vec<_> = row.split('\t').collect();
+        for domain in fields[1].split(',') {
+            let s = site(&url(&format!("https://{domain}/Ab9"))).unwrap();
+            if fields[0] == "ImgpornTo" && domain == "thotdrive.com" {
+                assert_eq!(s.java, "ThotdriveCom");
+                continue;
+            }
+            let class = if fields[0] == "RapiduVip" {
+                "PobierajNet"
+            } else {
+                fields[0]
+            };
+            assert_eq!(s.java, class);
+            assert_eq!(
+                s.dead_domains.contains(&domain),
+                fields[2].split(',').any(|dead| dead == domain)
+            );
+            if s.dead_domains.contains(&domain) {
+                assert!(!(s.pages)(domain));
+                assert!(!s.matches_media(domain));
+            }
+            assert_eq!(s.resumable, fields[3] == "true");
+            let cap = fields[4]
+                .parse::<usize>()
+                .ok()
+                .filter(|n| *n > 0)
+                .unwrap_or(crate::providers::DIRECT_MAX_CHUNKS);
+            assert_eq!(s.max_chunks, cap);
+            assert_eq!(s.max_simultaneous, fields[5].parse().ok());
+            assert_eq!(s.requires_www, fields[6] == "true");
+            assert_eq!(s.info_page, fields[7] == "true");
+        }
+    }
+}
+
+#[test]
+fn subclass_paths_and_password_scopes() {
+    for (input, expected) in [
+        (
+            "https://n3.filex.cx/video/embed/A1/640x360/clip.mp4",
+            "https://filex.cx/A1/clip.mp4",
+        ),
+        (
+            "https://letsupload.co/plugins/mediaplayer/site/_embed.php?u=A1",
+            "https://letsupload.io/A1",
+        ),
+        (
+            "https://brfiles.com/f/A1/demo",
+            "https://brfiles.com/f/A1/demo",
+        ),
+        ("https://rapidu.vip/A-1", "https://pobieraj.net/A-1"),
+    ] {
+        assert_eq!(canonical(&url(input)), Some(url(expected)));
+        assert_eq!(link_id(&url(input)), link_id(&url(expected)));
+    }
+    for invalid in [
+        "https://bowfile.com.evil.test/A1",
+        "https://user@bowfile.com/A1",
+        "https://bowfile.com:444/A1",
+        "https://bowfile.com/account/login",
+        "https://bowfile.com/A-1",
+    ] {
+        assert!(!is_supported(&url(invalid)));
+    }
+    let mut book = Passwords::default();
+    book.insert(
+        &url("https://letsupload.org/A1"),
+        Password::new("secret").unwrap(),
+    );
+    assert!(book.get(&url("https://letsupload.io/A1")).is_some());
+    assert!(book.get(&url("https://bowfile.com/A1")).is_none());
+}
+
+#[test]
+fn bowfile_download_renewal_and_collection() {
+    let api = yetishare();
+    let cancel = CancelToken::default();
+    let book = Passwords::default();
+    let source = url("https://bowfile.com/Demo");
+    let info = file::check_with(&api, &source, &cancel).unwrap();
+    assert_eq!(info.name.as_deref(), Some("demo.bin"));
+    let file = File::open(&api, &source, &book, &cancel).unwrap();
+    assert_eq!(file.max_chunks(99), 1);
+    assert!(file.resumable());
+    *file.current.lock().unwrap() = url("https://cdn.bowfile.com/expired");
+    let response = file.fetch(&api, &HeaderMap::new()).unwrap();
+    assert_eq!(response.status(), 200);
+    let mut body = Vec::new();
+    std::io::Read::read_to_end(&mut response.into_body(), &mut body).unwrap();
+    assert_eq!(body, media_bytes(64));
+    let result =
+        crawl::crawl(&api, &url("https://bowfile.com/shared/ABC"), &book, &cancel).unwrap();
+    assert_eq!(result.entries.len(), 1);
+    assert_eq!(result.entries[0].stored, source);
+    assert_eq!(
+        api.log
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|s| *s == "POST www.bowfile.com/finish")
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn letsupload_password_and_cross_site_rejections() {
+    let api = yetishare();
+    let cancel = CancelToken::default();
+    let mut book = Passwords::default();
+    let source = url("https://letsupload.co/Locked");
+    assert_eq!(
+        File::open(&api, &source, &book, &cancel).unwrap_err(),
+        Error::Password
+    );
+    book.insert(&source, Password::new("secret").unwrap());
+    let file = File::open(&api, &source, &book, &cancel).unwrap();
+    assert_eq!(file.max_chunks(99), crate::providers::DIRECT_MAX_CHUNKS);
+    assert_eq!(file.fetch(&api, &HeaderMap::new()).unwrap().status(), 200);
+    for (path, error) in [
+        ("Foreign", Error::Invalid),
+        ("Wrong", Error::Invalid),
+        ("Captcha", Error::Captcha),
+        ("Premium", Error::Private),
+        ("Gone", Error::Missing),
+    ] {
+        let source = url(&format!("https://bowfile.com/{path}"));
+        assert_eq!(
+            File::open(&api, &source, &book, &cancel).unwrap_err(),
+            error
+        );
+    }
+    assert_eq!(
+        api.log
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|s| *s == "GET letsupload.io/Locked")
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn site_specific_metadata_and_download_targets() {
+    let html = r#"<title>Demo.bin | Fireload</title><p><strong>File Size:</strong>2 MB</p><script>{"dwait":"42"}</script>"#;
+    assert_eq!(page::site_wait("fireload.com", html), Some(42));
+    let (name, bytes) = page::site_info("fireload.com", html);
+    assert_eq!(name.as_deref(), Some("Demo.bin"));
+    assert_eq!(bytes, page::size("2 MB"));
+    let html = format!("triggerFileDownload(123, '{TOKEN}')");
+    assert_eq!(
+        page::site_link("imgporn.to", &html).unwrap(),
+        format!("/page/direct_download.php?fileId=123&fileHash={TOKEN}")
+    );
+    for host in ["1filesharing.com", "rapidshare.io"] {
+        let target = format!("https://dl.{host}/A?download_token={TOKEN}");
+        let html = format!(r#"<a href="https://docs.google.com/gview?url={target}">"#);
+        assert_eq!(page::site_link(host, &html), Some(target));
+    }
+}
+
+#[test]
+fn bippupload_disables_ranges() {
+    let api = yetishare();
+    let file = File::open(
+        &api,
+        &url("https://bippupload.com/Single"),
+        &Passwords::default(),
+        &CancelToken::default(),
+    )
+    .unwrap();
+    assert!(!file.resumable());
+    assert_eq!(file.max_chunks(10), 1);
+    let mut headers = HeaderMap::new();
+    headers.insert(header::RANGE, HeaderValue::from_static("bytes=4-"));
+    assert_eq!(file.fetch(&api, &headers).unwrap().status(), 200);
 }

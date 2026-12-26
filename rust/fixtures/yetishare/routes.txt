@@ -1,0 +1,16 @@
+GET /Demo~i -> 200 text/html info.html
+GET /Demo -> 200 text/html timer.html
+GET /next q:pt=demo -> 200 text/html form.html
+POST /finish q:submitted=1 q:d=1 -> 200 text/html bow.html
+GET /files/demo.bin -> 200 application/octet-stream media:64
+GET /Locked -> 200 text/html locked.html
+POST /unlock q:filePassword=secret q:key=test -> 200 text/html lets.html
+GET /files/lets.bin -> 200 application/octet-stream media:32
+GET /Foreign -> 307 text/html redirect:https://letsupload.io/Locked
+GET /Wrong -> 200 text/html lets.html
+GET /Captcha -> 200 text/html captcha.html
+GET /Premium -> 302 text/html redirect:/upgrade
+GET /upgrade -> 200 text/html info.html
+GET /shared/ABC -> 200 text/html info.html
+POST /account/ajax/load_files q:pageType=nonaccountshared -> 200 application/json shared.json
+GET /Single -> 200 application/octet-stream media:32

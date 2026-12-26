@@ -1,5 +1,5 @@
 use super::{
-    Error, HOST, Password, Passwords, Resource,
+    Error, Password, Passwords, Resource,
     net::{self, Api, Method, Net, Page, Session},
     page, parse,
 };
@@ -80,7 +80,11 @@ pub(crate) fn crawl(
         if cancel.is_cancelled() {
             return Err(Error::Cancelled);
         }
-        let mut session = net::session(api, Some(cancel));
+        let mut session = net::session(
+            super::site(&job.url).ok_or(Error::Invalid)?,
+            api,
+            Some(cancel),
+        );
         let path = job.parent.clone();
         let result = folder(&mut session, &mut state, &job);
         match result {
@@ -161,10 +165,10 @@ pub(super) fn submit_password<A: Api + ?Sized>(
         return Err(Error::Invalid);
     }
     let mut body = url::form_urlencoded::Serializer::new(String::new());
-    for (key, value) in form.fields.iter().filter(|(k, _)| k != "folderPassword") {
+    for (key, value) in form.fields.iter().filter(|(k, _)| k != form.key) {
         body.append_pair(key, value);
     }
-    body.append_pair("folderPassword", password.expose());
+    body.append_pair(form.key, password.expose());
     Ok(session.page(Method::Post(body.finish()), &action)?)
 }
 
@@ -272,7 +276,7 @@ fn absorb(
     for item in page::items(html) {
         let Some(url) = Url::parse(&item.url)
             .ok()
-            .filter(super::is_file)
+            .filter(|u| super::site_host(u) == super::site_host(&job.url) && super::is_file(u))
             .and_then(|u| super::canonical(&u))
         else {
             continue;
@@ -301,7 +305,7 @@ fn absorb(
         });
     }
     for hash in page::folder_hashes(html) {
-        let Ok(url) = Url::parse(&format!("https://{HOST}/folder/{hash}")) else {
+        let Ok(url) = job.url.join(&format!("/folder/{hash}")) else {
             continue;
         };
         let Some(key) = super::link_id(&url) else {
@@ -364,7 +368,7 @@ fn legacy<A: Api + ?Sized>(
     for row in page::legacy_rows(&landing.body) {
         let Some(url) = Url::parse(&row.url)
             .ok()
-            .filter(super::is_file)
+            .filter(|u| super::site_host(u) == super::site_host(&job.url) && super::is_file(u))
             .and_then(|u| super::canonical(&u))
         else {
             continue;

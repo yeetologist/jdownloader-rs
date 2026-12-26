@@ -1,9 +1,8 @@
 use super::{
-    Error, HOST, MAX_CHUNKS, Passwords, Resource,
+    Error, Passwords, Resource, Site,
     crawl::submit_password,
-    media_host,
     net::{self, Api, Method, Net, Page, Session, redirect},
-    page, parse,
+    page, parse, site,
 };
 use crate::probe::Response;
 use http::{HeaderMap, HeaderValue, StatusCode, header};
@@ -28,8 +27,12 @@ fn origin(url: &Url) -> Result<(String, Url), Error> {
     let Some(Resource::File { id, .. }) = parse(url) else {
         return Err(Error::Page);
     };
-    let page =
-        Url::parse(&format!("https://www.{HOST}{}", url.path())).map_err(|_| Error::Invalid)?;
+    let site = site(url).ok_or(Error::Invalid)?;
+    let mut page = super::canonical(url).ok_or(Error::Invalid)?;
+    if site.requires_www {
+        page.set_host(Some(&format!("www.{}", site.host)))
+            .map_err(|_| Error::Invalid)?;
+    }
     Ok((id, page))
 }
 
@@ -42,15 +45,18 @@ pub(crate) fn check_with(
     url: &Url,
     cancel: &CancelToken,
 ) -> Result<Info, Error> {
-    let (id, _) = origin(url)?;
+    let (id, mut info_url) = origin(url)?;
+    let site = site(url).ok_or(Error::Invalid)?;
     let fallback = match parse(url) {
         Some(Resource::File {
             name: Some(name), ..
         }) => name,
         _ => id.clone(),
     };
-    let info_url = Url::parse(&format!("https://www.{HOST}/{id}~i")).map_err(|_| Error::Invalid)?;
-    let mut session = net::session(api, Some(cancel));
+    if site.info_page {
+        info_url.set_path(&format!("/{id}~i"));
+    }
+    let mut session = net::session(site, api, Some(cancel));
     let online = Info {
         available: true,
         name: Some(fallback),
@@ -66,22 +72,23 @@ pub(crate) fn check_with(
         Some(_) => return Ok(online),
         None => (),
     }
-    if !page.url.path().contains("~i") || page.status == 404 {
+    if (site.info_page && !page.url.path().contains("~i")) || page.status == 404 {
         return Err(Error::Missing);
     }
-    let (name, size) = page::info(&page.body);
+    let (name, bytes) = page::site_info(site.host, &page.body);
     if page::deleted(&page.body) {
         return Err(Error::Missing);
     }
     Ok(Info {
         available: true,
         name: name.or(online.name),
-        size,
+        size: bytes,
     })
 }
 
 #[derive(Clone)]
 pub struct File {
+    site: &'static Site,
     id: String,
     page: Url,
     name: Option<String>,
@@ -118,6 +125,7 @@ impl File {
         let (id, page) = origin(url)?;
         let resolved = resolve(api, &page, url, passwords, cancel)?;
         Ok(Self {
+            site: site(url).ok_or(Error::Invalid)?,
             id,
             page,
             name: resolved.name,
@@ -139,7 +147,12 @@ impl File {
 
     #[must_use]
     pub fn max_chunks(&self, requested: usize) -> usize {
-        requested.clamp(1, MAX_CHUNKS)
+        requested.clamp(1, self.site.max_chunks)
+    }
+
+    #[must_use]
+    pub const fn resumable(&self) -> bool {
+        self.site.resumable
     }
 
     #[must_use]
@@ -160,6 +173,11 @@ impl File {
         api: &(impl Api + ?Sized),
         headers: &HeaderMap,
     ) -> io::Result<Response> {
+        let mut headers = headers.clone();
+        if !self.resumable() {
+            headers.remove(header::RANGE);
+            headers.remove(header::IF_RANGE);
+        }
         let failed = io::Error::other;
         let mut renewed = false;
         loop {
@@ -168,7 +186,7 @@ impl File {
                 .lock()
                 .map_err(|_| failed(Error::Request))?
                 .clone();
-            let response = media(api, &link, headers)?;
+            let response = media(api, self.site, &link, &headers)?;
             match usable(&response) {
                 Ok(()) => return Ok(response),
                 Err(error) if renewed => return Err(failed(error)),
@@ -176,12 +194,10 @@ impl File {
                 Err(_) => (),
             }
             renewed = true;
-            let source = Url::parse(&format!("https://{HOST}/{}", self.id))
-                .map_err(|_| failed(Error::Invalid))?;
             let fresh = resolve(
                 api,
                 &self.page,
-                &source,
+                &self.page,
                 &self.passwords,
                 &CancelToken::default(),
             )
@@ -191,10 +207,15 @@ impl File {
     }
 }
 
-fn media(api: &(impl Api + ?Sized), start: &Url, headers: &HeaderMap) -> io::Result<Response> {
+fn media(
+    api: &(impl Api + ?Sized),
+    site: &Site,
+    start: &Url,
+    headers: &HeaderMap,
+) -> io::Result<Response> {
     let mut url = start.clone();
     for _ in 0..=MEDIA_REDIRECTS {
-        if url.scheme() != "https" || !url.host_str().is_some_and(media_host) {
+        if !site.media(&url) {
             return Err(io::Error::other(Error::Invalid));
         }
         let response = api.get(&url, headers, None)?;
@@ -232,10 +253,16 @@ fn details<A: Api + ?Sized>(
     base: &Url,
     internal: &str,
 ) -> Result<Page, Error> {
-    let url = base
-        .join("/account/ajax/file_details")
-        .map_err(|_| Error::Invalid)?;
-    let page = session.page(Method::Post(format!("u={internal}&p=true")), &url)?;
+    let (path, body) = if super::site_host(base) == Some("imgporn.to") {
+        (
+            "/ajax/_account_file_details.ajax.php",
+            format!("u={internal}"),
+        )
+    } else {
+        ("/account/ajax/file_details", format!("u={internal}&p=true"))
+    };
+    let url = base.join(path).map_err(|_| Error::Invalid)?;
+    let page = session.page(Method::Post(body), &url)?;
     if let Some(error) = page::status_error(page.status) {
         return Err(error);
     }
@@ -277,27 +304,6 @@ fn unlock_file<A: Api + ?Sized>(
     Ok(unlocked)
 }
 
-fn landing<A: Api + ?Sized>(session: &mut Session<'_, A>, page_url: &Url) -> Result<Page, Error> {
-    let page = session.page(Method::Get, page_url)?;
-    if page.downloadable {
-        return Ok(page);
-    }
-    if let Some(error) = page::classify(&page.url, &page.body) {
-        return Err(error);
-    }
-    let downloadable =
-        page::continue_link(&page.body).is_some() || page::internal_id(&page.body).is_some();
-    let error_page =
-        page.url.as_str().contains("/error.html") || page.url.as_str().contains("/index.html");
-    if page::password_form(&page.body, true).is_none()
-        && (!page::is_file_website(&page.body) || error_page || page.status == 404)
-        && !downloadable
-    {
-        return Err(Error::Missing);
-    }
-    Ok(page)
-}
-
 fn resolve(
     api: &(impl Api + ?Sized),
     page_url: &Url,
@@ -305,68 +311,97 @@ fn resolve(
     passwords: &Passwords,
     cancel: &CancelToken,
 ) -> Result<Resolved, Error> {
-    let mut session = net::session(api, Some(cancel));
-    let page = landing(&mut session, page_url)?;
-    if page.downloadable {
-        return Ok(Resolved {
-            name: leaf(&page.url),
-            media: page.url,
-        });
-    }
-    if page::internal_id(&page.body).is_none() && page::captcha(&page.body) {
-        return Err(Error::Captcha);
-    }
-    let Some(internal) = page::internal_id(&page.body).map(str::to_owned) else {
-        return Err(page::last_resort(&page.url, &page.body, page.html));
-    };
-    let detail = unlock_file(&mut session, &page.url, source, &internal, passwords)?;
-    let link = match page::continue_link(&detail.body) {
-        Some(link) if page::is_download_link(&link) => {
-            page.url.join(&link).map_err(|_| Error::Invalid)?
-        }
-        Some(_) => {
-            return Err(if page::captcha(&detail.body) {
-                Error::Captcha
-            } else {
-                Error::Unsupported
+    let site = site(source).ok_or(Error::Invalid)?;
+    let mut session = net::session(site, api, Some(cancel));
+    let mut page = session.page(Method::Get, page_url)?;
+    let mut attempted = false;
+    for _ in 0..=MEDIA_REDIRECTS {
+        if page.downloadable {
+            return Ok(Resolved {
+                name: leaf(&page.url),
+                media: page.url,
             });
         }
-        None if detail
-            .body
-            .contains(&format!("triggerFileDownload({internal}")) =>
+        if page.status == 404 || page::deleted(&page.body) {
+            return Err(Error::Missing);
+        }
+        if let Some(error) =
+            page::classify(&page.url, &page.body).or_else(|| page::status_error(page.status))
         {
-            page.url
-                .join(&format!("/account/direct_download/{internal}"))
-                .map_err(|_| Error::Invalid)?
+            return Err(error);
         }
-        None if page::captcha(&detail.body) => return Err(Error::Captcha),
-        None => return Err(page::last_resort(&detail.url, &detail.body, true)),
-    };
-    if let Some(seconds) = page::wait_seconds(&detail.body).filter(|s| *s > 0) {
-        if seconds > MAX_WAIT {
-            return Err(Error::RateLimited(seconds));
+        let internal = page::internal_id(&page.body).map(str::to_owned);
+        if let Some(id) = &internal {
+            page = unlock_file(&mut session, &page.url, source, id, passwords)?;
+            if let Some(error) = page::classify(&page.url, &page.body) {
+                return Err(error);
+            }
         }
-        session.pause(seconds)?;
+        if page::captcha(&page.body) {
+            return Err(Error::Captcha);
+        }
+        if let Some(form) = page::file_password(&page.body) {
+            if attempted {
+                return Err(Error::Password);
+            }
+            attempted = true;
+            let pw = passwords.get(source).ok_or(Error::Password)?;
+            page = submit_password(&mut session, &page.url, &form, pw)?;
+            continue;
+        }
+        if let Some(seconds) = page::site_wait(site.host, &page.body).filter(|s| *s > 0) {
+            if seconds > MAX_WAIT {
+                return Err(Error::RateLimited(seconds));
+            }
+            session.pause(seconds)?;
+        }
+        let link = page::site_link(site.host, &page.body).or_else(|| {
+            let id = internal.as_ref()?;
+            page.body
+                .contains(&format!("triggerFileDownload({id}"))
+                .then(|| format!("/account/direct_download/{id}"))
+        });
+        if let Some(path) = link.as_deref().filter(|l| {
+            page::is_download_link(l)
+                || l.starts_with("/account/direct_download/")
+                || l.starts_with("/page/direct_download.php?")
+        }) {
+            let url = page.url.join(path).map_err(|_| Error::Invalid)?;
+            if !site.media(&url) {
+                return Err(Error::Invalid);
+            }
+            let media = follow(api, site, &url)?;
+            return Ok(Resolved {
+                name: leaf(&media),
+                media,
+            });
+        }
+        if let Some((method, target)) = page::continue_form(&page.body, &page.url, link.as_deref())?
+        {
+            page = session.page(method, &target)?;
+        } else if let Some(path) = link {
+            let target = page.url.join(&path).map_err(|_| Error::Invalid)?;
+            page = session.page(Method::Get, &target)?;
+        } else if internal.is_none() && !page::is_file_website(&page.body) {
+            return Err(Error::Missing);
+        } else {
+            return Err(page::last_resort(&page.url, &page.body, page.html));
+        }
     }
-    if link.scheme() != "https" || !link.host_str().is_some_and(media_host) {
-        return Err(Error::Invalid);
-    }
-    let media = follow(api, &link)?;
-    Ok(Resolved {
-        name: leaf(&media),
-        media,
-    })
+    Err(Error::Unsupported)
 }
 
-fn follow(api: &(impl Api + ?Sized), link: &Url) -> Result<Url, Error> {
-    if !link.path().starts_with("/account/direct_download/") {
+fn follow(api: &(impl Api + ?Sized), site: &Site, link: &Url) -> Result<Url, Error> {
+    if !link.path().starts_with("/account/direct_download/")
+        && link.path() != "/page/direct_download.php"
+    {
         return Ok(link.clone());
     }
     let mut url = link.clone();
     let mut probe = HeaderMap::new();
     probe.insert(header::RANGE, HeaderValue::from_static("bytes=0-0"));
     for _ in 0..=MEDIA_REDIRECTS {
-        if url.scheme() != "https" || !url.host_str().is_some_and(media_host) {
+        if !site.media(&url) {
             return Err(Error::Invalid);
         }
         let response = api.get(&url, &probe, None).map_err(|_| Error::Request)?;

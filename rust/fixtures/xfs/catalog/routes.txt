@@ -1,0 +1,7 @@
+GET /ddtest000001 -> 200 text/html download.html
+POST /ddtest000001 q:op=download1 -> 200 text/html direct.html
+GET /uptest000002 -> 200 text/html uploady.html
+GET /e/vztest000003 -> 200 text/html video.html
+GET /crosshost001 -> 302 text/html redirect:https://uploady.io/uptest000002
+GET /files/abc123/archive.zip -> 200 application/octet-stream media:1024
+GET /files/abc123/clip.mp4 -> 200 video/mp4 media:1024

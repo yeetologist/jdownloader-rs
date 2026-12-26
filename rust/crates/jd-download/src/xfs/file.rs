@@ -83,8 +83,9 @@ fn my3cloud_host(host: &str) -> bool {
     same_site(&MY3CLOUD, host)
 }
 
-pub(super) const fn hosts(site: &Site) -> fn(&str) -> bool {
+pub(super) fn hosts(site: &Site) -> fn(&str) -> bool {
     match site.flavor {
+        Flavor::Generic => super::sites::catalog_hosts(site.host),
         Flavor::Uploadrar => uploadrar_host,
         Flavor::Katfile => katfile_host,
         Flavor::Lulustream => lulustream_host,
@@ -92,7 +93,7 @@ pub(super) const fn hosts(site: &Site) -> fn(&str) -> bool {
     }
 }
 
-pub(super) const fn scope(site: &Site) -> Scope {
+pub(super) fn scope(site: &Site) -> Scope {
     Scope {
         label: site.name,
         loopback_var: super::LOOPBACK_VAR,
@@ -112,6 +113,9 @@ pub(super) fn session<'a, A: Api + ?Sized>(
 }
 
 fn landing_url(link: &Link) -> Result<Url, Error> {
+    if link.site.flavor == Flavor::Generic {
+        return link.content().ok_or(Error::Invalid);
+    }
     match link.kind {
         UrlKind::Normal | UrlKind::Short => link.content(),
         UrlKind::File | UrlKind::Embed => link.at(&format!("/{}", link.fuid)),
@@ -202,7 +206,7 @@ pub(crate) fn check_with(
     };
     let mut variants = page::variants(&page.body);
     let rough = page::best(&variants).and_then(|v| v.size_text.clone());
-    if site.video()
+    if site.flavor == Flavor::Lulustream
         && variants.is_empty()
         && restriction.is_none()
         && link.kind != UrlKind::Official
@@ -510,7 +514,9 @@ fn resolve(
     if site.abuse_name && name.is_none() {
         name = abuse(&mut session, &link, &page.url)?.and_then(|n| page::clean_name(site, &n));
     }
-    let (media, variant, referer) = if site.video() {
+    let (media, variant, referer) = if site.flavor == Flavor::Lulustream
+        || (site.video() && !page::variants(&page.body).is_empty())
+    {
         let (media, variant, referer) = official_flow(&mut session, &link, &page)?;
         (media, variant, Some(referer))
     } else {

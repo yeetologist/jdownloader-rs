@@ -2,11 +2,14 @@ mod crawl;
 mod dood;
 mod file;
 mod page;
+mod routes;
 mod sites;
 
 pub use crawl::{Crawl, Entry, Failure, collect};
 pub use file::{File, Info, Variant, check};
-pub use sites::{Content, Flavor, KATFILE, LULUSTREAM, MY3CLOUD, SITES, Site, UPLOADRAR};
+pub use sites::{
+    ALL_SITES, Content, Feature, Flavor, KATFILE, LULUSTREAM, MY3CLOUD, SITES, Site, UPLOADRAR,
+};
 
 use crate::hostweb::text::{rx, url_name};
 use reqwest::Url;
@@ -124,23 +127,55 @@ fn bare(host: &str) -> String {
     let lower = host.trim_end_matches('.').to_ascii_lowercase();
     lower
         .strip_prefix("www.")
-        .map_or_else(|| lower.clone(), str::to_owned)
+        .map(str::to_owned)
+        .unwrap_or(lower)
 }
 
 #[must_use]
 pub fn site_of_host(host: &str) -> Option<&'static Site> {
-    let bare = bare(host);
-    SITES
-        .into_iter()
-        .find(|s| s.domains.iter().any(|d| *d == bare))
+    use std::{collections::HashMap, sync::LazyLock};
+    static INDEX: LazyLock<HashMap<&str, &Site>> = LazyLock::new(|| {
+        ALL_SITES
+            .iter()
+            .flat_map(|&site| site.domains.iter().map(move |&d| (d, site)))
+            .collect()
+    });
+    let domain = bare(host);
+    INDEX
+        .get(match domain.as_str() {
+            "api.ddownload.com" => "ddownload.com",
+            other => other,
+        })
+        .copied()
+}
+
+pub fn all_domains() -> impl Iterator<Item = &'static str> {
+    ALL_SITES
+        .iter()
+        .flat_map(|site| site.domains.iter().copied())
+}
+
+#[must_use]
+pub fn site_host(url: &Url) -> Option<&'static str> {
+    Some(match parse(url)? {
+        Resource::File(file) => file.site.host,
+        Resource::Folder(folder) => folder.site.host,
+    })
 }
 
 #[must_use]
 pub fn same_site(site: &Site, host: &str) -> bool {
     let lower = host.trim_end_matches('.').to_ascii_lowercase();
-    site.domains
-        .iter()
-        .any(|d| crate::providers::on_domain(&lower, d))
+    let mut suffix = lower.as_str();
+    loop {
+        if let Some(owner) = site_of_host(suffix) {
+            return owner.host == site.host;
+        }
+        let Some((_, parent)) = suffix.split_once('.') else {
+            return false;
+        };
+        suffix = parent;
+    }
 }
 
 fn file_pattern(site: &Site, rest: &str) -> bool {
@@ -210,7 +245,20 @@ fn origin(url: &Url) -> Option<(&'static Site, String)> {
     ))
 }
 
-fn folder_pattern(rest: &str) -> bool {
+fn folder_pattern(site: &Site, rest: &str) -> bool {
+    match site.host {
+        "hotlink.cc" | "ex-load.com" => return rx!(r"^/folder/[a-f0-9-]+$").is_match(rest),
+        "imgbaron.com" => return rx!(r"^/g/[A-Za-z0-9]+$").is_match(rest),
+        "filespace.com" | "spaceforfiles.com" => return rx!(r"^/dir/[a-z0-9]+$").is_match(rest),
+        "prefiles.com" => return rx!(r"^/folder/\d+[A-Za-z0-9_-]+$").is_match(rest),
+        "file.al" => return rx!(r"^/public/\d+/.+$").is_match(rest),
+        "florenfile.com" => return rx!(r"^/f/[a-z0-9]+$").is_match(rest),
+        "nelion.me" => return rx!(r"^/go/[a-z0-9]+$").is_match(rest),
+        _ if site.java.contains(&"TakefileLink") => {
+            return rx!(r"^/folder/[a-f0-9-]+$").is_match(rest);
+        }
+        _ => (),
+    }
     rx!(
         r"^/(?:users/[a-z0-9_\-]+(?:/[^?\r\n]+)?|folder/\d+/[^?\r\n]+|folder/[a-z0-9_\-]{6,12}/[^?\r\n]*|f/[a-z0-9]{32})$"
     )
@@ -229,7 +277,7 @@ pub fn parse(url: &Url) -> Option<Resource> {
     };
     if site.folder_domains.contains(&bare(&host).as_str())
         && url.query().is_none()
-        && folder_pattern(&rest)
+        && folder_pattern(site, &rest)
     {
         return Some(Resource::Folder(Folder {
             site,
@@ -237,11 +285,15 @@ pub fn parse(url: &Url) -> Option<Resource> {
             path: url.path().trim_end_matches('/').to_owned(),
         }));
     }
-    if !file_pattern(site, &rest) {
-        return None;
-    }
-    let (kind, fuid) = url_kind(site, url.path())?;
-    let name = (!matches!(site.flavor, Flavor::Lulustream | Flavor::Dood))
+    let (kind, fuid) = if site.flavor == Flavor::Generic {
+        routes::file(site, &rest)?
+    } else {
+        if !file_pattern(site, &rest) {
+            return None;
+        }
+        url_kind(site, url.path())?
+    };
+    let name = (!site.video())
         .then(|| page::first_owned(rx!(r"^/[a-z0-9]{12}/(.*?)(?:\.html|$)"), url.path()))
         .flatten()
         .and_then(|n| url_name(&n));
@@ -310,11 +362,21 @@ pub fn link_id(url: &Url) -> Option<String> {
 
 impl Link {
     fn base(&self) -> String {
-        let host = if self.site.dead.contains(&bare(&self.host).as_str()) {
-            self.host.replace(&bare(&self.host), self.site.host)
-        } else {
-            self.host.clone()
+        let domain = bare(&self.host);
+        let dead = self.site.dead.contains(&domain.as_str());
+        let host = match self.site.host {
+            "streamwish.com" => "vibuxer.com".to_owned(),
+            "vidhide.com" if dead => "vidhidepro.com".to_owned(),
+            "streamsb.com" if domain == "streamsb.com" => "sblanh.com".to_owned(),
+            "easybytez.com" => self.site.host.to_owned(),
+            _ if self.site.features.contains(&Feature::Image) => self.site.host.to_owned(),
+            "ddownload.com" if dead => self.host.replace("ddl.to", self.site.host),
+            _ if dead => self.host.replace(&domain, self.site.host),
+            _ => self.host.clone(),
         };
+        if self.site.features.contains(&Feature::Www) && !host.starts_with("www.") {
+            return format!("https://www.{host}");
+        }
         format!("https://{host}")
     }
 

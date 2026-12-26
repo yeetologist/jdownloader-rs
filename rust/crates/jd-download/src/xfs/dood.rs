@@ -16,11 +16,11 @@ fn is_challenge(page: &Page) -> bool {
         .is_some()
 }
 
-fn check_access(page: &Page) -> Result<(), Error> {
+fn check_access(link: &Link, page: &Page) -> Result<(), Error> {
     if is_challenge(page) {
         return Err(Error::Captcha);
     }
-    page::check_errors(&super::MY3CLOUD, page.status, page.url.as_str(), &page.body)
+    page::check_errors(link.site, page.status, page.url.as_str(), &page.body)
 }
 
 fn is_offline(link: &Link, page: &Page) -> bool {
@@ -137,7 +137,7 @@ pub(super) fn resolve<A: Api + ?Sized>(
     if is_offline(link, &page) {
         return Err(Error::Missing);
     }
-    check_access(&page)?;
+    check_access(link, &page)?;
     let name = Some(extract_name(&page.body, link));
     if link.kind == UrlKind::Official {
         let embed_path =
@@ -148,7 +148,7 @@ pub(super) fn resolve<A: Api + ?Sized>(
         if is_offline(link, &page) {
             return Err(Error::Missing);
         }
-        check_access(&page)?;
+        check_access(link, &page)?;
     }
     let pass_path = page::first_owned(rx!(r"'(/pass_md5/[^<>'\x22]+)'"), &page.body)
         .ok_or(Error::Unsupported)?;

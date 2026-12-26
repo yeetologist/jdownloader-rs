@@ -2,7 +2,7 @@ use crate::Error;
 use http::StatusCode;
 use jd_download::{
     backoff, catalog::State, checkpoint::JobId, contentrange, destination, integrity, probe,
-    rangeget, reconcile, segments,
+    providers::Restriction, rangeget, reconcile, segments,
 };
 use std::{
     fmt, fs,
@@ -11,6 +11,38 @@ use std::{
     str::FromStr,
     time::SystemTime,
 };
+
+pub(crate) fn provider_error(error: &io::Error) -> Option<Error> {
+    let inner = error.get_ref()?;
+    if let Some(e) = inner.downcast_ref::<jd_download::cyberfile::Error>() {
+        return Some((*e).into());
+    }
+    if let Some(e) = inner.downcast_ref::<jd_download::xfs::Error>() {
+        return Some((*e).into());
+    }
+    if let Some(e) = inner.downcast_ref::<jd_download::kvs::Error>() {
+        return Some((*e).into());
+    }
+    if let Some(e) = inner.downcast_ref::<jd_download::streamcash::Error>() {
+        return Some((*e).into());
+    }
+    if let Some(e) = inner.downcast_ref::<jd_download::googledrive::Error>() {
+        return Some((*e).into());
+    }
+    if let Some(e) = inner.downcast_ref::<jd_download::mediafire::Error>() {
+        return Some((*e).into());
+    }
+    if let Some(e) = inner.downcast_ref::<jd_download::k2s::Error>() {
+        return Some((*e).into());
+    }
+    if let Some(e) = inner.downcast_ref::<jd_download::turbobit::Error>() {
+        return Some((*e).into());
+    }
+    if let Some(e) = inner.downcast_ref::<jd_download::rapidgator::Error>() {
+        return Some((*e).into());
+    }
+    None
+}
 
 pub const FILE: &str = "diagnostics.log";
 pub const LIMIT: usize = 512;
@@ -32,10 +64,13 @@ pub enum Category {
     Link,
     Interrupted,
     Cancelled,
+    Captcha,
+    Password,
+    Account,
     Unknown,
 }
 
-const CATEGORIES: [(Category, &str, &str); 15] = [
+const CATEGORIES: [(Category, &str, &str); 18] = [
     (Category::None, "none", "No action needed"),
     (
         Category::Network,
@@ -101,6 +136,21 @@ const CATEGORIES: [(Category, &str, &str); 15] = [
         Category::Cancelled,
         "cancelled",
         "Stopped on request; resume to continue",
+    ),
+    (
+        Category::Captcha,
+        "captcha",
+        "The site requires a CAPTCHA; open the link in a browser, then resume later",
+    ),
+    (
+        Category::Password,
+        "password",
+        "The share is password protected; set the password, then resume",
+    ),
+    (
+        Category::Account,
+        "account",
+        "The site requires an account or premium access for this file",
     ),
     (
         Category::Unknown,
@@ -203,7 +253,161 @@ impl Failure {
             }
             Some(backoff::Error::Cancelled) => Self::new(Category::Cancelled, "-"),
             Some(backoff::Error::Policy(_)) => Self::new(Category::Network, "retry"),
-            None => Self::kind(error.kind()),
+            None => provider_error(error)
+                .as_ref()
+                .map_or_else(|| Self::kind(error.kind()), Self::classify),
+        }
+    }
+
+    fn cyberfile(error: jd_download::cyberfile::Error) -> Self {
+        use jd_download::cyberfile::Error as Cyberfile;
+        match error {
+            Cyberfile::Request | Cyberfile::Unavailable(_) => Self::new(Category::Network, "-"),
+            Cyberfile::RateLimited(_) => Self::new(Category::RateLimited, "-"),
+            Cyberfile::Captcha => Self::new(Category::Captcha, "-"),
+            Cyberfile::Password => Self::new(Category::Password, "-"),
+            Cyberfile::Private => Self::new(Category::Account, "-"),
+            Cyberfile::Missing => Self::new(Category::NotFound, "removed"),
+            Cyberfile::Cancelled => Self::new(Category::Cancelled, "-"),
+            Cyberfile::Fatal => Self::new(Category::Http, "html"),
+            Cyberfile::Invalid
+            | Cyberfile::Empty
+            | Cyberfile::Unsupported
+            | Cyberfile::Limit
+            | Cyberfile::Page
+            | Cyberfile::Partial(_) => Self::new(Category::Link, "-"),
+        }
+    }
+
+    fn kvs(error: jd_download::kvs::Error) -> Self {
+        use jd_download::kvs::Error as Kvs;
+        match error {
+            Kvs::Missing => Self::new(Category::NotFound, "removed"),
+            Kvs::Private => Self::new(Category::Denied, "-"),
+            Kvs::Captcha => Self::new(Category::Captcha, "-"),
+            Kvs::Request | Kvs::Unavailable(_) => Self::new(Category::Network, "-"),
+            Kvs::Cancelled => Self::new(Category::Cancelled, "-"),
+            Kvs::Invalid | Kvs::Unsupported => Self::new(Category::Link, "-"),
+        }
+    }
+
+    fn streamcash(error: jd_download::streamcash::Error) -> Self {
+        use jd_download::streamcash::Error as Sc;
+        match error {
+            Sc::Missing => Self::new(Category::NotFound, "removed"),
+            Sc::Captcha => Self::new(Category::Captcha, "-"),
+            Sc::Request | Sc::Unavailable(_) => Self::new(Category::Network, "-"),
+            Sc::Cancelled => Self::new(Category::Cancelled, "-"),
+            Sc::Invalid | Sc::Unsupported => Self::new(Category::Link, "-"),
+        }
+    }
+
+    fn xfs(error: jd_download::xfs::Error) -> Self {
+        use jd_download::xfs::Error as Xfs;
+        match error {
+            Xfs::Request | Xfs::Unavailable(_) => Self::new(Category::Network, "-"),
+            Xfs::RateLimited(_) => Self::new(Category::RateLimited, "-"),
+            Xfs::Captcha => Self::new(Category::Captcha, "-"),
+            Xfs::Password => Self::new(Category::Password, "-"),
+            Xfs::Premium | Xfs::Account => Self::new(Category::Account, "-"),
+            Xfs::Missing => Self::new(Category::NotFound, "removed"),
+            Xfs::Refused => Self::new(Category::Denied, "-"),
+            Xfs::Cancelled => Self::new(Category::Cancelled, "-"),
+            Xfs::Invalid
+            | Xfs::Empty
+            | Xfs::Unsupported
+            | Xfs::Limit
+            | Xfs::Page
+            | Xfs::Partial(_) => Self::new(Category::Link, "-"),
+        }
+    }
+
+    fn googledrive(error: jd_download::googledrive::Error) -> Self {
+        use jd_download::googledrive::Error as Drive;
+        match error {
+            Drive::Request => Self::new(Category::Network, "-"),
+            Drive::Quota(_) | Drive::RateLimited(_) => Self::new(Category::RateLimited, "-"),
+            Drive::Captcha => Self::new(Category::Captcha, "-"),
+            Drive::Private | Drive::Restricted => Self::new(Category::Account, "-"),
+            Drive::Missing => Self::new(Category::NotFound, "removed"),
+            Drive::Infected => Self::new(Category::Denied, "infected"),
+            Drive::Cancelled => Self::new(Category::Cancelled, "-"),
+            Drive::Fatal => Self::new(Category::Http, "html"),
+            Drive::Invalid | Drive::Empty | Drive::Limit | Drive::Page => {
+                Self::new(Category::Link, "-")
+            }
+        }
+    }
+
+    fn mediafire(error: jd_download::mediafire::Error) -> Self {
+        use jd_download::mediafire::Error as Mediafire;
+        match error {
+            Mediafire::Request | Mediafire::Unavailable(_) => Self::new(Category::Network, "-"),
+            Mediafire::RateLimited(_) => Self::new(Category::RateLimited, "-"),
+            Mediafire::Captcha => Self::new(Category::Captcha, "-"),
+            Mediafire::Password => Self::new(Category::Password, "-"),
+            Mediafire::Private | Mediafire::AccountRestriction => Self::new(Category::Account, "-"),
+            Mediafire::Missing => Self::new(Category::NotFound, "removed"),
+            Mediafire::Malware => Self::new(Category::Denied, "malware"),
+            Mediafire::Cancelled => Self::new(Category::Cancelled, "-"),
+            Mediafire::Fatal => Self::new(Category::Http, "html"),
+            Mediafire::Invalid | Mediafire::Empty | Mediafire::Limit | Mediafire::Page => {
+                Self::new(Category::Link, "-")
+            }
+        }
+    }
+
+    fn k2s(error: jd_download::k2s::Error) -> Self {
+        use jd_download::k2s::Error as K2s;
+        match error {
+            K2s::Request | K2s::Unavailable(_) => Self::new(Category::Network, "-"),
+            K2s::RateLimited(_) => Self::new(Category::RateLimited, "-"),
+            K2s::Captcha => Self::new(Category::Captcha, "-"),
+            K2s::Premium => Self::new(Category::Account, "premium"),
+            K2s::Private => Self::new(Category::Denied, "private"),
+            K2s::Missing => Self::new(Category::NotFound, "removed"),
+            K2s::Cancelled => Self::new(Category::Cancelled, "-"),
+            K2s::Fatal => Self::new(Category::Http, "html"),
+            K2s::Invalid | K2s::Empty | K2s::Limit | K2s::Page | K2s::Partial(_) => {
+                Self::new(Category::Link, "-")
+            }
+        }
+    }
+
+    fn turbobit(error: jd_download::turbobit::Error) -> Self {
+        use jd_download::turbobit::Error as Turbobit;
+        match error {
+            Turbobit::Request | Turbobit::Unavailable(_) => Self::new(Category::Network, "-"),
+            Turbobit::RateLimited(_) => Self::new(Category::RateLimited, "-"),
+            Turbobit::Captcha => Self::new(Category::Captcha, "-"),
+            Turbobit::Premium => Self::new(Category::Account, "premium"),
+            Turbobit::Missing => Self::new(Category::NotFound, "removed"),
+            Turbobit::Cancelled => Self::new(Category::Cancelled, "-"),
+            Turbobit::Fatal => Self::new(Category::Http, "html"),
+            Turbobit::Invalid
+            | Turbobit::Empty
+            | Turbobit::Limit
+            | Turbobit::Page
+            | Turbobit::Partial(_) => Self::new(Category::Link, "-"),
+        }
+    }
+
+    fn rapidgator(error: jd_download::rapidgator::Error) -> Self {
+        use jd_download::rapidgator::Error as Rapidgator;
+        match error {
+            Rapidgator::Request | Rapidgator::Unavailable(_) | Rapidgator::RangeRejected => {
+                Self::new(Category::Network, "-")
+            }
+            Rapidgator::RateLimited(_) => Self::new(Category::RateLimited, "-"),
+            Rapidgator::Captcha => Self::new(Category::Captcha, "-"),
+            Rapidgator::Password => Self::new(Category::Password, "-"),
+            Rapidgator::AccountRequired | Rapidgator::PremiumOnly => {
+                Self::new(Category::Account, "-")
+            }
+            Rapidgator::Missing => Self::new(Category::NotFound, "removed"),
+            Rapidgator::Cancelled => Self::new(Category::Cancelled, "-"),
+            Rapidgator::Fatal | Rapidgator::Page => Self::new(Category::Http, "html"),
+            Rapidgator::Invalid | Rapidgator::Unsupported => Self::new(Category::Link, "-"),
         }
     }
 
@@ -229,8 +433,19 @@ impl Failure {
             Error::Status(status) => Self::status(*status),
             Error::Get(kind) => Self::new(Category::Network, format!("io-{kind:?}")),
             Error::PageRequest(e) | Error::Io(e) => Self::io(e),
+            Error::Cyberfile(e) => Self::cyberfile(*e),
+            Error::Xfs(e) => Self::xfs(*e),
+            Error::Kvs(e) => Self::kvs(*e),
+            Error::Streamcash(e) => Self::streamcash(*e),
+            Error::GoogleDrive(e) => Self::googledrive(*e),
+            Error::Mediafire(e) => Self::mediafire(*e),
+            Error::K2s(e) => Self::k2s(*e),
+            Error::Turbobit(e) => Self::turbobit(*e),
+            Error::Rapidgator(e) => Self::rapidgator(*e),
             Error::GoFile(
-                jd_download::gofile::Error::Request | jd_download::gofile::Error::RateLimited,
+                jd_download::gofile::Error::Request
+                | jd_download::gofile::Error::RateLimited
+                | jd_download::gofile::Error::Throttled(_),
             )
             | Error::Pixeldrain(
                 jd_download::pixeldrain::Error::Request
@@ -242,6 +457,21 @@ impl Failure {
                 | jd_download::filester::Error::RateLimited
                 | jd_download::filester::Error::Unavailable,
             ) => Self::new(Category::Network, "-"),
+            Error::Pixeldrain(jd_download::pixeldrain::Error::CaptchaRequired) => {
+                Self::new(Category::Captcha, "-")
+            }
+            Error::GoFile(jd_download::gofile::Error::Password)
+            | Error::Filester(jd_download::filester::Error::Password) => {
+                Self::new(Category::Password, "-")
+            }
+            Error::GoFile(jd_download::gofile::Error::Restricted) => {
+                Self::new(Category::Account, "-")
+            }
+            Error::GoFile(jd_download::gofile::Error::Missing)
+            | Error::Pixeldrain(jd_download::pixeldrain::Error::Missing)
+            | Error::Filester(jd_download::filester::Error::Missing) => {
+                Self::new(Category::NotFound, "removed")
+            }
             Error::GoFile(_)
             | Error::Pixeldrain(_)
             | Error::Filester(_)
@@ -252,6 +482,11 @@ impl Failure {
             }
             Error::Destination(destination::Error::Occupied { .. }) => {
                 Self::new(Category::Destination, "occupied")
+            }
+            Error::Exists(_) => Self::new(Category::Destination, "exists"),
+            Error::Skipped(_) => Self::new(Category::Destination, "skipped"),
+            Error::Destination(destination::Error::Replaced(_)) => {
+                Self::new(Category::Destination, "replaced")
             }
             Error::Destination(_) => Self::new(Category::Storage, "-"),
             Error::Integrity(e) => Self::integrity(e),
@@ -316,6 +551,102 @@ impl Failure {
             _ => Self::new(Category::Interrupted, "-"),
         }
     }
+}
+
+#[must_use]
+pub fn detection(error: &Error) -> Option<jd_download::providers::Detection> {
+    use jd_download::providers::{Detection, DetectionKind};
+    let kind = match error {
+        Error::GoFile(jd_download::gofile::Error::Throttled(wait)) => {
+            return Some(
+                Detection::new(DetectionKind::RateLimited, error.to_string())
+                    .with_retry_after(Some(wait.as_secs())),
+            );
+        }
+        Error::GoogleDrive(
+            jd_download::googledrive::Error::Quota(secs)
+            | jd_download::googledrive::Error::RateLimited(secs),
+        )
+        | Error::Mediafire(jd_download::mediafire::Error::RateLimited(secs))
+        | Error::Rapidgator(jd_download::rapidgator::Error::RateLimited(secs))
+        | Error::Cyberfile(jd_download::cyberfile::Error::RateLimited(secs))
+        | Error::Xfs(jd_download::xfs::Error::RateLimited(secs))
+        | Error::K2s(jd_download::k2s::Error::RateLimited(secs))
+        | Error::Turbobit(jd_download::turbobit::Error::RateLimited(secs)) => {
+            return Some(
+                Detection::new(DetectionKind::RateLimited, error.to_string())
+                    .with_retry_after(Some(*secs)),
+            );
+        }
+        Error::Xfs(jd_download::xfs::Error::Captcha)
+        | Error::Streamcash(jd_download::streamcash::Error::Captcha)
+        | Error::Rapidgator(jd_download::rapidgator::Error::Captcha)
+        | Error::GoogleDrive(jd_download::googledrive::Error::Captcha)
+        | Error::Mediafire(jd_download::mediafire::Error::Captcha)
+        | Error::Cyberfile(jd_download::cyberfile::Error::Captcha)
+        | Error::K2s(jd_download::k2s::Error::Captcha)
+        | Error::Turbobit(jd_download::turbobit::Error::Captcha) => DetectionKind::PageChallenge,
+        _ => DetectionKind::from_restriction(restriction(error)?),
+    };
+    Some(Detection::new(kind, error.to_string()))
+}
+
+pub fn restriction(error: &Error) -> Option<Restriction> {
+    use jd_download::{
+        cyberfile, filester, gofile, googledrive, k2s, kvs, mediafire, pixeldrain, rapidgator,
+        streamcash, turbobit, xfs,
+    };
+    let typed = match error {
+        Error::GoFile(gofile::Error::RateLimited | gofile::Error::Throttled(_))
+        | Error::Pixeldrain(pixeldrain::Error::RateLimited)
+        | Error::Filester(filester::Error::RateLimited)
+        | Error::GoogleDrive(googledrive::Error::Quota(_) | googledrive::Error::RateLimited(_))
+        | Error::Mediafire(mediafire::Error::RateLimited(_))
+        | Error::Rapidgator(rapidgator::Error::RateLimited(_)) => Some(Restriction::RateLimited),
+        Error::Pixeldrain(pixeldrain::Error::Blocked)
+        | Error::Filester(filester::Error::Unavailable)
+        | Error::Cyberfile(cyberfile::Error::Unavailable(_))
+        | Error::Xfs(xfs::Error::Unavailable(_))
+        | Error::Kvs(kvs::Error::Unavailable(_))
+        | Error::Streamcash(streamcash::Error::Unavailable(_))
+        | Error::Mediafire(mediafire::Error::Unavailable(_) | mediafire::Error::Malware)
+        | Error::GoogleDrive(googledrive::Error::Infected)
+        | Error::K2s(k2s::Error::Unavailable(_))
+        | Error::Turbobit(turbobit::Error::Unavailable(_))
+        | Error::Rapidgator(rapidgator::Error::Unavailable(_) | rapidgator::Error::RangeRejected) => {
+            Some(Restriction::Unavailable)
+        }
+        Error::Cyberfile(cyberfile::Error::Private)
+        | Error::Kvs(kvs::Error::Private)
+        | Error::GoogleDrive(googledrive::Error::Private | googledrive::Error::Restricted)
+        | Error::Mediafire(mediafire::Error::Private)
+        | Error::K2s(k2s::Error::Private) => Some(Restriction::Private),
+        Error::Cyberfile(cyberfile::Error::Unsupported)
+        | Error::GoogleDrive(googledrive::Error::Limit)
+        | Error::Mediafire(mediafire::Error::Limit)
+        | Error::K2s(k2s::Error::Limit)
+        | Error::Turbobit(turbobit::Error::Limit)
+        | Error::Xfs(xfs::Error::Unsupported | xfs::Error::Refused | xfs::Error::Limit)
+        | Error::Kvs(kvs::Error::Unsupported)
+        | Error::Streamcash(streamcash::Error::Unsupported)
+        | Error::Rapidgator(rapidgator::Error::Unsupported) => Some(Restriction::Unsupported),
+        Error::Xfs(xfs::Error::Premium)
+        | Error::K2s(k2s::Error::Premium)
+        | Error::Turbobit(turbobit::Error::Premium)
+        | Error::Rapidgator(rapidgator::Error::PremiumOnly) => Some(Restriction::Premium),
+        Error::Rapidgator(rapidgator::Error::AccountRequired)
+        | Error::Mediafire(mediafire::Error::AccountRestriction) => Some(Restriction::Account),
+        _ => None,
+    };
+    typed.or_else(|| match Failure::classify(error).category {
+        Category::Password => Some(Restriction::Password),
+        Category::Captcha => Some(Restriction::Captcha),
+        Category::Account => Some(Restriction::Account),
+        Category::RateLimited => Some(Restriction::RateLimited),
+        Category::NotFound => Some(Restriction::Removed),
+        Category::Denied => Some(Restriction::Private),
+        _ => None,
+    })
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -466,6 +797,18 @@ pub fn outcome(root: &Path, id: JobId, state: State, error: Option<&Error>) {
     }
 }
 
+pub fn read_text(root: &Path, job: Option<u64>) -> io::Result<String> {
+    let mut out = String::new();
+    for record in read(root)?
+        .iter()
+        .filter(|r| job.is_none_or(|id| r.job == id))
+    {
+        out.push_str(&record.render());
+        out.push('\n');
+    }
+    Ok(out)
+}
+
 pub fn print(root: &Path, job: Option<u64>) -> io::Result<()> {
     let mut out = io::stdout().lock();
     for record in read(root)?
@@ -592,6 +935,66 @@ mod tests {
             assert_eq!(name.parse(), Ok(category));
             assert_eq!(category.to_string(), name);
             assert!(!action.contains('\t'));
+        }
+    }
+
+    #[test]
+    fn typed_provider_states_are_actionable() {
+        use jd_download::{filester, gofile, pixeldrain};
+        for (error, category, detail) in [
+            (
+                Error::Pixeldrain(pixeldrain::Error::CaptchaRequired),
+                Category::Captcha,
+                "-",
+            ),
+            (
+                Error::GoFile(gofile::Error::Password),
+                Category::Password,
+                "-",
+            ),
+            (
+                Error::Filester(filester::Error::Password),
+                Category::Password,
+                "-",
+            ),
+            (
+                Error::Cyberfile(jd_download::cyberfile::Error::Password),
+                Category::Password,
+                "-",
+            ),
+            (
+                Error::Cyberfile(jd_download::cyberfile::Error::Captcha),
+                Category::Captcha,
+                "-",
+            ),
+            (
+                Error::Cyberfile(jd_download::cyberfile::Error::Private),
+                Category::Account,
+                "-",
+            ),
+            (
+                Error::Io(std::io::Error::other(jd_download::cyberfile::Error::Fatal)),
+                Category::Http,
+                "html",
+            ),
+            (
+                Error::GoFile(gofile::Error::Restricted),
+                Category::Account,
+                "-",
+            ),
+            (
+                Error::Pixeldrain(pixeldrain::Error::Missing),
+                Category::NotFound,
+                "removed",
+            ),
+            (Error::GoFile(gofile::Error::Flagged), Category::Link, "-"),
+        ] {
+            let failure = Failure::classify(&error);
+            assert_eq!(
+                (failure.category, failure.detail.as_str()),
+                (category, detail)
+            );
+            assert_ne!(failure.category.action(), "");
         }
     }
 }

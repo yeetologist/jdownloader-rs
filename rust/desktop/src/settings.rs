@@ -220,6 +220,10 @@ impl Defaults {
         Ok(())
     }
 
+    pub(crate) fn directory(&self) -> &str {
+        &self.directory
+    }
+
     pub fn destination(&self, state: &Path) -> Result<Option<PathBuf>, cli::Error> {
         if self.directory.is_empty() {
             return Ok(None);
@@ -375,10 +379,6 @@ pub struct Settings {
 }
 
 impl Settings {
-    pub fn download_directory(&self) -> String {
-        self.directory.clone()
-    }
-
     pub fn auto_analyze_paste(&self) -> bool {
         self.auto_analyze_paste.into()
     }
@@ -548,7 +548,7 @@ impl App {
                 .label("Automatically extract archives after download")
                 .on_toggle(Msg::Extract),
             checkbox(s.auto_analyze_paste.into())
-                .label("Automatically analyze pasted media URLs")
+                .label("Add links automatically when a single link is pasted into LinkGrabber (resolves online)")
                 .on_toggle(Msg::AutoAnalyze),
             text_input("Explicit yt-dlp path (optional)", &s.ytdlp).on_input(Msg::YtDlp),
             text_input("Explicit ffmpeg path (optional)", &s.ffmpeg).on_input(Msg::Ffmpeg),

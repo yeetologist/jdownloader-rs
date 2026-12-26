@@ -10,9 +10,21 @@ use iced::{
 };
 
 impl App {
+    fn with_attention<'a>(
+        &'a self,
+        downloads_only: bool,
+        inner: Element<'a, Message>,
+    ) -> Element<'a, Message> {
+        if let Some(strip) = self.attention_strip(downloads_only) {
+            column![strip, inner].spacing(8).into()
+        } else {
+            inner
+        }
+    }
+
     pub fn view(&self) -> Element<'_, Message> {
         let m = &self.model;
-        let tabs = row![
+        let mut tabs_row = row![
             tab(m, Tab::Downloads, "Downloads", m.data.jobs.len()),
             tab(m, Tab::Links, "LinkGrabber", m.data.links.len()),
             tab(m, Tab::Packages, "Packages", m.data.packages.len()),
@@ -24,33 +36,51 @@ impl App {
                 .padding([9, 14])
                 .style(move |theme, status| style::tab(theme, status, m.tab == Tab::Logs))
                 .on_press(Message::Select(Tab::Logs)),
+            button(text("Extraction").size(15).font(BOLD))
+                .padding([9, 14])
+                .style(move |theme, status| style::tab(theme, status, m.tab == Tab::Extraction))
+                .on_press(Message::Select(Tab::Extraction)),
+            button(text("Automation").size(15).font(BOLD))
+                .padding([9, 14])
+                .style(move |theme, status| style::tab(theme, status, m.tab == Tab::Automation))
+                .on_press(Message::Select(Tab::Automation)),
+            tab(m, Tab::Mirrors, "Mirrors", self.mirrors.groups.len()),
             button(text("Settings").size(15).font(BOLD))
                 .padding([9, 14])
                 .style(move |theme, status| style::tab(theme, status, m.tab == Tab::Settings))
                 .on_press(Message::Select(Tab::Settings)),
         ]
         .spacing(6)
-        .align_y(Center)
-        .wrap();
+        .align_y(Center);
+        if let Some(badge) = self.attention_badge() {
+            tabs_row = tabs_row.push(badge);
+        }
+        let tabs = tabs_row.wrap();
         let body = match m.tab {
-            Tab::Downloads => self.downloads(),
-            Tab::Links => column![self.inbox(), self.media_grabber()]
-                .spacing(12)
-                .into(),
+            Tab::Downloads => self.with_attention(true, panel(self.downloads())),
+            Tab::Links => self.with_attention(false, crate::inbox::layer::own(self.inbox())),
             Tab::Packages => self.packages(),
             Tab::Settings => iced::widget::scrollable(
                 column![
                     self.integration(),
                     self.settings(),
+                    self.insights_profiles_panel(),
                     self.media_tools_panel(),
-                    self.automation_panel(),
                     self.legacy_panel()
                 ]
                 .spacing(16),
             )
             .into(),
-            Tab::Activity => self.activity(),
-            Tab::Logs => self.logs(),
+            Tab::Activity => column![
+                container(self.activity()).height(iced::Length::FillPortion(1)),
+                container(self.insights_history_panel()).height(iced::Length::FillPortion(2)),
+            ]
+            .spacing(12)
+            .into(),
+            Tab::Logs => self.insights_diagnostics_screen(),
+            Tab::Extraction => panel(self.extraction()),
+            Tab::Automation => panel(self.automation_tab()),
+            Tab::Mirrors => panel(self.mirrors_tab()),
         };
         let mut layout = column![
             self.header(m),
@@ -65,6 +95,9 @@ impl App {
                     .width(Fill),
             );
         }
+        if let Some(prompt) = self.cyberfile_prompt() {
+            layout = layout.push(prompt);
+        }
         if let Some(notice) = self.shell_notice() {
             layout = layout.push(
                 container(text(notice).size(14))
@@ -78,6 +111,13 @@ impl App {
             .push(responsive(move |size| footer(m, &totals, size.width < 1040.)).height(Shrink))
             .into()
     }
+}
+
+fn panel(content: Element<'_, Message>) -> Element<'_, Message> {
+    iced::widget::stack![content]
+        .push_under(Space::new())
+        .clip(true)
+        .into()
 }
 
 fn brand() -> Element<'static, Message> {
@@ -315,4 +355,39 @@ fn tab(m: &Model, tab: Tab, name: &'static str, count: usize) -> Button<'static,
     .padding([9, 10])
     .on_press(Message::Select(tab))
     .style(move |theme, status| style::tab(theme, status, selected))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{App, cli::Cli, insights::diagnostics::SubView, model::Tab};
+
+    #[test]
+    fn every_tab_and_diagnostics_view_builds_in_the_merged_app() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut app, _) = App::boot(Cli::isolated(dir.path()));
+        for tab in [
+            Tab::Downloads,
+            Tab::Links,
+            Tab::Packages,
+            Tab::Settings,
+            Tab::Activity,
+            Tab::Logs,
+            Tab::Extraction,
+            Tab::Automation,
+            Tab::Mirrors,
+        ] {
+            app.model.tab = tab;
+            let _ = app.view();
+        }
+        app.model.tab = Tab::Logs;
+        for view in [
+            SubView::Troubleshoot,
+            SubView::Disk,
+            SubView::Conflicts,
+            SubView::RawLog,
+        ] {
+            app.insights.diagnostics.subview = view;
+            let _ = app.view();
+        }
+    }
 }

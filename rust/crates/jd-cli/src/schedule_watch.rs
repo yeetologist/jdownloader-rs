@@ -2,14 +2,16 @@ use crate::Error;
 use jd_download::{
     catalog::{Catalog, State},
     checkpoint::JobId,
+    direct::Inbox,
     folderwatch::{
-        ImportJob, ImportOutcome, JobImporter, ScanReport, TriState, WatchRoot, WatchStore,
+        ImportJob, ImportMode, ImportOutcome, JobImporter, JobPriority, ScanReport, TriState,
+        WatchRoot, WatchStore,
     },
     packages::{Package, Packages},
     publish::validate_name,
     schedule::{
         ActionDispatcher, Clock, DispatchOutcome, DueRun, ScheduleAction, ScheduleEntry,
-        ScheduleRun, ScheduleStore,
+        ScheduleRun, ScheduleStore, find_profile,
     },
     signals::{self, Signal},
     throttle,
@@ -91,7 +93,7 @@ pub async fn step<C: Clock>(root: &Path, clock: &C, boot_id: &str) -> Result<Ste
     let runs = schedule_store.tick(clock, boot_id, &mut dispatcher).await?;
 
     let queue_paused = is_queue_paused(root)?;
-    let start_requested = dispatcher.start_requested || !scan.imported.is_empty();
+    let start_requested = dispatcher.start_requested || importer.queued_direct;
     Ok(StepReport {
         scan,
         runs,
@@ -323,19 +325,55 @@ impl ActionDispatcher for QueueDispatcher {
                     .map_err(|e| e.to_string())?;
                 format!("notification #{} recorded: {}", rec.id, rec.title)
             }
+            ScheduleAction::ApplySpeedProfile { profile_name } => {
+                let profile = find_profile(&self.root, profile_name).map_err(|e| e.to_string())?;
+                if let Some(limit) = profile.global_limit_bps {
+                    throttle::set(&self.root, None, limit).map_err(|e| e.to_string())?;
+                }
+                if profile.max_jobs.is_some()
+                    || profile.per_host.is_some()
+                    || profile.connections.is_some()
+                {
+                    let _ = self.update_concurrency(
+                        profile.max_jobs,
+                        profile.per_host,
+                        profile.connections,
+                    )?;
+                }
+                activate_profile(&self.root, &profile.name)?;
+                format!(
+                    "applied speed profile {} (limit={:?}, jobs={:?}, per_host={:?}, connections={:?})",
+                    profile.name,
+                    profile.global_limit_bps,
+                    profile.max_jobs,
+                    profile.per_host,
+                    profile.connections
+                )
+            }
         };
         Ok(DispatchOutcome { detail })
     }
 }
 
+fn activate_profile(root: &Path, name: &str) -> Result<(), String> {
+    let mut store =
+        jd_download::insights::profiles::ProfileStore::load(root).map_err(|e| e.to_string())?;
+    store.activate(name).map_err(|e| e.to_string())?;
+    store.save(root).map_err(|e| e.to_string())
+}
+
 pub struct CatalogImporter {
     root: PathBuf,
+    pub queued_direct: bool,
 }
 
 impl CatalogImporter {
     #[must_use]
     pub const fn new(root: PathBuf) -> Self {
-        Self { root }
+        Self {
+            root,
+            queued_direct: false,
+        }
     }
 
     async fn ensure_package(
@@ -361,12 +399,219 @@ impl CatalogImporter {
     }
 }
 
-impl JobImporter for CatalogImporter {
-    async fn import_jobs(
-        &mut self,
-        _root: &WatchRoot,
-        _source_path: &Path,
+#[derive(Default)]
+struct WatchCounts {
+    imported: usize,
+    duplicates: usize,
+    filtered: usize,
+    rejected: usize,
+    notes: Vec<String>,
+}
+
+impl WatchCounts {
+    fn reject(&mut self, url: &Url, reason: &str) {
+        self.rejected += 1;
+        if self.notes.len() < 10 {
+            self.notes
+                .push(format!("{} ({reason})", sanitize_watch_url(url)));
+        }
+    }
+
+    fn finish(self, prefix: String) -> Result<ImportOutcome, String> {
+        let diagnostics = if self.rejected == 0 {
+            prefix
+        } else {
+            let detail = self.notes.join("; ");
+            let extra = self.rejected.saturating_sub(self.notes.len());
+            if extra > 0 {
+                format!(
+                    "{prefix}, rejected {} unsupported link(s): {detail} (+{extra} more)",
+                    self.rejected
+                )
+            } else {
+                format!(
+                    "{prefix}, rejected {} unsupported link(s): {detail}",
+                    self.rejected
+                )
+            }
+        };
+        if self.imported == 0 && self.duplicates == 0 && self.filtered == 0 && self.rejected > 0 {
+            return Err(diagnostics);
+        }
+        Ok(ImportOutcome {
+            imported_count: self.imported,
+            skipped_duplicates: self.duplicates,
+            diagnostics,
+        })
+    }
+}
+
+fn sanitize_watch_url(url: &Url) -> String {
+    let mut out = format!("{}://", url.scheme());
+    if let Some(host) = url.host_str() {
+        out.push_str(host);
+    }
+    if let Some(port) = url.port() {
+        out.push(':');
+        out.push_str(&port.to_string());
+    }
+    out.push_str(url.path());
+    out
+}
+
+fn canonical_watch_url(url: Url) -> Url {
+    if jd_download::pixeldrain::is_entry(&url) {
+        jd_download::pixeldrain::canonical(&url).unwrap_or(url)
+    } else {
+        url
+    }
+}
+
+fn apply_watch_filter(
+    rules: &crate::collection::Rules,
+    url: &Url,
+    filtered: &mut Vec<crate::collection::Filtered>,
+    counts: &mut WatchCounts,
+) -> Result<bool, String> {
+    match rules.filter(url).map_err(|e| e.to_string())? {
+        crate::collection::Verdict::Allowed => Ok(true),
+        crate::collection::Verdict::Filtered(entry) => {
+            if !filtered.contains(&entry) {
+                filtered.push(entry);
+            }
+            counts.filtered += 1;
+            Ok(false)
+        }
+        crate::collection::Verdict::Rejected(_) => Ok(false),
+    }
+}
+
+impl CatalogImporter {
+    async fn import_to_linkgrabber(
+        &self,
+        watch_root: &WatchRoot,
         jobs: &[ImportJob],
+        rules: &crate::collection::Rules,
+        filtered: &mut Vec<crate::collection::Filtered>,
+    ) -> Result<ImportOutcome, String> {
+        let inbox = Inbox::open(&self.root.join("links.db"))
+            .await
+            .map_err(|e| e.to_string())?;
+        let mut seen = crate::collection_cli::snapshot(&self.root)
+            .await
+            .map_err(|e| e.to_string())?
+            .index;
+        let watch_store = WatchStore::open(&self.root.join("folderwatch.db"))
+            .await
+            .map_err(|e| e.to_string())?;
+        let mut counts = WatchCounts::default();
+
+        for job in jobs {
+            for raw_url in &job.urls {
+                let Ok(parsed) = Url::parse(raw_url) else {
+                    counts.rejected += 1;
+                    continue;
+                };
+                let url = canonical_watch_url(parsed);
+                if !apply_watch_filter(rules, &url, filtered, &mut counts)? {
+                    continue;
+                }
+                match crate::collection_cli::classify(&seen, &url) {
+                    crate::collection_cli::Classified::InInbox => {
+                        counts.duplicates += 1;
+                        continue;
+                    }
+                    crate::collection_cli::Classified::Duplicate(entry) => {
+                        if !filtered.iter().any(|f| f.url == entry.url) {
+                            filtered.push(entry);
+                        }
+                        counts.duplicates += 1;
+                        continue;
+                    }
+                    crate::collection_cli::Classified::Fresh(_) => (),
+                }
+                stage_watch_url(
+                    &inbox,
+                    &watch_store,
+                    &mut seen,
+                    watch_root,
+                    job,
+                    &url,
+                    &mut counts,
+                )
+                .await?;
+            }
+        }
+        let prefix = format!(
+            "staged {} link(s) in LinkGrabber, skipped {} duplicate(s), filtered {}",
+            counts.imported, counts.duplicates, counts.filtered
+        );
+        counts.finish(prefix)
+    }
+}
+
+async fn stage_watch_url(
+    inbox: &Inbox,
+    watch_store: &WatchStore,
+    seen: &mut jd_download::collection::identity::Index,
+    watch_root: &WatchRoot,
+    job: &ImportJob,
+    url: &Url,
+    counts: &mut WatchCounts,
+) -> Result<(), String> {
+    let dest = job
+        .download_folder
+        .as_deref()
+        .or(watch_root.destination_dir.as_deref());
+    let priority = job.priority.map(JobPriority::as_i32);
+    let root_id = watch_root.id;
+    let package_name = job.package_name.as_deref();
+    match inbox.insert(url).await {
+        Ok(true) => {
+            counts.imported += 1;
+            seen.insert(jd_download::collection::identity::Record {
+                place: jd_download::collection::identity::Place::Inbox,
+                reference: 0,
+                state: None,
+                evidence: jd_download::collection::identity::Evidence {
+                    url: Some(url.clone()),
+                    ..Default::default()
+                },
+            });
+            if dest.is_some() || package_name.is_some() || priority.is_some() {
+                watch_store
+                    .record_staged_destination(
+                        url.as_str(),
+                        root_id,
+                        dest,
+                        package_name,
+                        priority,
+                        chrono::Utc::now(),
+                    )
+                    .await
+                    .map_err(|e| e.to_string())?;
+            }
+            Ok(())
+        }
+        Ok(false) => {
+            counts.duplicates += 1;
+            Ok(())
+        }
+        Err(jd_download::direct::InboxError::InvalidUrl) => {
+            counts.reject(url, "unsupported query or fragment");
+            Ok(())
+        }
+        Err(err) => Err(err.to_string()),
+    }
+}
+
+impl CatalogImporter {
+    async fn import_direct_queue(
+        &mut self,
+        watch_root: &WatchRoot,
+        jobs: &[ImportJob],
+        rules: &crate::collection::Rules,
+        filtered: &mut Vec<crate::collection::Filtered>,
     ) -> Result<ImportOutcome, String> {
         let default_dir = self.root.join("downloads");
         fs::create_dir_all(&default_dir).map_err(|e| e.to_string())?;
@@ -376,55 +621,26 @@ impl JobImporter for CatalogImporter {
         let packages = Packages::open(&self.root.join("packages.db"))
             .await
             .map_err(|e| e.to_string())?;
-
-        let mut imported_count = 0_usize;
-        let mut skipped_duplicates = 0_usize;
-        let rules = crate::collection::Rules::load(&self.root)
-            .await
-            .map_err(|e| e.to_string())?;
-        let mut filtered = crate::collection::filtered(&self.root).map_err(|e| e.to_string())?;
-        let before = filtered.len();
+        let mut counts = WatchCounts::default();
 
         for job in jobs {
-            let mut target_dir = if let Some(folder) = &job.download_folder {
-                fs::create_dir_all(folder).map_err(|e| e.to_string())?;
-                folder.canonicalize().map_err(|e| e.to_string())?
-            } else {
-                default_dir.canonicalize().map_err(|e| e.to_string())?
-            };
-
-            if let Some(pkg_name) = &job.package_name {
-                let priority = job
-                    .priority
-                    .map_or(0, jd_download::folderwatch::JobPriority::as_i32);
-                let pkg_folder = if job.download_folder.is_some() {
-                    target_dir.clone()
-                } else {
-                    target_dir.join(pkg_name)
-                };
-                target_dir = self
-                    .ensure_package(&packages, pkg_name, &pkg_folder, priority)
-                    .await?;
-            }
-
+            let target_dir = self
+                .resolve_direct_dir(&packages, watch_root, job, &default_dir)
+                .await?;
             let start_paused = job.enabled == TriState::False || job.auto_start == TriState::False;
             let single_url = job.urls.len() == 1;
 
             for raw_url in &job.urls {
-                if let Ok(url) = Url::parse(raw_url) {
-                    match rules.filter(&url).map_err(|e| e.to_string())? {
-                        crate::collection::Verdict::Allowed => (),
-                        crate::collection::Verdict::Filtered(entry) => {
-                            if !filtered.contains(&entry) {
-                                filtered.push(entry);
-                            }
-                            continue;
-                        }
-                        crate::collection::Verdict::Rejected(_) => continue,
-                    }
+                let Ok(parsed) = Url::parse(raw_url) else {
+                    counts.rejected += 1;
+                    continue;
+                };
+                let url = canonical_watch_url(parsed);
+                if !apply_watch_filter(rules, &url, filtered, &mut counts)? {
+                    continue;
                 }
                 let leaf = derive_leaf(
-                    raw_url,
+                    url.as_str(),
                     if single_url {
                         job.filename.as_deref()
                     } else {
@@ -432,9 +648,10 @@ impl JobImporter for CatalogImporter {
                     },
                 );
                 let output = target_dir.join(leaf);
-                match catalog.add(raw_url, &output, None).await {
+                match catalog.add(url.as_str(), &output, None).await {
                     Ok(added) => {
-                        imported_count += 1;
+                        counts.imported += 1;
+                        self.queued_direct = true;
                         if let Some(pkg_name) = &job.package_name {
                             packages
                                 .bind(added.id, pkg_name)
@@ -447,24 +664,81 @@ impl JobImporter for CatalogImporter {
                                 .await;
                         }
                     }
-                    Err(jd_download::catalog::Error::Duplicate) => {
-                        skipped_duplicates += 1;
+                    Err(jd_download::catalog::Error::Duplicate) => counts.duplicates += 1,
+                    Err(jd_download::catalog::Error::InvalidUrl) => {
+                        counts.reject(&url, "unsupported URL for direct queue");
                     }
                     Err(err) => return Err(err.to_string()),
                 }
             }
         }
+        let prefix = format!(
+            "imported {} job(s), skipped {} duplicate(s)",
+            counts.imported, counts.duplicates
+        );
+        counts.finish(prefix)
+    }
+
+    async fn resolve_direct_dir(
+        &self,
+        packages: &Packages,
+        watch_root: &WatchRoot,
+        job: &ImportJob,
+        default_dir: &Path,
+    ) -> Result<PathBuf, String> {
+        let base_dir = job
+            .download_folder
+            .as_deref()
+            .or(watch_root.destination_dir.as_deref())
+            .unwrap_or(default_dir);
+        fs::create_dir_all(base_dir).map_err(|e| e.to_string())?;
+        let target_dir = base_dir.canonicalize().map_err(|e| e.to_string())?;
+        if let Some(pkg_name) = &job.package_name {
+            let priority = job.priority.map_or(0, JobPriority::as_i32);
+            let pkg_folder = if job.download_folder.is_some() {
+                target_dir.clone()
+            } else {
+                target_dir.join(pkg_name)
+            };
+            return self
+                .ensure_package(packages, pkg_name, &pkg_folder, priority)
+                .await;
+        }
+        Ok(target_dir)
+    }
+}
+
+impl JobImporter for CatalogImporter {
+    async fn import_jobs(
+        &mut self,
+        watch_root: &WatchRoot,
+        _source_path: &Path,
+        jobs: &[ImportJob],
+    ) -> Result<ImportOutcome, String> {
+        let rules = crate::collection::Rules::load(&self.root)
+            .await
+            .map_err(|e| e.to_string())?;
+        let _guard =
+            crate::collection::Guard::acquire(&self.root, crate::collection::FILTERED_LOCK_NAME)
+                .map_err(|e| e.to_string())?;
+        let mut filtered = crate::collection::filtered(&self.root).map_err(|e| e.to_string())?;
+        let before = filtered.len();
+
+        let outcome = match watch_root.import_mode {
+            ImportMode::LinkGrabber => {
+                self.import_to_linkgrabber(watch_root, jobs, &rules, &mut filtered)
+                    .await?
+            }
+            ImportMode::DirectQueue => {
+                self.import_direct_queue(watch_root, jobs, &rules, &mut filtered)
+                    .await?
+            }
+        };
 
         if filtered.len() != before {
             crate::collection::save_filtered(&self.root, &filtered).map_err(|e| e.to_string())?;
         }
-        Ok(ImportOutcome {
-            imported_count,
-            skipped_duplicates,
-            diagnostics: format!(
-                "imported {imported_count} job(s), skipped {skipped_duplicates} duplicate(s)"
-            ),
-        })
+        Ok(outcome)
     }
 }
 
@@ -608,6 +882,7 @@ mod tests {
             .await
             .unwrap();
         let mut wspec = WatchRootSpec::new(watch_dir.clone());
+        wspec.import_mode = ImportMode::DirectQueue;
         wspec.processed_dir = Some(processed_dir.clone());
         wspec.stability_secs = 2;
         watch_store.add_root(wspec, clock.now()).await.unwrap();

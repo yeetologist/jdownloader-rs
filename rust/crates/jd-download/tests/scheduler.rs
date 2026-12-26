@@ -1,6 +1,6 @@
 use jd_download::{
     checkpoint::JobId,
-    scheduler::{Cancellation, Error, HostKey, Scheduler},
+    scheduler::{Cancellation, Error, HostKey, Lease, Scheduler},
 };
 
 #[test]
@@ -259,5 +259,64 @@ fn generated_saturation_and_churn_preserve_capacity_and_job_ownership() -> Resul
             }
         }
     }
+    Ok(())
+}
+
+#[test]
+fn forced_jobs_use_the_extra_lane_first_and_release_it() -> Result<(), Error> {
+    let mut scheduler = Scheduler::new(1, 8)?;
+    for id in 1..=6 {
+        scheduler.enqueue(JobId(id), HostKey(0), 0)?;
+    }
+    let forced = |job: JobId| job.0 >= 3;
+    let normal = scheduler
+        .dispatch_forced(0, &forced)
+        .ok_or(Error::UnknownJob)?;
+    assert_eq!(normal.job(), JobId(1));
+    let mut lane = Vec::new();
+    while let Some(lease) = scheduler.dispatch_forced(2, &forced) {
+        lane.push(lease);
+    }
+    assert_eq!(
+        lane.iter().map(Lease::job).collect::<Vec<_>>(),
+        [JobId(3), JobId(4)]
+    );
+    assert_eq!((scheduler.running(), scheduler.running_forced()), (3, 2));
+    scheduler.complete(&normal)?;
+    assert!(scheduler.dispatch_forced(2, &forced).is_none());
+    scheduler.complete(&lane[0])?;
+    let next = scheduler
+        .dispatch_forced(2, &forced)
+        .ok_or(Error::UnknownJob)?;
+    assert_eq!(next.job(), JobId(5));
+    assert_eq!(scheduler.running_forced(), 2);
+    for lease in [&lane[1], &next] {
+        scheduler.complete(lease)?;
+    }
+    let rest = scheduler
+        .dispatch_forced(2, &forced)
+        .ok_or(Error::UnknownJob)?;
+    assert_eq!(rest.job(), JobId(6));
+    assert!(scheduler.dispatch_forced(2, &forced).is_none());
+    assert_eq!(scheduler.running_forced(), 1);
+    Ok(())
+}
+
+#[test]
+fn forced_jobs_still_respect_host_limits_and_zero_extra() -> Result<(), Error> {
+    let mut scheduler = Scheduler::new(1, 1)?;
+    scheduler.enqueue(JobId(1), HostKey(0), 0)?;
+    scheduler.enqueue(JobId(2), HostKey(0), 0)?;
+    scheduler.enqueue(JobId(3), HostKey(1), 0)?;
+    let all = |_: JobId| true;
+    let first = scheduler
+        .dispatch_forced(5, &all)
+        .ok_or(Error::UnknownJob)?;
+    let second = scheduler
+        .dispatch_forced(5, &all)
+        .ok_or(Error::UnknownJob)?;
+    assert_ne!(first.host(), second.host());
+    assert!(scheduler.dispatch_forced(5, &all).is_none());
+    assert!(scheduler.dispatch_forced(0, &all).is_none());
     Ok(())
 }

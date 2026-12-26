@@ -249,3 +249,107 @@ fn eval_interval(
     let slot_key = format!("interval:{idx}");
     apply_missed_policy(slot_key, scheduled_at, now, entry.missed)
 }
+
+#[must_use]
+pub fn next_run_at(entry: &ScheduleEntry, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+    if !entry.enabled {
+        return None;
+    }
+    let tz = parse_timezone(&entry.timezone).ok()?;
+    match &entry.trigger {
+        Trigger::Startup => None,
+        Trigger::Once { at_utc } => next_once(entry, *at_utc, now, tz),
+        Trigger::Daily { hour, minute } => next_calendar(entry, None, *hour, *minute, now, tz),
+        Trigger::Weekly { days, hour, minute } => {
+            next_calendar(entry, Some(days.as_slice()), *hour, *minute, now, tz)
+        }
+        Trigger::Interval {
+            start_utc,
+            every_secs,
+        } => next_interval(entry, *start_utc, *every_secs, now, tz),
+    }
+}
+
+fn next_once(
+    entry: &ScheduleEntry,
+    at_utc: DateTime<Utc>,
+    now: DateTime<Utc>,
+    tz: Tz,
+) -> Option<DateTime<Utc>> {
+    let slot_key = format!("once:{}", at_utc.timestamp());
+    if entry.last_slot_key.as_deref() == Some(slot_key.as_str()) {
+        return None;
+    }
+    if !allowed_in_window(entry, at_utc, tz) {
+        return None;
+    }
+    if at_utc >= now {
+        return Some(at_utc);
+    }
+    apply_missed_policy(slot_key, at_utc, now, entry.missed).map(|due| due.scheduled_at)
+}
+
+fn next_calendar(
+    entry: &ScheduleEntry,
+    days: Option<&[Weekday]>,
+    hour: u8,
+    minute: u8,
+    now: DateTime<Utc>,
+    tz: Tz,
+) -> Option<DateTime<Utc>> {
+    let start_date = (now - Duration::days(1)).with_timezone(&tz).date_naive();
+    for offset in 0..=15_i64 {
+        let day = start_date + Duration::days(offset);
+        if !day_allowed(days, Weekday::from_chrono(day.weekday())) {
+            continue;
+        }
+        let Some(scheduled_at) = resolve_local(tz, day, hour, minute, entry.dst) else {
+            continue;
+        };
+        if scheduled_at < now || !allowed_in_window(entry, scheduled_at, tz) {
+            continue;
+        }
+        let key = format!(
+            "local:{day}T{hour:02}:{minute:02}:{}",
+            entry.timezone.trim()
+        );
+        if entry.last_slot_key.as_deref() == Some(key.as_str()) {
+            continue;
+        }
+        return Some(scheduled_at);
+    }
+    None
+}
+
+fn next_interval(
+    entry: &ScheduleEntry,
+    start_utc: DateTime<Utc>,
+    every_secs: u64,
+    now: DateTime<Utc>,
+    tz: Tz,
+) -> Option<DateTime<Utc>> {
+    if every_secs == 0 {
+        return None;
+    }
+    let start_idx = if now <= start_utc {
+        0_u64
+    } else {
+        let elapsed = u64::try_from((now - start_utc).num_seconds()).ok()?;
+        let base = elapsed / every_secs;
+        let rem = elapsed % every_secs;
+        if rem == 0 { base } else { base.checked_add(1)? }
+    };
+    for step in 0..4096_u64 {
+        let idx = start_idx.checked_add(step)?;
+        let offset = i64::try_from(idx.checked_mul(every_secs)?).ok()?;
+        let candidate = start_utc + Duration::seconds(offset);
+        let key = format!("interval:{idx}");
+        if entry.last_slot_key.as_deref() == Some(key.as_str()) {
+            continue;
+        }
+        if allowed_in_window(entry, candidate, tz) {
+            return Some(candidate);
+        }
+    }
+    None
+}

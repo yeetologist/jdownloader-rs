@@ -142,3 +142,8 @@ pub fn inspect(
     unchanged(&meta, &output.symlink_metadata()?)?;
     Ok(true)
 }
+
+#[must_use]
+pub fn proven(dir: &Path) -> bool {
+    dir.join(PROOF).symlink_metadata().is_ok()
+}

@@ -147,7 +147,7 @@ pub fn run(root: &Path, raw_args: &[OsString]) -> Result<(), Error> {
     let mut args = raw_args.iter().cloned();
     let sub = next_str(&mut args)?;
     match sub.as_str() {
-        "list" => cmd_list(&store)?,
+        "list" => cmd_list(&store, &mut args)?,
         "add-root" => cmd_add_root(&store, &mut args)?,
         "create" => cmd_create(&store, &mut args)?,
         "edit" => cmd_edit(&store, &mut args)?,
@@ -169,7 +169,7 @@ pub fn run(root: &Path, raw_args: &[OsString]) -> Result<(), Error> {
         "test" => cmd_test(&store, &mut args, true)?,
         "dry-run" => cmd_test(&store, &mut args, false)?,
         "power-consent" => cmd_power_consent(&store, &mut args)?,
-        "history" => cmd_history(&store)?,
+        "history" => cmd_history(&store, &mut args)?,
         "recover" => {
             let report = store.recover_on_restart(now_unix_secs())?;
             println!(
@@ -182,8 +182,26 @@ pub fn run(root: &Path, raw_args: &[OsString]) -> Result<(), Error> {
     Ok(())
 }
 
-fn cmd_list(store: &AutomationStore) -> Result<(), AutomationError> {
+fn parse_json_opt(args: &mut impl Iterator<Item = OsString>) -> Result<bool, AutomationError> {
+    match args.next() {
+        None => Ok(false),
+        Some(flag) if flag.to_str() == Some("--json") && args.next().is_none() => Ok(true),
+        _ => Err(AutomationError::Validation(String::from(RULES_USAGE))),
+    }
+}
+
+fn cmd_list(
+    store: &AutomationStore,
+    args: &mut impl Iterator<Item = OsString>,
+) -> Result<(), AutomationError> {
+    let json = parse_json_opt(args)?;
     let ruleset = store.load_rules()?;
+    if json {
+        let out = serde_json::to_string_pretty(&ruleset)
+            .map_err(|err| AutomationError::Validation(err.to_string()))?;
+        println!("{out}");
+        return Ok(());
+    }
     for root in &ruleset.approved_roots {
         println!("root {} {}", root.alias, root.path.display());
     }
@@ -385,8 +403,18 @@ fn cmd_power_consent(
     Ok(())
 }
 
-fn cmd_history(store: &AutomationStore) -> Result<(), AutomationError> {
+fn cmd_history(
+    store: &AutomationStore,
+    args: &mut impl Iterator<Item = OsString>,
+) -> Result<(), AutomationError> {
+    let json = parse_json_opt(args)?;
     let ledger = store.load_ledger()?;
+    if json {
+        let out = serde_json::to_string_pretty(&ledger.audit_log)
+            .map_err(|err| AutomationError::Validation(err.to_string()))?;
+        println!("{out}");
+        return Ok(());
+    }
     for rec in &ledger.audit_log {
         println!(
             "{} {} {} {} {}",

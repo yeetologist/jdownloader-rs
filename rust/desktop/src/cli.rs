@@ -60,7 +60,7 @@ pub enum Error {
     GoFileRateLimited,
     #[error("This GoFile folder exceeds the import limits. Try a smaller subfolder.")]
     GoFileLimit,
-    #[error("Paste a GoFile /d/ share into LinkGrabber and choose Grab all.")]
+    #[error("Paste a GoFile /d/ share into LinkGrabber and choose Add links.")]
     GoFilePage,
     #[error("GoFile flagged this file as malicious. JDownloader refuses it by default.")]
     GoFileFlagged,
@@ -79,7 +79,7 @@ pub enum Error {
     #[error("This Pixeldrain folder exceeds the import limits. Try a smaller subfolder.")]
     PixeldrainLimit,
     #[error(
-        "Paste a Pixeldrain /l/, /d/ or album link into LinkGrabber and choose Grab all or Grab selected."
+        "Paste a Pixeldrain /l/, /d/ or album link into LinkGrabber and choose Add links (or Add selected album item from More)."
     )]
     PixeldrainPage,
     #[error("The requested Pixeldrain album item index is out of range.")]
@@ -98,13 +98,85 @@ pub enum Error {
     FilesterPassword,
     #[error("This Filester folder is empty.")]
     FilesterEmpty,
+    #[error("File host did not respond successfully. Check your connection and retry.")]
+    CyberfileRequest,
+    #[error("File host returned an unexpected page instead of file details or a file.")]
+    CyberfileInvalid,
+    #[error("This File host file or folder was not found.")]
+    CyberfileMissing,
+    #[error(
+        "This CyberFile link is password-protected. Enter the password when asked; it is kept only for this session."
+    )]
+    CyberfilePassword,
+    #[error("This File host folder is empty.")]
+    CyberfileEmpty,
+    #[error("File host is limiting downloads. Wait before retrying.")]
+    CyberfileRateLimited,
+    #[error("This File host file is temporarily unavailable. Retry later.")]
+    CyberfileUnavailable,
+    #[error("This File host folder exceeds the import limits. Try a smaller subfolder.")]
+    CyberfileLimit,
+    #[error("Paste a File host folder or shared link into LinkGrabber and choose Add links.")]
+    CyberfilePage,
+    #[error(
+        "This File host item is private or needs an account or premium; it was not downloaded."
+    )]
+    CyberfilePrivate,
+    #[error("File host requires a CAPTCHA in a browser; JDownloader does not solve it.")]
+    CyberfileCaptcha,
+    #[error("Some File host folders could not be read; the others were collected. Retry later.")]
+    CyberfilePartial,
+    #[error("The file host did not respond successfully. Check your connection and retry.")]
+    FileHostRequest,
+    #[error("The file host returned a page or route that is not supported.")]
+    FileHostUnsupported,
+    #[error("This file host file or folder was not found.")]
+    FileHostMissing,
+    #[error("This file host item is password-protected; passwords are not supported for it.")]
+    FileHostPassword,
+    #[error("This file host folder is empty.")]
+    FileHostEmpty,
+    #[error("The file host is limiting free downloads. The job waits and retries automatically.")]
+    FileHostRateLimited,
+    #[error("This file host item is temporarily unavailable. Retry later.")]
+    FileHostUnavailable,
+    #[error("This file host folder exceeds the import limits. Try a smaller subfolder.")]
+    FileHostLimit,
+    #[error("Paste the file host folder into LinkGrabber and choose Add links.")]
+    FileHostPage,
+    #[error("This file host item needs an account or premium; it was not downloaded.")]
+    FileHostAccount,
+    #[error("The file host requires a CAPTCHA in a browser; JDownloader does not solve it.")]
+    FileHostCaptcha,
+    #[error("Some file host folders could not be read; the others were collected. Retry later.")]
+    FileHostPartial,
+    #[error("The file host refuses this download.")]
+    FileHostRefused,
+    #[error("RapidGator did not respond successfully. Check your connection and retry.")]
+    RapidgatorRequest,
+    #[error("RapidGator link is invalid or unsupported.")]
+    RapidgatorInvalid,
+    #[error("This RapidGator file was removed or not found.")]
+    RapidgatorMissing,
+    #[error("This RapidGator file is password-protected.")]
+    RapidgatorPassword,
+    #[error("RapidGator requires a CAPTCHA in a browser; JDownloader does not solve it.")]
+    RapidgatorCaptcha,
+    #[error("This RapidGator file requires a premium account or publisher subscription.")]
+    RapidgatorAccount,
+    #[error("RapidGator rate or quota limit reached. Wait before retrying.")]
+    RapidgatorRateLimited,
+    #[error("This RapidGator file is temporarily unavailable. Retry later.")]
+    RapidgatorUnavailable,
+    #[error("RapidGator returned a web page instead of a downloadable file.")]
+    RapidgatorPage,
     #[error("Filester is limiting requests. Wait before retrying.")]
     FilesterRateLimited,
     #[error("Filester file download is temporarily unavailable. Retry later.")]
     FilesterUnavailable,
     #[error("This Filester folder exceeds the import limits. Try a smaller subfolder.")]
     FilesterLimit,
-    #[error("Paste a Filester /f/ folder into LinkGrabber and choose Grab all.")]
+    #[error("Paste a Filester /f/ folder into LinkGrabber and choose Add links.")]
     FilesterPage,
     #[error(
         "No supported direct file link found on the Bunkr page. Try a direct file URL instead."
@@ -188,6 +260,40 @@ impl Error {
             Some(57) => Self::FilesterUnavailable,
             Some(58) => Self::FilesterLimit,
             Some(59) => Self::FilesterPage,
+            Some(60) => Self::CyberfileRequest,
+            Some(61) => Self::CyberfileInvalid,
+            Some(62) => Self::CyberfileMissing,
+            Some(63) => Self::CyberfilePassword,
+            Some(64) => Self::CyberfileEmpty,
+            Some(65) => Self::CyberfileRateLimited,
+            Some(66) => Self::CyberfileUnavailable,
+            Some(67) => Self::CyberfileLimit,
+            Some(68) => Self::CyberfilePage,
+            Some(69) => Self::CyberfilePrivate,
+            Some(70) => Self::CyberfileCaptcha,
+            Some(71) => Self::CyberfilePartial,
+            Some(72) => Self::FileHostRequest,
+            Some(73) => Self::FileHostUnsupported,
+            Some(74) => Self::FileHostMissing,
+            Some(75) => Self::FileHostPassword,
+            Some(76) => Self::FileHostEmpty,
+            Some(77) => Self::FileHostRateLimited,
+            Some(78) => Self::FileHostUnavailable,
+            Some(79) => Self::FileHostLimit,
+            Some(80) => Self::FileHostPage,
+            Some(81) => Self::FileHostAccount,
+            Some(82) => Self::FileHostCaptcha,
+            Some(83) => Self::FileHostPartial,
+            Some(84) => Self::FileHostRefused,
+            Some(85) => Self::RapidgatorRequest,
+            Some(86) => Self::RapidgatorInvalid,
+            Some(87) => Self::RapidgatorMissing,
+            Some(88) => Self::RapidgatorPassword,
+            Some(89) => Self::RapidgatorCaptcha,
+            Some(90) => Self::RapidgatorAccount,
+            Some(91) => Self::RapidgatorRateLimited,
+            Some(92) => Self::RapidgatorUnavailable,
+            Some(93) => Self::RapidgatorPage,
             _ => self,
         }
     }
@@ -199,6 +305,7 @@ pub struct Cli {
     pub state: PathBuf,
     pub defaults: Defaults,
     cwd: PathBuf,
+    pub secrets: crate::cyberfile::Book,
 }
 
 impl Cli {
@@ -210,6 +317,16 @@ impl Cli {
             state,
             defaults: Defaults::default(),
             cwd,
+            secrets: crate::cyberfile::Book::default(),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn for_test(root: &std::path::Path) -> Self {
+        let path = PathBuf::from(env::var_os("JD_DESKTOP_TEST_CLI").unwrap_or_default());
+        Self {
+            path: path.canonicalize().unwrap_or(path),
+            ..Self::isolated(root)
         }
     }
 
@@ -220,6 +337,7 @@ impl Cli {
             cwd: root.into(),
             defaults: Defaults::default(),
             state: root.join("private state"),
+            secrets: crate::cyberfile::Book::default(),
         }
     }
 
@@ -246,6 +364,7 @@ impl Cli {
             state: std::path::absolute(state).map_err(|_| Error::Usage)?,
             defaults: Defaults::default(),
             cwd,
+            secrets: crate::cyberfile::Book::default(),
         })
     }
 
@@ -275,8 +394,36 @@ impl Cli {
         input: Option<&str>,
         failure: Error,
     ) -> Result<String, Error> {
+        self.call_with(args, input, failure, false).await
+    }
+
+    pub(crate) async fn call_killable(
+        &self,
+        args: &[&str],
+        input: Option<&str>,
+        failure: Error,
+    ) -> Result<String, Error> {
+        self.call_with(args, input, failure, true).await
+    }
+
+    async fn call_with(
+        &self,
+        args: &[&str],
+        input: Option<&str>,
+        failure: Error,
+        killable: bool,
+    ) -> Result<String, Error> {
+        let preamble = self.secrets.preamble(args);
+        let mut full: Vec<&str> = Vec::with_capacity(args.len() + 1);
+        if preamble.is_some() {
+            full.push(crate::cyberfile::FLAG);
+        }
+        full.extend_from_slice(args);
+        let joined = preamble.map(|p| p + input.unwrap_or_default());
+        let input = joined.as_deref().or(input);
         let mut child = self
-            .process(args, input.is_some())
+            .process(&full, input.is_some())
+            .kill_on_drop(killable)
             .spawn()
             .map_err(|_| Error::Launch)?;
         if let Some(input) = input {
@@ -287,10 +434,41 @@ impl Cli {
                 .map_err(|_| Error::Pipe)?;
         }
         let output = child.wait_with_output().await.map_err(|_| Error::Pipe)?;
-        if !output.status.success() {
+        let stdout = String::from_utf8(output.stdout).map_err(|_| Error::Format)?;
+        if !(output.status.success()
+            || output.status.code() != Some(63)
+                && args == ["grab", "-", "--expand", "--json"]
+                && crate::inbox::adding::Summary::parse(&stdout)
+                    .is_ok_and(|s| !s.failures.is_empty()))
+        {
             return Err(failure.diagnostic(output.status.code()));
         }
-        String::from_utf8(output.stdout).map_err(|_| Error::Format)
+        if joined.is_some() {
+            self.secrets.absorb(&stdout);
+        }
+        Ok(stdout)
+    }
+
+    async fn spawn_worker(&self, args: &[&str]) -> Result<tokio::process::Child, Error> {
+        let preamble = self.secrets.preamble(args);
+        let mut full: Vec<&str> = Vec::with_capacity(args.len() + 1);
+        if preamble.is_some() {
+            full.push(crate::cyberfile::FLAG);
+        }
+        full.extend_from_slice(args);
+        let mut child = self
+            .process(&full, preamble.is_some())
+            .stdout(Stdio::null())
+            .spawn()
+            .map_err(|_| Error::Launch)?;
+        if let Some(preamble) = preamble {
+            let mut stdin = child.stdin.take().ok_or(Error::Pipe)?;
+            stdin
+                .write_all(preamble.as_bytes())
+                .await
+                .map_err(|_| Error::Pipe)?;
+        }
+        Ok(child)
     }
 
     pub(crate) async fn check(&self, id: u64) -> Result<String, Error> {
@@ -324,11 +502,7 @@ impl Cli {
         if verb != "daemon" {
             return Worker::parse(&self.call(&[verb], None, Error::Control).await?);
         }
-        let mut child = self
-            .process(&["daemon"], false)
-            .stdout(Stdio::null())
-            .spawn()
-            .map_err(|_| Error::Launch)?;
+        let mut child = self.spawn_worker(&["daemon"]).await?;
         for _ in 0..40 {
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
             if child.try_wait().map_err(|_| Error::Pipe)?.is_some() {
@@ -349,6 +523,32 @@ impl Cli {
         Err(Error::Control)
     }
 
+    pub async fn attach(&self) -> Result<(crate::activity::Worker, Vec<Job>), Error> {
+        let polled = self.poll().await?;
+        if polled.0 != crate::activity::Worker::Stopped {
+            return Ok(polled);
+        }
+        let mut child = self.spawn_worker(&["daemon", "--auto"]).await?;
+        for _ in 0..40 {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            if let Some(status) = child.try_wait().map_err(|_| Error::Pipe)? {
+                return if status.success() {
+                    self.poll().await
+                } else {
+                    Err(Error::Control)
+                };
+            }
+            let status = self.call(&["daemon-status"], None, Error::Control).await?;
+            if status.trim() == "running" {
+                break;
+            }
+        }
+        tokio::spawn(async move {
+            let _ = child.wait().await;
+        });
+        self.poll().await
+    }
+
     pub async fn poll(&self) -> Result<(crate::activity::Worker, Vec<Job>), Error> {
         let worker = crate::activity::Worker::parse(
             &self.call(&["daemon-status"], None, Error::Control).await?,
@@ -362,13 +562,11 @@ impl Cli {
             let job = Job::parse(line, false)?;
             data.jobs.insert(job.id, job);
         }
-        for line in self.call(&["links"], None, Error::Read).await?.lines() {
-            let link = Link::parse(line)?;
-            if data.links.last().is_some_and(|last| last.id >= link.id) {
-                return Err(Error::Format);
-            }
-            data.links.push(link);
-        }
+        let listing = match self.call(&["links", "--json"], None, Error::Read).await {
+            Ok(raw) => raw,
+            Err(_) => self.call(&["links"], None, Error::Read).await?,
+        };
+        crate::inbox::meta::load(&listing, &mut data)?;
         for line in self.call(&["filtered"], None, Error::Read).await?.lines() {
             let (id, rest) = line.split_once(' ').ok_or(Error::Format)?;
             let (url, rule) = rest.split_once(' ').unwrap_or((rest, ""));
@@ -381,6 +579,14 @@ impl Cli {
                 priority.parse().map_err(|_| Error::Format)?,
                 crate::model::label(label),
             ));
+        }
+        if let Ok(raw) = self
+            .call(&["pkg", "tree", "--json"], None, Error::Read)
+            .await
+            && !raw.trim().is_empty()
+            && let Ok(tree) = serde_json::from_str::<crate::pkg_ui::PackageTreeDto>(&raw)
+        {
+            data.package_tree = tree.packages;
         }
         Ok(data)
     }
@@ -397,36 +603,6 @@ impl Cli {
             .await
     }
 
-    pub async fn media_inspect(&self, url: &str) -> Result<String, Error> {
-        self.call(&["media", "inspect", url, "--json"], None, Error::Grab)
-            .await
-    }
-
-    pub async fn media_playlist(
-        &self,
-        url: &str,
-        range: Option<&str>,
-        confirm_large: bool,
-    ) -> Result<String, Error> {
-        let mut owned = vec!["media".to_owned(), "playlist".to_owned(), url.to_owned()];
-        if let Some(r) = range {
-            owned.push("--range".to_owned());
-            owned.push(r.to_owned());
-        }
-        if confirm_large {
-            owned.push("--confirm-large".to_owned());
-        }
-        owned.push("--json".to_owned());
-        let refs: Vec<&str> = owned.iter().map(String::as_str).collect();
-        self.call(&refs, None, Error::Grab).await
-    }
-
-    pub async fn media_add(&self, spec: &crate::media::MediaAddSpec) -> Result<String, Error> {
-        let owned = crate::media::format_media_add_args(spec);
-        let refs: Vec<&str> = owned.iter().map(String::as_str).collect();
-        self.call(&refs, None, Error::Promote).await
-    }
-
     pub async fn media_list(&self) -> Result<String, Error> {
         self.call(&["media", "list", "--json"], None, Error::Read)
             .await
@@ -441,9 +617,44 @@ impl Cli {
         self.path.clone()
     }
 
+    pub async fn insights(&self, args: &[String]) -> Result<String, Error> {
+        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        self.call(&refs, None, Error::Control).await
+    }
+
     pub async fn rules(&self, args: &[String]) -> Result<String, Error> {
         let refs: Vec<&str> = args.iter().map(String::as_str).collect();
         self.call(&refs, None, Error::Control).await
+    }
+
+    pub async fn pkg_command(&self, args: &[String]) -> Result<String, Error> {
+        let mut refs = Vec::with_capacity(args.len() + 1);
+        refs.push("pkg");
+        refs.extend(args.iter().map(String::as_str));
+        self.call(&refs, None, Error::Control).await
+    }
+
+    pub async fn run_raw(&self, args: &[String]) -> Result<String, String> {
+        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        let output = self
+            .process(&refs, false)
+            .output()
+            .await
+            .map_err(|_| Error::Launch.to_string())?;
+        if !output.status.success() {
+            let err = String::from_utf8_lossy(&output.stderr)
+                .chars()
+                .filter(|c| !c.is_control() || *c == ' ')
+                .take(240)
+                .collect::<String>();
+            let trimmed = err.trim().to_owned();
+            return Err(if trimmed.is_empty() {
+                Error::Control.to_string()
+            } else {
+                trimmed
+            });
+        }
+        String::from_utf8(output.stdout).map_err(|_| Error::Format.to_string())
     }
 
     pub async fn queue_command(&self, args: &[String]) -> Result<String, Error> {
@@ -468,6 +679,15 @@ impl Cli {
             cli.cwd = directory;
         }
         cli.call(args, None, Error::Promote).await
+    }
+
+    pub(crate) fn base_folder(&self) -> String {
+        let directory = self.defaults.directory();
+        if directory.is_empty() {
+            self.cwd.display().to_string()
+        } else {
+            directory.to_owned()
+        }
     }
 
     pub async fn run(&self, command: Command, input: String) -> Result<(), Error> {
@@ -676,6 +896,22 @@ mod tests {
             assert_eq!(action.diagnostic(Some(52)), Error::FilesterInvalid);
             assert_eq!(action.diagnostic(Some(53)), Error::FilesterMissing);
             assert_eq!(action.diagnostic(Some(54)), Error::FilesterPassword);
+            assert_eq!(action.diagnostic(Some(63)), Error::CyberfilePassword);
+            assert_eq!(action.diagnostic(Some(70)), Error::CyberfileCaptcha);
+            assert_eq!(action.diagnostic(Some(71)), Error::CyberfilePartial);
+            assert_eq!(action.diagnostic(Some(75)), Error::FileHostPassword);
+            assert_eq!(action.diagnostic(Some(81)), Error::FileHostAccount);
+            assert_eq!(action.diagnostic(Some(82)), Error::FileHostCaptcha);
+            assert_eq!(action.diagnostic(Some(83)), Error::FileHostPartial);
+            assert_eq!(action.diagnostic(Some(85)), Error::RapidgatorRequest);
+            assert_eq!(action.diagnostic(Some(86)), Error::RapidgatorInvalid);
+            assert_eq!(action.diagnostic(Some(87)), Error::RapidgatorMissing);
+            assert_eq!(action.diagnostic(Some(88)), Error::RapidgatorPassword);
+            assert_eq!(action.diagnostic(Some(89)), Error::RapidgatorCaptcha);
+            assert_eq!(action.diagnostic(Some(90)), Error::RapidgatorAccount);
+            assert_eq!(action.diagnostic(Some(91)), Error::RapidgatorRateLimited);
+            assert_eq!(action.diagnostic(Some(92)), Error::RapidgatorUnavailable);
+            assert_eq!(action.diagnostic(Some(93)), Error::RapidgatorPage);
             assert_eq!(action.diagnostic(Some(55)), Error::FilesterEmpty);
             assert_eq!(action.diagnostic(Some(56)), Error::FilesterRateLimited);
             assert_eq!(action.diagnostic(Some(57)), Error::FilesterUnavailable);
@@ -1044,6 +1280,42 @@ mod tests {
                 check_worker(&cli).await;
             });
     }
+    #[test]
+    #[ignore = "requires JD_DESKTOP_TEST_CLI pointing at a built jd-cli"]
+    fn boot_restarts_only_a_worker_that_was_running() {
+        use crate::activity::Worker;
+        let dir = tempfile::tempdir().unwrap();
+        let cli = Cli {
+            path: PathBuf::from(env::var_os("JD_DESKTOP_TEST_CLI").unwrap())
+                .canonicalize()
+                .unwrap(),
+            ..Cli::isolated(dir.path())
+        };
+        std::fs::create_dir_all(&cli.state).unwrap();
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(async {
+                assert!(cli.attach().await.unwrap().0 == Worker::Stopped);
+                std::fs::write(
+                    cli.state.join("engine-session.json"),
+                    r#"{"version":1,"running":true,"paused":false,"speed":{"regular_limit":0,"regular_enabled":false,"pause_speed":10240}}"#,
+                )
+                .unwrap();
+                assert!(cli.attach().await.unwrap().0 == Worker::Running);
+                assert!(cli.attach().await.unwrap().0 == Worker::Running);
+                assert!(cli.worker("daemon-stop").await.unwrap() == Worker::Stopping);
+                for _ in 0..100 {
+                    if cli.worker("daemon-status").await.unwrap() == Worker::Stopped {
+                        break;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                }
+                assert!(cli.attach().await.unwrap().0 == Worker::Stopped);
+            });
+    }
+
     async fn check_worker(cli: &Cli) {
         use crate::activity::Worker;
         assert!(cli.worker("daemon-status").await.unwrap() == Worker::Stopped);
@@ -1061,5 +1333,98 @@ mod tests {
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
         assert!(cli.worker("daemon-status").await.unwrap() == Worker::Stopped);
+    }
+
+    #[test]
+    #[ignore = "requires JD_DESKTOP_TEST_CLI pointing at a built jd-cli"]
+    fn desktop_package_workflow_via_cli() {
+        let Some(bin) = std::env::var_os("JD_DESKTOP_TEST_CLI") else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let state = dir.path().join("state");
+        let out1 = dir.path().join("out1");
+        let out2 = dir.path().join("out2");
+        std::fs::create_dir_all(&state).unwrap();
+        std::fs::create_dir_all(&out1).unwrap();
+        std::fs::create_dir_all(&out2).unwrap();
+
+        let cli = Cli {
+            path: std::path::PathBuf::from(bin),
+            state,
+            cwd: dir.path().to_path_buf(),
+            defaults: crate::settings::Defaults::default(),
+            secrets: crate::cyberfile::Book::default(),
+        };
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            cli.call(
+                &["add-package", "Alpha", "--folder", out1.to_str().unwrap()],
+                None,
+                Error::Control,
+            )
+            .await
+            .unwrap();
+            cli.call(
+                &["add-package", "Beta", "--folder", out1.to_str().unwrap()],
+                None,
+                Error::Control,
+            )
+            .await
+            .unwrap();
+            cli.call(
+                &[
+                    "add",
+                    "https://one.example/a.bin",
+                    "--output",
+                    out1.join("a.bin").to_str().unwrap(),
+                ],
+                None,
+                Error::Control,
+            )
+            .await
+            .unwrap();
+            cli.call(
+                &[
+                    "add",
+                    "https://two.example/b.bin",
+                    "--output",
+                    out1.join("b.bin").to_str().unwrap(),
+                ],
+                None,
+                Error::Control,
+            )
+            .await
+            .unwrap();
+            cli.pkg_command(&["assign".into(), "Alpha".into(), "1".into()])
+                .await
+                .unwrap();
+            cli.pkg_command(&["assign".into(), "Beta".into(), "2".into()])
+                .await
+                .unwrap();
+            cli.pkg_command(&["rename".into(), "Alpha".into(), "Primary".into()])
+                .await
+                .unwrap();
+            cli.pkg_command(&["priority".into(), "Primary".into(), "3".into()])
+                .await
+                .unwrap();
+            cli.pkg_command(&[
+                "destination".into(),
+                out2.to_str().unwrap().into(),
+                "Primary".into(),
+            ])
+            .await
+            .unwrap();
+            cli.pkg_command(&["merge".into(), "Primary".into(), "Beta".into()])
+                .await
+                .unwrap();
+
+            let data = cli.refresh().await.unwrap();
+            assert_eq!(data.package_tree.len(), 1);
+            assert_eq!(data.package_tree[0].name, "Primary");
+            assert_eq!(data.package_tree[0].priority, 3);
+            assert_eq!(data.package_tree[0].jobs, vec![1, 2]);
+            assert!(data.jobs[&1].name.contains("out2"));
+        });
     }
 }

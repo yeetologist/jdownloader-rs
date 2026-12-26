@@ -18,13 +18,15 @@ use std::{
 };
 
 const DROP_BYTES: u64 = 1 << 20;
-const TABS: [Tab; 6] = [
+const TABS: [Tab; 8] = [
     Tab::Downloads,
     Tab::Links,
     Tab::Packages,
     Tab::Activity,
     Tab::Logs,
     Tab::Settings,
+    Tab::Automation,
+    Tab::Mirrors,
 ];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -253,7 +255,7 @@ impl App {
                     n.to_string_lossy().chars().take(80).collect::<String>()
                 });
                 Ok(format!(
-                    "Added {name} to LinkGrabber input. Collect to extract links."
+                    "Added {name} to LinkGrabber input. Choose Add links to resolve it."
                 ))
             }
             Err(error) => Err(error),
@@ -266,7 +268,7 @@ impl App {
             Shortcut::Refresh => Task::done(Message::Refresh),
             Shortcut::Start => Task::done(Message::Run(Command::Start)),
             Shortcut::Collect if self.model.tab == Tab::Links => {
-                Task::done(Message::Run(Command::Grab))
+                Task::done(Message::Run(Command::Fetch))
             }
             Shortcut::Collect => Task::none(),
             Shortcut::Paste => {
@@ -341,7 +343,12 @@ mod tests {
             shortcut(&key("6"), ctrl),
             Some(Shortcut::Tab(Tab::Settings))
         );
-        assert_eq!(shortcut(&key("7"), ctrl), None);
+        assert_eq!(
+            shortcut(&key("7"), ctrl),
+            Some(Shortcut::Tab(Tab::Automation))
+        );
+        assert_eq!(shortcut(&key("8"), ctrl), Some(Shortcut::Tab(Tab::Mirrors)));
+        assert_eq!(shortcut(&key("9"), ctrl), None);
         assert_eq!(shortcut(&key("0"), ctrl), None);
         assert_eq!(shortcut(&key("2"), Modifiers::empty()), None);
         assert_eq!(shortcut(&key("s"), ctrl), Some(Shortcut::Start));

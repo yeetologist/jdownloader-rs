@@ -8,6 +8,8 @@ use iced::{
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Nav {
     Move(isize),
+    Collapse,
+    Expand,
     Toggle,
     All,
     FocusFilter,
@@ -21,6 +23,7 @@ pub enum Nav {
     ConfirmOrOpen,
     Escape,
     Detail,
+    Paste,
     Act(Action),
 }
 
@@ -45,6 +48,8 @@ pub fn map_with_focus(key: &Key, modifiers: Modifiers, editing_text: bool) -> Op
         Key::Named(Named::End) if modifiers.alt() => Nav::ReorderBottom,
         Key::Named(Named::ArrowDown) => Nav::Move(1),
         Key::Named(Named::ArrowUp) => Nav::Move(-1),
+        Key::Named(Named::ArrowLeft) => Nav::Collapse,
+        Key::Named(Named::ArrowRight) => Nav::Expand,
         Key::Named(Named::PageDown) => Nav::Move(10),
         Key::Named(Named::PageUp) => Nav::Move(-10),
         Key::Named(Named::Home) => Nav::Move(isize::MIN),
@@ -58,6 +63,7 @@ pub fn map_with_focus(key: &Key, modifiers: Modifiers, editing_text: bool) -> Op
         Key::Character("a" | "A") if modifiers.command() => Nav::All,
         Key::Character("f" | "F") if modifiers.command() => Nav::FocusFilter,
         Key::Character("c" | "C") if modifiers.command() => Nav::CopySelected,
+        Key::Character("v" | "V") if modifiers.command() => Nav::Paste,
         Key::Character("p") if !modifiers.command() && !modifiers.alt() => Nav::Act(Action::Pause),
         Key::Character("r") if !modifiers.command() && !modifiers.alt() => Nav::Act(Action::Resume),
         Key::Character("i") if !modifiers.command() && !modifiers.alt() => Nav::Detail,
@@ -141,5 +147,16 @@ mod tests {
             map_with_focus(&Key::Named(Named::Enter), none, true),
             Some(Nav::ConfirmOrOpen)
         );
+    }
+
+    #[test]
+    fn ctrl_v_on_the_list_requests_paste_but_not_while_typing() {
+        let paste = Key::Character("v".into());
+        assert_eq!(
+            map_with_focus(&paste, Modifiers::CTRL, false),
+            Some(Nav::Paste)
+        );
+        assert_eq!(map_with_focus(&paste, Modifiers::CTRL, true), None);
+        assert_eq!(map_with_focus(&paste, Modifiers::empty(), false), None);
     }
 }

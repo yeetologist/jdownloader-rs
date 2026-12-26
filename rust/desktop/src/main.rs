@@ -1,9 +1,15 @@
 mod activity;
+mod attention;
 mod automation;
+mod automation_hub;
 mod cli;
+mod cyberfile;
+mod decisions;
 mod desktop;
+mod extraction;
 mod folders;
 mod inbox;
+mod insights;
 mod launch;
 mod layout;
 mod legacy_import;
@@ -11,8 +17,10 @@ mod legacy_import;
 mod live;
 mod logs;
 mod media;
+mod mirrors;
 mod model;
 mod monitor;
+mod pkg_ui;
 mod settings;
 mod shell;
 mod style;
@@ -58,13 +66,19 @@ fn main() -> ExitCode {
 
 struct App {
     activity: activity::Activity,
+    attention: attention::Attention,
     cli: Cli,
     desktop: desktop::Desktop,
+    extraction: extraction::State,
     folders: folders::State,
     inbox: inbox::State,
+    insights: insights::Insights,
     logs: logs::Logs,
+    decisions: decisions::Decisions,
     media: media::State,
     automation: automation::AutomationEditorState,
+    hub: automation_hub::AutomationHub,
+    mirrors: mirrors::MirrorsState,
     legacy: legacy_import::Wizard,
     settings: settings::Settings,
     shell: shell::Shell,
@@ -73,16 +87,25 @@ struct App {
     monitor: monitor::Monitor,
     closing: bool,
     stale: bool,
+    cyberfile: Option<cyberfile::Prompt>,
+    inbox_base: String,
 }
 
 #[derive(Clone)]
 enum Message {
+    Cyberfile(cyberfile::Msg),
     Activity(activity::Msg),
+    Attention(attention::Msg),
     Desktop(desktop::Msg),
+    Extraction(extraction::Msg),
     Folders(folders::Msg),
     Inbox(inbox::Msg),
+    Insights(insights::Msg),
     Logs(logs::Msg),
+    Decisions(decisions::Msg),
     Automation(automation::Msg),
+    AutomationHub(automation_hub::Msg),
+    Mirrors(mirrors::Msg),
     Legacy(legacy_import::Msg),
     Media(media::Msg),
     Settings(settings::Msg),
@@ -117,9 +140,15 @@ impl App {
             shell: shell::Shell::load(&cli.state),
             folders: folders::State::default(),
             inbox: inbox::State::load(&cli.state),
+            insights: insights::Insights::default(),
             logs: logs::Logs::default(),
+            attention: attention::Attention::default(),
+            decisions: decisions::Decisions::default(),
+            extraction: extraction::State::default(),
             media: media::State::default(),
             automation: automation::AutomationEditorState::default(),
+            hub: automation_hub::AutomationHub::default(),
+            mirrors: mirrors::MirrorsState::default(),
             legacy: legacy_import::Wizard::default(),
             table: table::Table::default(),
             cli,
@@ -127,16 +156,25 @@ impl App {
             monitor: monitor::Monitor::default(),
             closing: false,
             stale: false,
+            cyberfile: None,
+            inbox_base: String::new(),
         };
         app.table.widths = app.shell.layout.columns;
+        app.table.load_collapsed(&app.cli.state);
         let load = app.refresh();
+        let att = app.update_attention(attention::Msg::Load);
         let tools = app.update_media(media::Msg::CheckTools);
         let rules = app.load_automation();
+        let hub = app.load_automation_hub();
+        let mirrors = app.load_mirrors();
         let cli = app.cli.clone();
-        let attach = Task::perform(async move { cli.poll().await }, |r| {
+        let attach = Task::perform(async move { cli.attach().await }, |r| {
             Message::Activity(activity::Msg::Polled(r))
         });
-        (app, Task::batch([load, attach, tools, rules]))
+        (
+            app,
+            Task::batch([load, att, attach, tools, rules, hub, mirrors]),
+        )
     }
 
     fn subscription(&self) -> Subscription<Message> {
@@ -251,6 +289,41 @@ impl App {
         Task::none()
     }
 
+    fn select_tab(&mut self, tab: Tab) -> Task<Message> {
+        self.closing = false;
+        self.activity.confirm = None;
+        self.folders.cancel_confirmation();
+        self.inbox.dismiss();
+        self.model.tab = tab;
+        match tab {
+            Tab::Logs => {
+                return Task::batch([
+                    self.update_logs(logs::Msg::Load),
+                    self.update_decisions(decisions::Msg::Load),
+                    self.load_insights_for_tab(tab),
+                ]);
+            }
+            Tab::Extraction => return self.update_extraction(extraction::Msg::Load),
+            Tab::Automation => {
+                return Task::batch([self.load_automation_hub(), self.load_automation()]);
+            }
+            Tab::Mirrors => return self.load_mirrors(),
+            _ => (),
+        }
+        self.model.confirm_clear = false;
+        if tab == Tab::Activity {
+            let hist = self.load_insights_for_tab(tab);
+            if self.model.idle() {
+                return Task::batch([self.activity_update(activity::Msg::Check), hist]);
+            }
+            return hist;
+        }
+        if tab == Tab::Settings {
+            return self.load_insights_for_tab(tab);
+        }
+        Task::none()
+    }
+
     fn dispatch(&mut self, message: Message) -> Task<Message> {
         let model = &mut self.model;
         match message {
@@ -258,35 +331,29 @@ impl App {
             Message::Activity(msg) => return self.activity_update(msg),
             Message::Folders(msg) => return self.update_folders(msg),
             Message::Inbox(msg) => return self.update_inbox(msg),
+            Message::Insights(msg) => return self.insights_update(msg),
             Message::Logs(msg) => return self.update_logs(msg),
+            Message::Attention(msg) => return self.update_attention(msg),
+            Message::Decisions(msg) => return self.update_decisions(msg),
+            Message::Extraction(msg) => return self.update_extraction(msg),
+            Message::Cyberfile(msg) => return self.update_cyberfile(msg),
             Message::Automation(msg) => return self.update_automation(msg),
+            Message::AutomationHub(msg) => return self.update_automation_hub(msg),
+            Message::Mirrors(msg) => return self.update_mirrors(msg),
             Message::Legacy(msg) => return self.update_legacy(msg),
             Message::Media(msg) => return self.update_media(msg),
             Message::Settings(msg) => return self.update_settings(msg),
             Message::Shell(msg) => return self.shell_update(msg),
             Message::Table(msg) => return self.update_table(msg),
             Message::Close(id) => return self.close(id),
-            Message::Select(tab) => {
-                self.closing = false;
-                self.activity.confirm = None;
-                self.folders.cancel_confirmation();
-                self.inbox.dismiss();
-                model.tab = tab;
-                if tab == Tab::Logs {
-                    return self.update_logs(logs::Msg::Load);
-                }
-                model.confirm_clear = false;
-                if tab == Tab::Activity && model.idle() {
-                    return self.activity_update(activity::Msg::Check);
-                }
-            }
+            Message::Select(tab) => return self.select_tab(tab),
             message @ (Message::Input(_) | Message::Edit(_) | Message::Paste) => {
                 return self.input(message);
             }
             Message::Refresh if model.idle() => {
                 model.error = None;
                 model.notice = "";
-                return self.refresh();
+                return Task::batch([self.refresh(), self.update_attention(attention::Msg::Load)]);
             }
             Message::Loaded(result) => {
                 model.work = Work::Idle;
@@ -297,7 +364,10 @@ impl App {
                         if model.running {
                             keep_progress(&mut model.data.jobs, progress);
                         }
-                        self.inbox.sync_filtered(&model.data.filtered);
+                        self.inbox.sync_links(&model.data.filtered);
+                        self.inbox.sync_info(&model.data);
+                        self.inbox_base = self.cli.base_folder();
+                        self.inbox.pkg.packages.prune(&model.data.links);
                         self.table.reconcile(model);
                     }
                     Err(error) => model.error = Some(error),
@@ -306,7 +376,10 @@ impl App {
                     return self.refresh();
                 }
             }
-            Message::Run(command @ (Command::Grab | Command::Fetch | Command::FetchSelected)) => {
+            Message::Run(Command::Fetch) => {
+                return self.update_inbox(inbox::Msg::Add);
+            }
+            Message::Run(command @ (Command::Grab | Command::FetchSelected)) => {
                 let Some(input) = model.collect(command) else {
                     return Task::none();
                 };
@@ -320,7 +393,12 @@ impl App {
                 );
             }
             Message::Collected(input, result) => {
+                let locked = matches!(result, Err(Error::CyberfilePassword));
                 model.collected(&input, result);
+                if locked {
+                    let urls = cyberfile::links(&input);
+                    self.ask_cyberfile(urls, cyberfile::Retry::Collect(input));
+                }
                 return self.refresh();
             }
             Message::Run(command) if model.begin(command) => {
@@ -331,7 +409,9 @@ impl App {
                 );
             }
             Message::Finished(command, result) => {
+                let locked = matches!(result, Err(Error::CyberfilePassword));
                 model.finish(command, result);
+                self.offer_cyberfile(command, locked);
                 return self.refresh();
             }
             Message::Tick if model.running && !model.polling => {
@@ -356,6 +436,9 @@ fn keep_progress(
         {
             job.detail = previous.detail;
             job.progress = previous.progress;
+            job.done_bytes = previous.done_bytes;
+            job.total_bytes = previous.total_bytes;
+            job.speed_bps = previous.speed_bps;
         }
     }
 }

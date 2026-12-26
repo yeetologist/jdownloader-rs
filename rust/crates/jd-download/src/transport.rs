@@ -210,7 +210,9 @@ impl Client {
     ) -> io::Result<Response<Box<dyn Read + Send>>> {
         for (name, value) in headers {
             if !(matches!(*name, RANGE | IF_RANGE)
-                || (name == ACCEPT_ENCODING && value.as_bytes().eq_ignore_ascii_case(b"identity")))
+                || (name == ACCEPT_ENCODING && value.as_bytes().eq_ignore_ascii_case(b"identity"))
+                || (name.as_str() == "x-requested-with"
+                    && value.as_bytes().eq_ignore_ascii_case(b"XMLHttpRequest")))
                 || headers.get_all(name).iter().count() != 1
             {
                 return Err(io::Error::new(
@@ -236,6 +238,60 @@ impl Client {
             request = request.header(COOKIE, value);
         }
         self.pooled(request)
+    }
+
+    pub(crate) fn get_with_headers(
+        &self,
+        url: &str,
+        headers: &HeaderMap,
+        cookie: Option<HeaderValue>,
+        referer: Option<&str>,
+        agent: Option<&str>,
+    ) -> io::Result<Response<Box<dyn Read + Send>>> {
+        validate_provider_headers(headers)?;
+        let mut request = self
+            .0
+            .http
+            .get(checked_url(url)?)
+            .header(ACCEPT_ENCODING, "identity")
+            .headers(headers.clone());
+        if let Some(page) = referer {
+            request = request.header(http::header::REFERER, page);
+        }
+        if let Some(agent) = agent {
+            request = request.header(http::header::USER_AGENT, agent);
+        }
+        if let Some(mut value) = cookie {
+            value.set_sensitive(true);
+            request = request.header(COOKIE, value);
+        }
+        self.pooled(request)
+    }
+
+    pub(crate) fn post_with_headers(
+        &self,
+        url: &str,
+        headers: &HeaderMap,
+        body: String,
+        cookie: Option<HeaderValue>,
+        agent: Option<&str>,
+    ) -> io::Result<crate::probe::Response> {
+        validate_provider_headers(headers)?;
+        let mut req = self
+            .0
+            .http
+            .post(checked_url(url)?)
+            .header(ACCEPT_ENCODING, "identity")
+            .headers(headers.clone())
+            .body(body);
+        if let Some(agent) = agent {
+            req = req.header(http::header::USER_AGENT, agent);
+        }
+        if let Some(mut cookie) = cookie {
+            cookie.set_sensitive(true);
+            req = req.header(COOKIE, cookie);
+        }
+        self.pooled(req)
     }
 
     fn pooled(&self, request: reqwest::RequestBuilder) -> io::Result<crate::probe::Response> {
@@ -319,16 +375,30 @@ impl Client {
         body: String,
         cookie: Option<HeaderValue>,
     ) -> io::Result<crate::probe::Response> {
+        self.post_form_as(url, body, cookie, None)
+    }
+
+    pub(crate) fn post_form_as(
+        &self,
+        url: &str,
+        body: String,
+        cookie: Option<HeaderValue>,
+        agent: Option<&str>,
+    ) -> io::Result<crate::probe::Response> {
         let mut req = self
             .0
             .http
-            .post(url)
+            .post(checked_url(url)?)
             .header(
                 http::header::CONTENT_TYPE,
                 "application/x-www-form-urlencoded",
             )
             .body(body);
-        if let Some(cookie) = cookie {
+        if let Some(agent) = agent {
+            req = req.header(http::header::USER_AGENT, agent);
+        }
+        if let Some(mut cookie) = cookie {
+            cookie.set_sensitive(true);
             req = req.header(http::header::COOKIE, cookie);
         }
         self.pooled(req)
@@ -340,13 +410,53 @@ impl Client {
         body: String,
         cookie: Option<HeaderValue>,
     ) -> io::Result<crate::probe::Response> {
+        self.post_json_as(url, body, cookie, None, None)
+    }
+
+    pub(crate) fn post_json_as(
+        &self,
+        url: &str,
+        body: String,
+        cookie: Option<HeaderValue>,
+        referer: Option<&str>,
+        accept: Option<&str>,
+    ) -> io::Result<crate::probe::Response> {
         let mut req = self
             .0
             .http
-            .post(url)
+            .post(checked_url(url)?)
             .header(http::header::CONTENT_TYPE, "application/json")
             .body(body);
-        if let Some(cookie) = cookie {
+        if let Some(accept) = accept {
+            req = req.header(http::header::ACCEPT, accept);
+        }
+        if let Some(referer) = referer {
+            req = req.header(http::header::REFERER, referer);
+        }
+        if let Some(mut cookie) = cookie {
+            cookie.set_sensitive(true);
+            req = req.header(http::header::COOKIE, cookie);
+        }
+        self.pooled(req)
+    }
+
+    pub(crate) fn get_xhr(
+        &self,
+        url: &str,
+        cookie: Option<HeaderValue>,
+        accept: Option<&str>,
+    ) -> io::Result<crate::probe::Response> {
+        let mut req = self
+            .0
+            .http
+            .get(checked_url(url)?)
+            .header(ACCEPT_ENCODING, "identity")
+            .header("X-Requested-With", "XMLHttpRequest");
+        if let Some(accept) = accept {
+            req = req.header(http::header::ACCEPT, accept);
+        }
+        if let Some(mut cookie) = cookie {
+            cookie.set_sensitive(true);
             req = req.header(http::header::COOKIE, cookie);
         }
         self.pooled(req)
@@ -379,6 +489,34 @@ async fn stream(
             return;
         }
     }
+}
+
+fn validate_provider_headers(headers: &HeaderMap) -> io::Result<()> {
+    for (name, value) in headers {
+        let allowed = matches!(
+            *name,
+            RANGE
+                | IF_RANGE
+                | http::header::ACCEPT
+                | http::header::ACCEPT_LANGUAGE
+                | http::header::ORIGIN
+                | http::header::CONTENT_TYPE
+        ) || (name == ACCEPT_ENCODING
+            && value.as_bytes().eq_ignore_ascii_case(b"identity"))
+            || name.as_str().eq_ignore_ascii_case("x-requested-with")
+            || name.as_str().eq_ignore_ascii_case("x-drive-first-party")
+            || name
+                .as_str()
+                .eq_ignore_ascii_case("x-goog-drive-resource-keys")
+            || name.as_str().eq_ignore_ascii_case("x-test-host");
+        if !allowed || headers.get_all(name).iter().count() != 1 {
+            return Err(io::Error::new(
+                ErrorKind::InvalidInput,
+                "unsupported provider header",
+            ));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

@@ -1,10 +1,13 @@
 pub mod clipboard;
 pub mod conditions;
+pub mod document;
 pub mod engine;
+pub mod facts;
+pub mod identity;
 pub mod rules;
 pub mod store;
 
-use crate::{filester, gofile, grab, pixeldrain, publish::validate_name};
+use crate::{providers, publish::validate_name};
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -61,49 +64,55 @@ pub enum ProviderKind {
     Bunkr,
     Pixeldrain,
     Filester,
+    Cyberfile,
+    Uploadrar,
+    Katfile,
+    Lulustream,
+    KvsDemo,
+    Streamcash,
+    My3cloud,
+    GoogleDrive,
+    Mediafire,
+    Keep2Share,
+    Turbobit,
+    Rapidgator,
     Media,
 }
 
 impl ProviderKind {
     #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Direct => "direct",
+            Self::GoFile => "gofile",
+            Self::Bunkr => "bunkr",
+            Self::Pixeldrain => "pixeldrain",
+            Self::Filester => "filester",
+            Self::Cyberfile => "cyberfile",
+            Self::Uploadrar => "uploadrar",
+            Self::Katfile => "katfile",
+            Self::Lulustream => "lulustream",
+            Self::KvsDemo => "kvs-demo",
+            Self::Streamcash => "streamcash",
+            Self::My3cloud => "my3cloud",
+            Self::GoogleDrive => "google_drive",
+            Self::Mediafire => "mediafire",
+            Self::Keep2Share => "keep2share",
+            Self::Turbobit => "turbobit",
+            Self::Rapidgator => "rapidgator",
+            Self::Media => "media",
+        }
+    }
+
+    #[must_use]
     pub fn detect(url: &Url) -> Self {
-        if gofile::is_share(url) || gofile::is_entry(url).unwrap_or(false) {
-            return Self::GoFile;
-        }
-        if grab::is_album(url) || grab::is_file_page(url) {
-            return Self::Bunkr;
-        }
-        if pixeldrain::parse_target(url).is_some() {
-            return Self::Pixeldrain;
-        }
-        if filester::is_file(url) || filester::is_folder(url) {
-            return Self::Filester;
-        }
-        if is_media_handoff_url(url) {
-            return Self::Media;
-        }
-        Self::Direct
+        providers::classify(url).provider
     }
 }
 
 #[must_use]
 pub fn is_media_handoff_url(url: &Url) -> bool {
-    let Some(host) = url.host_str() else {
-        return false;
-    };
-    let lower = host.to_ascii_lowercase();
-    let base = lower.strip_prefix("www.").unwrap_or(&lower);
-    matches!(
-        base,
-        "youtube.com"
-            | "m.youtube.com"
-            | "youtu.be"
-            | "vimeo.com"
-            | "twitch.tv"
-            | "soundcloud.com"
-            | "dailymotion.com"
-            | "media.example.test"
-    )
+    providers::is_passive_media(url)
 }
 
 #[derive(
@@ -459,7 +468,11 @@ pub fn sanitize_url(url: &Url) -> Result<Url, CollectionError> {
     }
     let mut cleaned = url.clone();
     cleaned.set_fragment(None);
-    if !is_media_handoff_url(&cleaned) {
+    if let Some(canon) =
+        crate::googledrive::canonical(&cleaned).or_else(|| crate::mediafire::canonical(&cleaned))
+    {
+        cleaned = canon;
+    } else if !is_media_handoff_url(&cleaned) {
         cleaned.set_query(None);
     } else if cleaned.query().is_some() {
         let safe_pairs: Vec<(String, String)> = cleaned
@@ -502,23 +515,10 @@ pub fn normalize_dedupe_key(
 
 #[must_use]
 pub fn extract_provider_id(url: &Url, provider: ProviderKind) -> Option<String> {
-    let segments: Vec<&str> = url.path_segments()?.filter(|s| !s.is_empty()).collect();
     match provider {
-        ProviderKind::GoFile => segments.last().map(|s| format!("gofile:{s}")),
-        ProviderKind::Bunkr => segments.last().map(|s| format!("bunkr:{s}")),
-        ProviderKind::Pixeldrain => pixeldrain::link_id(url),
-        ProviderKind::Filester => {
-            filester::link_id(url).or_else(|| segments.last().map(|s| format!("filester:{s}")))
-        }
-        ProviderKind::Media => {
-            for (k, v) in url.query_pairs() {
-                if k == "v" && !v.is_empty() {
-                    return Some(format!("media:{v}"));
-                }
-            }
-            segments.last().map(|s| format!("media:{s}"))
-        }
         ProviderKind::Direct => None,
+        ProviderKind::Media => providers::media_id(url),
+        native => providers::spec(native).and_then(|spec| (spec.link_id)(url)),
     }
 }
 

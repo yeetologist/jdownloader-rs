@@ -219,12 +219,31 @@ impl<'a> QueueCoordinator<'a> {
         }
         let catalog_map = self.catalog_map().await?;
         let order_map = self.order_map().await?;
+        let waits_index = self
+            .root
+            .join(crate::waits::FILE)
+            .exists()
+            .then(|| crate::waits::Waits::load(self.root).ok())
+            .flatten()
+            .map(|w| crate::waits::Index::new(&w));
+        let now_ms = crate::waits::now_ms();
         let mut accepted = Vec::new();
         for job_id in jobs {
             let job = catalog_map.get(job_id).ok_or(Error::Missing)?;
             let enabled = order_map.get(job_id).is_none_or(|entry| entry.enabled);
             let status =
                 runtime_status_for(job.state, enabled, false, self.active_jobs.contains(job_id));
+            let host = url::Url::parse(&job.url)
+                .ok()
+                .and_then(|u| u.host_str().map(str::to_owned))
+                .unwrap_or_default();
+            let wait_blocked = waits_index
+                .as_ref()
+                .and_then(|idx| idx.blocking(job_id.0, &host, now_ms))
+                .is_some_and(|w| {
+                    matches!(w.scope, crate::waits::Scope::Host(_))
+                        || w.binding_server_deadline(now_ms).is_some()
+                });
             let gate = |ok: bool| {
                 if ok {
                     super::Gate::Allowed
@@ -238,7 +257,7 @@ impl<'a> QueueCoordinator<'a> {
                 disk: gate(self.disk_available),
                 integrity: gate(!self.integrity_failed.contains(job_id)),
                 safety: gate(!self.flagged_jobs.contains(job_id)),
-                cooldown: gate(!self.cooldown_jobs.contains(job_id)),
+                cooldown: gate(!self.cooldown_jobs.contains(job_id) && !wait_blocked),
                 status,
             };
             constraints.check().map_err(Error::ForceBlocked)?;

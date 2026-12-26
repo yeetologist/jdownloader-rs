@@ -95,6 +95,20 @@ pub(crate) fn file(name: &str) -> &str {
     name.rsplit('/').next().unwrap_or_default()
 }
 
+pub(super) struct Catalog {
+    pub hosts: Vec<String>,
+    pub duplicates: BTreeMap<u64, Duplicate>,
+}
+
+impl Catalog {
+    pub fn new(links: &[Link]) -> Self {
+        Self {
+            hosts: hosts(links),
+            duplicates: duplicates(links),
+        }
+    }
+}
+
 pub(crate) fn hosts(links: &[Link]) -> Vec<String> {
     let set: BTreeSet<&str> = links.iter().map(|l| host(&l.name)).collect();
     std::iter::once(ALL_HOSTS)

@@ -116,6 +116,7 @@ impl Catalog {
         match apply(&tx).await {
             Ok(value) => {
                 tx.commit().await?;
+                conn.compact().await;
                 Ok(value)
             }
             Err(error) => {
@@ -486,7 +487,7 @@ fn validate_url(input: &str) -> Result<()> {
     let authority = rest.split('/').next().ok_or(Error::InvalidUrl)?;
     if authority.is_empty()
         || authority.contains('@')
-        || input.contains(['\\', '?', '#'])
+        || input.contains(['\\', '#'])
         || input.chars().any(|c| c.is_control() || c == ' ')
     {
         return Err(Error::InvalidUrl);
@@ -498,6 +499,13 @@ fn validate_url(input: &str) -> Result<()> {
         || url.password().is_some()
     {
         return Err(Error::InvalidUrl);
+    }
+    if input.contains('?') || url.query().is_some() {
+        let allowed =
+            crate::googledrive::canonical(&url).is_some_and(|canon| canon.as_str() == input);
+        if !allowed {
+            return Err(Error::InvalidUrl);
+        }
     }
     Ok(())
 }

@@ -102,9 +102,26 @@ pub enum RequestOp {
         page_url: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         handoff: Option<TransferHandoff>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        attention_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        job_id: Option<u64>,
     },
     Control {
         command: ControlAction,
+    },
+    AttentionList,
+    AttentionNavigate {
+        attention_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        job_id: Option<u64>,
+        confirmed: bool,
+    },
+    AttentionRetry {
+        attention_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        job_id: Option<u64>,
+        confirmed: bool,
     },
 }
 
@@ -124,6 +141,8 @@ pub enum ErrorCode {
     UnauthorizedCaller,
     CapabilityUnavailable,
     HandoffUnconfirmed,
+    ReplayDetected,
+    CrossJobMismatch,
     HostUnavailable,
     CommandFailed,
 }
@@ -137,6 +156,7 @@ pub enum Capability {
     JobControl,
     MediaPipeline,
     TransferHandoff,
+    AttentionWorkflow,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -196,6 +216,40 @@ pub struct ControlOutcome {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttentionEntry {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub job_id: Option<u64>,
+    pub provider: String,
+    pub source_url: String,
+    pub detection: String,
+    pub workflow: String,
+    pub reason: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limitation: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_after_ms: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttentionReport {
+    pub pending: usize,
+    pub downloads: usize,
+    pub links: usize,
+    pub items: Vec<AttentionEntry>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NavigationTarget {
+    pub attention_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub job_id: Option<u64>,
+    pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limitation: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ResponsePayload {
     Pong {
@@ -205,6 +259,8 @@ pub enum ResponsePayload {
     Submitted(SubmitOutcome),
     Status(StatusReport),
     Controlled(ControlOutcome),
+    Attention(AttentionReport),
+    Navigation(NavigationTarget),
     Error {
         code: ErrorCode,
         message: String,

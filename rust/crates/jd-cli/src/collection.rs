@@ -1,8 +1,11 @@
 use crate::Error;
 use jd_download::collection::{
-    CollectedLink, LinkOrigin, Priority,
+    AutoConfirmMode, AvailabilityStatus, CollectedLink, ExtractionPref, LinkOrigin, Priority,
+    SizeInfo, TrustState,
     conditions::{RuleConditions, TextCondition, TextOp},
-    engine::{FilterDecision, RuleEngine},
+    document::{self, RuleDocument},
+    engine::{FilterDecision, RuleApplication, RuleEngine},
+    facts::{FactStore, Facts},
     rules::{DenyFilterRule, PackagizerAction, PackagizerRule, RuleSet},
 };
 use serde::{Deserialize, Serialize};
@@ -15,6 +18,10 @@ use url::Url;
 const RULES: &str = "collection-rules.json";
 const LEGACY: &str = "legacy-import.db";
 const FILTERED: &str = "filtered-links.json";
+const FILTERED_LOCK: &str = "filtered-links.lock";
+pub(crate) const RULESET: &str = "collection-ruleset.json";
+pub(crate) const RULESET_PREV: &str = "collection-ruleset.prev.json";
+const FACTS: &str = "collection.db";
 const RULES_VERSION: u32 = 1;
 const MAX_FILTERED: usize = 2_000;
 const MAX_BYTES: u64 = 4 * 1024 * 1024;
@@ -62,6 +69,10 @@ pub(crate) struct Filtered {
     pub(crate) url: String,
     pub(crate) rule_id: String,
     pub(crate) rule_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) pass: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) reason: Option<String>,
 }
 
 pub(crate) struct Rules {
@@ -80,6 +91,9 @@ pub(crate) struct Placement {
     pub(crate) folder: Option<PathBuf>,
     pub(crate) filename: Option<PathBuf>,
     pub(crate) priority: i32,
+    pub(crate) extraction: Option<bool>,
+    pub(crate) auto_confirm: bool,
+    pub(crate) trace: Vec<RuleApplication>,
 }
 
 fn invalid(error: impl std::error::Error + Send + Sync + 'static) -> Error {
@@ -168,11 +182,10 @@ fn convert(bundle: Bundle) -> Result<RuleSet, Error> {
 
 fn link(url: &Url) -> Result<CollectedLink, Error> {
     let mut link = CollectedLink::from_url(url, LinkOrigin::ManualPaste).map_err(invalid)?;
-    link.source_urls = vec![format!(
-        "{}{}",
-        url.host_str().unwrap_or_default(),
-        url.path()
-    )];
+    link.source_urls = vec![
+        format!("{}{}", url.host_str().unwrap_or_default(), url.path()),
+        url.to_string(),
+    ];
     Ok(link)
 }
 
@@ -191,6 +204,10 @@ impl Rules {
                 imported(&rule, &mut set, &mut accept)?;
             }
         }
+        let (advanced, exceptions) = ruleset(root)?.rule_sets();
+        set.packagizer.extend(advanced.packagizer);
+        set.deny_filters.extend(advanced.deny_filters);
+        accept.deny_filters.extend(exceptions.deny_filters);
         set.deny_filters.retain(|rule| rule.enabled);
         set.packagizer.retain(|rule| rule.enabled);
         let compile = |set: &RuleSet| -> Result<Option<RuleEngine>, Error> {
@@ -224,15 +241,21 @@ impl Rules {
                 url: url.to_string(),
                 rule_id,
                 rule_name,
+                pass: None,
+                reason: None,
             }),
         })
     }
 
-    pub(crate) fn place(&self, url: &Url) -> Result<Placement, Error> {
-        let mut link = link(url)?;
+    pub(crate) fn place_known(&self, url: &Url, known: Option<&Facts>) -> Result<Placement, Error> {
+        let mut link = known_link(url, known, None)?;
         let filename = link.filename.clone();
+        let mut trace = Vec::new();
         if let Some(engine) = &self.engine {
-            engine.run_by_url(&mut link);
+            trace = engine.run_by_url(&mut link);
+            if known.is_some() {
+                trace.extend(engine.run_by_file(&mut link));
+            }
         }
         Ok(Placement {
             package: link.package_name,
@@ -242,8 +265,187 @@ impl Rules {
                 .filter(|name| Some(name) != filename.as_ref())
                 .map(PathBuf::from),
             priority: link.priority.as_i32(),
+            extraction: match link.extraction {
+                ExtractionPref::Enable => Some(true),
+                ExtractionPref::Disable => Some(false),
+                ExtractionPref::Inherit => None,
+            },
+            auto_confirm: link.auto_confirm != AutoConfirmMode::Disabled,
+            trace,
         })
     }
+
+    pub(crate) fn filter_file(&self, link: &CollectedLink) -> Verdict {
+        let Some(engine) = &self.engine else {
+            return Verdict::Allowed;
+        };
+        if let Some(accept) = &self.accept
+            && matches!(accept.drop_by_file(link), FilterDecision::Filtered { .. })
+        {
+            return Verdict::Allowed;
+        }
+        match engine.drop_by_file(link) {
+            FilterDecision::Allowed => Verdict::Allowed,
+            FilterDecision::RejectedMandatory { reason } => Verdict::Rejected(reason),
+            FilterDecision::Filtered {
+                rule_id,
+                rule_name,
+                checks,
+            } => Verdict::Filtered(Filtered {
+                url: link.sanitized_url.clone(),
+                rule_id,
+                rule_name,
+                pass: Some("file".into()),
+                reason: Some(
+                    checks
+                        .iter()
+                        .map(|c| format!("{} {:?}: {}", c.field, c.verdict, c.detail))
+                        .collect::<Vec<_>>()
+                        .join("; "),
+                ),
+            }),
+        }
+    }
+}
+
+pub(crate) fn known_link(
+    url: &Url,
+    known: Option<&Facts>,
+    bypass: Option<&str>,
+) -> Result<CollectedLink, Error> {
+    let mut link = link(url)?;
+    link.sanitized_url = url.to_string();
+    link.restored_bypass_filter = bypass.map(str::to_owned);
+    if let Some(facts) = known {
+        if let Some(name) = facts.filename.as_deref().filter(|n| !n.trim().is_empty()) {
+            link.filename = Some(name.to_owned());
+            link.extension = jd_download::collection::extract_extension(name);
+        }
+        link.size = facts.size.map_or(SizeInfo::Unknown, SizeInfo::Verified);
+        (link.status, link.trust) = if facts.available {
+            (AvailabilityStatus::Online, TrustState::Trusted)
+        } else {
+            (AvailabilityStatus::Offline, TrustState::Untrusted)
+        };
+    }
+    Ok(link)
+}
+
+pub(crate) fn ruleset(root: &Path) -> Result<RuleDocument, Error> {
+    let Some(bytes) = read_bounded(&root.join(RULESET))? else {
+        return Ok(RuleDocument::new());
+    };
+    let parsed = document::parse(&bytes).map_err(invalid)?;
+    let errors = parsed.document.validate();
+    if !errors.is_empty() {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, errors.join("; ")).into());
+    }
+    Ok(parsed.document)
+}
+
+pub(crate) async fn facts(root: &Path) -> Result<FactStore, Error> {
+    FactStore::open(&root.join(FACTS))
+        .await
+        .map_err(|e| io::Error::other(e.to_string()).into())
+}
+
+pub(crate) const FILTERED_LOCK_NAME: &str = FILTERED_LOCK;
+pub(crate) const RULESET_LOCK: &str = "collection-ruleset.lock";
+
+pub(crate) async fn extraction_prefs(root: &Path) -> std::collections::HashMap<u64, bool> {
+    if !root.join(FACTS).exists() {
+        return std::collections::HashMap::new();
+    }
+    match facts(root).await {
+        Ok(store) => store.extractions().await.unwrap_or_default(),
+        Err(_) => std::collections::HashMap::new(),
+    }
+}
+
+pub(crate) async fn extraction_pref(root: &Path, job: u64) -> Option<bool> {
+    if !root.join(FACTS).exists() {
+        return None;
+    }
+    facts(root).await.ok()?.extraction(job).await.ok().flatten()
+}
+
+pub(crate) struct Guard {
+    _lock: fs::File,
+}
+
+impl Guard {
+    pub(crate) fn acquire(root: &Path, name: &str) -> Result<Self, Error> {
+        let file = fs::File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(root.join(name))?;
+        file.lock()?;
+        Ok(Self { _lock: file })
+    }
+}
+
+pub(crate) fn simple_rules(bytes: &[u8]) -> Option<RuleDocument> {
+    let set = convert(serde_json::from_slice(bytes).ok()?).ok()?;
+    Some(RuleDocument {
+        packagizer: set.packagizer,
+        deny_filters: set.deny_filters,
+        ..RuleDocument::new()
+    })
+}
+
+pub(crate) fn filtered_urls(entries: &[Filtered]) -> std::collections::HashSet<&str> {
+    entries.iter().map(|e| e.url.as_str()).collect()
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::UNIX_EPOCH
+        .elapsed()
+        .map_or(0, |d| d.as_secs())
+}
+
+pub(crate) async fn file_pass(
+    root: &Path,
+    url: &Url,
+    info: &jd_download::metadata::Metadata,
+) -> Result<Vec<String>, Error> {
+    let store = facts(root).await?;
+    let known = Facts {
+        filename: info.filename().map(str::to_owned),
+        size: info.length,
+        available: info.available,
+        sha256: None,
+        checked_at: now_secs(),
+    };
+    let fail = |e: jd_download::collection::facts::Error| io::Error::other(e.to_string());
+    store.record(url.as_str(), &known).await.map_err(fail)?;
+    let bypass = store.bypasses().await.map_err(fail)?.remove(url.as_str());
+    let rules = Rules::load(root).await?;
+    let link = known_link(url, Some(&known), bypass.as_deref())?;
+    let mut lines = Vec::new();
+    match rules.filter_file(&link) {
+        Verdict::Filtered(entry) => {
+            lines.push(format!(
+                "filtered pass=file rule={} reason={}",
+                entry.rule_name,
+                entry.reason.as_deref().unwrap_or_default()
+            ));
+            let _guard = Guard::acquire(root, FILTERED_LOCK)?;
+            let mut entries = filtered(root)?;
+            if !entries.iter().any(|e| e.url == entry.url) {
+                entries.push(entry);
+                save_filtered(root, &entries)?;
+            }
+        }
+        Verdict::Rejected(reason) => lines.push(format!("rejected pass=file {reason}")),
+        Verdict::Allowed => {
+            let placement = rules.place_known(url, Some(&known))?;
+            if placement.trace.iter().any(|t| t.matched) {
+                lines.push(crate::collection_cli::describe(&placement));
+            }
+        }
+    }
+    Ok(lines)
 }
 
 pub(crate) fn filtered(root: &Path) -> Result<Vec<Filtered>, Error> {

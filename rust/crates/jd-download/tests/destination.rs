@@ -382,3 +382,129 @@ fn racing_exclusive_creator_and_publication_leave_exactly_one_intact_file() -> T
     assert_eq!(fs::read_dir(root.path())?.count(), 16);
     Ok(())
 }
+
+#[test]
+fn ensure_safe_subdir_creates_nested_and_rejects_escapes_symlinks_and_collisions()
+-> Result<(), Box<dyn std::error::Error>> {
+    let base = tempfile::tempdir()?;
+    let outside = tempfile::tempdir()?;
+    let state = base.path().join("state");
+    let auth = base.path().join("downloads");
+    fs::create_dir_all(&state)?;
+    fs::create_dir_all(&auth)?;
+
+    let created = jd_download::destination::ensure_safe_subdir(
+        std::slice::from_ref(&auth),
+        &state,
+        &auth.join("Archives").join("2026"),
+        Some(1024),
+    )?;
+    assert!(created.is_dir());
+    assert!(created.starts_with(fs::canonicalize(&auth)?));
+
+    let rel = jd_download::destination::ensure_safe_subdir(
+        std::slice::from_ref(&auth),
+        &state,
+        std::path::Path::new("Relative/Sub"),
+        None,
+    )?;
+    assert!(rel.is_dir());
+
+    assert!(
+        jd_download::destination::ensure_safe_subdir(
+            std::slice::from_ref(&auth),
+            &state,
+            &auth.join("..").join("escape"),
+            None,
+        )
+        .is_err()
+    );
+    assert!(
+        jd_download::destination::ensure_safe_subdir(
+            std::slice::from_ref(&auth),
+            &state,
+            &outside.path().join("missing"),
+            None,
+        )
+        .is_err()
+    );
+    assert!(!outside.path().join("missing").exists());
+
+    assert!(
+        jd_download::destination::ensure_safe_subdir(
+            std::slice::from_ref(&auth),
+            &state,
+            &state.join("inside"),
+            None,
+        )
+        .is_err()
+    );
+    assert!(!state.join("inside").exists());
+
+    let occupied = auth.join("existing-file");
+    fs::write(&occupied, b"keep")?;
+    assert!(
+        jd_download::destination::ensure_safe_subdir(
+            std::slice::from_ref(&auth),
+            &state,
+            &occupied.join("sub"),
+            None,
+        )
+        .is_err()
+    );
+    assert_eq!(fs::read(&occupied)?, b"keep");
+
+    assert!(
+        jd_download::destination::ensure_safe_subdir(
+            std::slice::from_ref(&auth),
+            &state,
+            &auth.join("CON").join("sub"),
+            None,
+        )
+        .is_err()
+    );
+
+    #[cfg(unix)]
+    {
+        let link = auth.join("escape-link");
+        std::os::unix::fs::symlink(outside.path(), &link)?;
+        assert!(
+            jd_download::destination::ensure_safe_subdir(
+                std::slice::from_ref(&auth),
+                &state,
+                &link.join("created"),
+                None,
+            )
+            .is_err()
+        );
+        assert!(!outside.path().join("created").exists());
+    }
+
+    Ok(())
+}
+
+#[test]
+fn ensure_safe_subdir_handles_concurrent_creation() -> Result<(), Box<dyn std::error::Error>> {
+    let base = tempfile::tempdir()?;
+    let state = base.path().join("state");
+    let auth = base.path().join("downloads");
+    fs::create_dir_all(&state)?;
+    fs::create_dir_all(&auth)?;
+    let mut handles = Vec::new();
+    for _ in 0..4 {
+        let a = auth.clone();
+        let s = state.clone();
+        handles.push(std::thread::spawn(move || {
+            jd_download::destination::ensure_safe_subdir(
+                std::slice::from_ref(&a),
+                &s,
+                &a.join("Concurrent").join("Dir"),
+                None,
+            )
+        }));
+    }
+    for h in handles {
+        assert!(h.join().unwrap()?.is_dir());
+    }
+    Ok(())
+}

@@ -43,6 +43,14 @@ For continuous processing, run `jd-cli --state ./queue daemon` in a dedicated pr
 
 After a crash, the next catalog operation checks interrupted jobs against recorded file length and SHA-256. Unknown or mismatched output fails closed. Missing output is requeued unless stopped. Allow room for both partial data and publication staging. Abrupt termination can leave temporary files.
 
+### Waits and background restarts
+
+The daemon (and `start --defer`) turns retryable failures into timed waits instead of `Failed`: HTTP 503/504/408 wait 15 minutes for that file, 429 waits 5 minutes for the whole host, network errors 15 seconds, and Bunkr, Filester, Pixeldrain and CyberFile use their Java plugin waits. A longer `Retry-After` is always honoured in full. Waiting jobs stay `Queued`, do not use a slot and keep their countdown across restarts. `waits` (or `waits --json`) lists them; `waits clear JOB_ID|--host HOST|--all` or `resume JOB_ID` retries now. `daemon --auto` starts only if the previous background session ended while running; the desktop uses it at launch. Details: [engine evidence](../../evidence/daily-engine.md).
+
+### Existing files and forced downloads
+
+Before a queued download sends any request, an existing regular file at its output is handled by `policy if-exists`: `ask` (default) keeps the file and records a conflict, `skip` fails the job and keeps the file, `rename` picks `name_2.ext`, `name_3.ext`… like JDownloader, and `reuse` completes the job without downloading only if the file matches the job's `--sha256`. `conflicts` (or `conflicts --json`) lists pending conflicts; `conflicts JOB skip|rename|reuse` or `conflicts JOB replace --confirm` decides one and requeues a failed job. Replacement swaps in the complete new file and is refused if the existing file changed after you confirmed. The daemon keeps undecided jobs queued without using a slot; one-shot `start` fails them. `queue force-start JOB…` lets the daemon start those jobs in up to `policy forced N` (default 5, 1–40) slots beyond the normal limit. The desktop Logs tab offers the same choices. Details: [engine evidence](../../evidence/daily-engine.md).
+
 ## Collect links and group downloads
 
 ```sh
@@ -62,6 +70,27 @@ jd-cli start --jobs 5 --per-host 2 --connections 4
 For mixed input, `jd-cli grab - --expand` or `jd-cli grab FILE --expand` detects Bunkr albums and GoFile shares, contacts the providers to expand them and deduplicates results alongside direct links. Review `links` before promotion. Omit `--expand` to stay offline.
 
 Package folders default to the current directory and are created if necessary. When assigning a package, `--output` must be a single filename. Higher signed priorities run first among eligible jobs; unpackaged jobs default to zero. Job limits still apply. Package bindings and the catalog use separate databases, not a shared transaction.
+
+## Add links with metadata (desktop pipeline)
+
+```sh
+printf '%s\n' 'https://gofile.io/d/CODE' 'https://www.youtube.com/watch?v=ID' | jd-cli grab - --expand --json
+jd-cli links --json
+jd-cli media-items set 1 --quality 720p --audio mp3_192 --subtitles en
+jd-cli media-items queue 1-3 --package Clips
+jd-cli media-items playlist 2
+jd-cli media-items retry all
+jd-cli media-items remove all
+jd-cli grab saved-listing.json --base https://gofile.io/d/CODE --json
+```
+
+`grab --json` prints the usual lines and then one JSON summary per batch: `added`, `refreshed`, `duplicates`, `filtered`, `replaced`, `folders` (`source`, `files`, `failed_subfolders`), `media_added`, `media_failed`, `media_offline_skipped` and `failures` (`source`, `reason`). With `--expand`, a folder whose crawl fails becomes an inbox row with the failure reason instead of disappearing, a failed GoFile subfolder keeps its siblings, and a raw folder row left by an earlier offline `grab` is replaced once its expansion succeeds. Without `--expand` nothing is contacted and media pages are only counted.
+
+Listing metadata is stored in `link_meta.db` (schema 1) next to `links.db`, keyed by the inbox URL: display name, exact size, package and relative folder, provider and provider ID, MIME type, availability (`unknown`, `online`, `offline`, `error`) with reason, MD5/SHA-256 when the provider lists one, the safe source page (no query, fragment or credentials), flagged state, variant, discovery and check times. Signed URLs and tokens are never stored. `links.db` is unchanged, so older binaries keep working and ignore the sidecar; deleting `link_meta.db` only drops the extra columns. GoFile, Pixeldrain, Filester and CyberFile listings fill it directly from the folder listing, without one request per file; online state is recorded only when the listing says so.
+
+Media pages, manifests and playlists on hosts that no native provider handles are inspected with yt-dlp (`media inspect` rules: public HTTP(S) only, no credentials, at most 256 per batch). Native providers always win. A URL with both a video and a playlist adds the single video and marks it so `media-items playlist ID` can add the whole list. Missing tools create an `error` row that says to set up Settings > Media tools; native links in the same batch are unaffected. `media-items queue` hands items to `media add` with the stored quality, audio and subtitles and removes them from the list; failed items are refused. `links --json` prints `{version, links:[{id,url,folder,meta}], media:[{id,url,meta}]}`; plain `links` output is unchanged.
+
+A saved GoFile folder response (`grab FILE --base https://gofile.io/d/CODE`) is parsed offline; nested folders stay as expandable rows.
 
 ## Transfer modes
 
@@ -125,13 +154,41 @@ jd-cli remove-package Papers
 
 Renames preserve job bindings. Priority changes apply to bound jobs; folder changes only apply to future jobs. `unbind` takes a job ID, not an inbox position. Only empty packages can be removed.
 
+## Collection rules, file pass and duplicates
+
+```sh
+jd-cli collection import rules.json --dry-run
+jd-cli collection import rules.json
+jd-cli collection rules
+jd-cli collection move tiny 1
+jd-cli collection disable tiny
+jd-cli collection rollback
+jd-cli collection preview https://example.test/a.zip --name a.zip --size 2048
+jd-cli check 3
+jd-cli collection explain 3
+jd-cli collection confirm --dry-run
+jd-cli collection state
+```
+
+`collection-ruleset.json` (schema 2) holds ordered Packagizer rules, deny filters and accept exceptions. It is evaluated after the desktop editor's `collection-rules.json` and imported Java rules. Conditions are ANDed unless `match_any` is set. Regular expressions use the linear-time `regex` crate with size limits; templates such as `<jd:orgfilename:1>` take bounded captures. Import accepts schema 2, library bundles (schema 1) and desktop editor bundles. It validates every rule, prints a diff and keeps the previous document for a one-step `rollback`. Edits apply to the next command without a restart.
+
+`grab` applies URL rules. `check ID` records the file name, size and availability in `collection.db` and runs the file pass: accept exceptions, deny filters on size, type or name, then Packagizer. A link filtered by the file pass stays at its inbox position, appears in `filtered` and is skipped by `add-links` until `restore-filtered`, which bypasses only that rule. `clear-filtered` removes such links from the inbox. A Packagizer `extraction` action overrides `start --extract` for that job. `collection confirm` queues only links whose matching rule explicitly sets `auto_confirm`, that were checked available, are not filtered and have no strong duplicate.
+
+Duplicate identity uses a trusted SHA-256, then a stable Pixeldrain, Filester or CyberFile file ID, then the URL without its fragment (query and scheme kept). A link whose identity matches a queued or completed job is moved to `filtered` as `Duplicate` and can be restored. Matching file names and sizes are reported only as hints. `collection state` prints a versioned JSON view of the inbox, facts, filtered entries, duplicate matches, queue and history records, and rules for other tools.
+
 ## Local monitoring and archive extraction
 
 `jd-cli serve 0` prints an available IPv4 loopback address; specify a port instead of zero for a fixed address. Use a local HTTP/1.1 client with the printed address for `GET /status`, `GET /events` or `GET /subscribe` (server-sent events). This read-only interface has no authentication. Use it only on a trusted machine. Browser-originated requests are rejected. `serve PORT --start` drains one queue snapshot with default limits and exits when done. It does not watch for new jobs or install a system service.
 
-`jd-cli extract ARCHIVE NEW_DIRECTORY` extracts stored or deflated ZIP, TAR, gzip-compressed TAR and 7z archives to a new directory under a trusted parent. Limits include 4,096 entries, 256 MiB per file and 512 MiB total. Extraction is off by default. Use `start --extract` to unpack successful `.zip`, `.tar`, `.tar.gz` and `.7z` downloads into new sibling directories named after each archive without its suffix. For a byte-split archive use its first numbered part (e.g. `.7z.001` or `.zip.001`) with all consecutive parts in the same directory. Automatic extraction only attempts the first volume; retry manually if later volumes were not ready. This is not RAR support. Existing destinations are not replaced. Extraction errors make the command fail but leave the archive and completed job intact. Use `extract` with a fresh destination to retry.
+`jd-cli extract ARCHIVE NEW_DIRECTORY` extracts stored or deflated ZIP, TAR, gzip-compressed TAR and 7z archives to a new directory under a trusted parent. Limits include 4,096 entries, 256 MiB per file and 512 MiB total. Extraction is off by default. Use `start --extract` to queue successful `.zip`, `.tar`, `.tar.gz` and `.7z` downloads for extraction into new sibling directories named after each archive without its suffix. The persistent queue (`extraction.db`) runs beside transfers, one archive at a time by default, and waits until every numbered part (e.g. `.7z.001`, `.zip.002`) has finished, even across runs. Use `extraction list [--json]`, `extraction settings [--concurrency N] [--cleanup keep|trash|delete] [--existing fail|skip|rename] [--template TEXT]`, `extraction enqueue ARCHIVE`, `extraction run [--passwords-stdin]` and `extraction retry|cancel|remove ID`. Passwords are read only as JSON lines on stdin (`{"scope":"file|package|session","key":...,"password":...}`) and are never stored. Templates accept `%PACKAGENAME%`, `%ARCHIVENAME%`, `%HOSTER%`, `%SUBFOLDER%` and `$DATE:yyyy-MM-dd$`. Trash or delete happens only when enabled and only after the volumes are unchanged since extraction. RAR files are listed as blocked; see [extraction evidence](../../evidence/extraction-queue.md). Existing destinations are not replaced. Extraction errors make the command fail but leave the archive and completed job intact. Use `extract` with a fresh destination to retry.
 
 Manual `extract` accepts `--existing fail|skip|rename` (default `fail`), repeatable `--password TEXT` for supported encrypted archives and `--delete-archive` for cleanup after successful extraction. These policies apply to extraction, not download collisions. Password arguments may be visible in process listings and shell history. Omit cleanup to keep the source volumes.
+
+## CyberFile
+
+`grab` and `grab - --expand` recognize `cyberfile.me` and `cyberfile.su` (optionally `www.`): files `/<ID>` or `/<ID>/<name>` (IDs are case-sensitive), shared collections `/shared/<ID>`, folder hashes `/folder/<32 hex>` and legacy `/folder/<digits>[/<name>][?sharekey=…]`. `/folder`, `/shared`, `/account`, `/upgrade`, `/faq` and `/register` prefixes are never files. Collect stays offline; `--expand` crawls collections (100 per page, at most 200 pages, depth 16, 256 folders, 20,000 files, cycle-safe), keeps the folder hierarchy and records listing names and sizes as collection facts. Failed subfolders are reported on stderr by name while the rest is collected, and the command exits non-zero (desktop code 71). `check` reads the info page; queueing resolves the file through `file_details`; transfers use one connection, resume only with validated ranges and renew an expired download token through the stable file ID. Final names are the download URL name, as in Java.
+
+Passwords are never stored or accepted as arguments. Put `--cyberfile-passwords-stdin` right after `--state DIR` (or first) and send JSON lines `{"url":"…","password":"…"}` followed by an empty line on stdin, before any normal `grab -` input. A password applies only to the CyberFile file or collection URL it names. When a protected folder is crawled, `grab` prints `cyberfile-protected FILE_URL INDEX` (the 0-based line of the password that unlocked it) so a caller can add file-scoped lines for `add-link` and `start`/`daemon`. Exit codes with `JD_DESKTOP_ERRORS=1`: 60 request, 61 unexpected page, 62 missing, 63 password, 64 empty, 65 rate limit, 66 temporarily unavailable, 67 import bounds, 68 use expansion, 69 private/premium, 70 CAPTCHA, 71 partial collection.
 
 ## Pixeldrain and Filester
 

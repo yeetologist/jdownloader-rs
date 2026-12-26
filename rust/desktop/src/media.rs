@@ -2,30 +2,10 @@ use crate::{App, Message};
 use iced::{
     Alignment::Center,
     Element, Fill, Task,
-    widget::{button, checkbox, column, container, pick_list, row, scrollable, text, text_input},
+    widget::{button, column, container, row, text},
 };
 use serde::Deserialize;
 use std::{collections::BTreeMap, path::PathBuf};
-
-pub const QUALITY_OPTIONS: &[&str] = &[
-    "best",
-    "8k",
-    "4k",
-    "1440p",
-    "1080p",
-    "720p",
-    "480p",
-    "360p",
-    "lowest",
-    "compat_mp4",
-    "audio_only",
-];
-
-pub const AUDIO_OPTIONS: &[&str] = &[
-    "original", "mp3_320", "mp3_192", "mp3_128", "aac", "opus", "flac", "wav",
-];
-
-pub const COLLISION_OPTIONS: &[&str] = &["ask", "fail", "skip", "rename", "verify"];
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct ToolInfoDto {
@@ -50,59 +30,6 @@ pub struct ToolSuiteDto {
     pub gpu: GpuDto,
 }
 
-#[derive(Clone, Debug, Deserialize)]
-pub struct MediaFormatDto {
-    pub height: Option<u32>,
-    pub filesize: Option<u64>,
-    pub filesize_approx: Option<u64>,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-pub struct MediaInfoDto {
-    pub extractor: String,
-    pub media_id: String,
-    pub public_url: String,
-    pub title: String,
-    pub uploader: Option<String>,
-    pub duration_secs: Option<u64>,
-    #[serde(default)]
-    pub formats: Vec<MediaFormatDto>,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-pub struct PlaylistEntryDto {
-    pub index: u32,
-    pub extractor: String,
-    pub media_id: String,
-    pub public_url: String,
-    pub title: String,
-    pub duration_secs: Option<u64>,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-pub struct PlaylistInfoDto {
-    pub title: String,
-    #[serde(default)]
-    pub entries: Vec<PlaylistEntryDto>,
-}
-
-#[derive(Clone, Debug)]
-pub struct MediaEntry {
-    pub extractor: String,
-    pub media_id: String,
-    pub public_url: String,
-    pub title: String,
-    pub uploader: Option<String>,
-    pub duration_secs: Option<u64>,
-    pub format_summary: String,
-    pub quality: String,
-    pub audio: String,
-    pub subtitles: String,
-    pub collision: String,
-    pub package: String,
-    pub selected: bool,
-}
-
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 pub struct QueuedMediaDto {
     pub job_id: u64,
@@ -116,87 +43,24 @@ pub struct QueuedMediaDto {
     pub playlist_index: Option<u32>,
 }
 
-#[derive(Clone, Debug)]
-pub struct MediaAddSpec {
-    pub url: String,
-    pub output_dir: String,
-    pub quality: String,
-    pub audio: String,
-    pub subtitles: String,
-    pub collision: String,
-    pub package: String,
-    pub playlist: bool,
-    pub confirm_large: bool,
-}
-
 #[derive(Clone)]
 pub enum Msg {
-    UrlChanged(String),
-    Analyze,
-    AnalyzePlaylist,
-    Inspected(Result<Box<MediaInfoDto>, String>),
-    PlaylistInspected(Result<Box<PlaylistInfoDto>, String>),
-    Toggle(usize, bool),
-    SetQuality(usize, String),
-    SetAudio(usize, String),
-    BulkQuality(String),
-    BulkAudio(String),
-    BulkCollision(String),
-    BulkSubtitles(String),
-    BulkPackage(String),
-    ApplyBulk,
-    QueueSelected,
-    Queued(Result<usize, String>),
-    ClearEntries,
     CheckTools,
     ToolsChecked(Result<Box<ToolSuiteDto>, String>),
     RefreshQueued,
     QueuedListed(Result<Vec<QueuedMediaDto>, String>),
 }
 
+#[derive(Default)]
 pub struct State {
-    pub url: String,
-    pub entries: Vec<MediaEntry>,
-    pub bulk_quality: String,
-    pub bulk_audio: String,
-    pub bulk_collision: String,
-    pub bulk_subtitles: String,
-    pub bulk_package: String,
-    pub mixed_prompt: bool,
     pub busy: bool,
-    pub status: Option<String>,
     pub error: Option<String>,
     pub tools: Option<ToolSuiteDto>,
     pub queued_media: BTreeMap<u64, QueuedMediaDto>,
     pub last_auto_url: String,
 }
 
-impl Default for State {
-    fn default() -> Self {
-        Self {
-            url: String::new(),
-            entries: Vec::new(),
-            bulk_quality: "best".to_owned(),
-            bulk_audio: "original".to_owned(),
-            bulk_collision: "ask".to_owned(),
-            bulk_subtitles: String::new(),
-            bulk_package: String::new(),
-            mixed_prompt: false,
-            busy: false,
-            status: None,
-            error: None,
-            tools: None,
-            queued_media: BTreeMap::new(),
-            last_auto_url: String::new(),
-        }
-    }
-}
-
 impl State {
-    pub fn is_mixed_playlist_url(raw: &str) -> bool {
-        raw.contains("list=") && raw.contains("v=")
-    }
-
     pub fn should_auto_analyze(&self, raw: &str, enabled: bool) -> bool {
         if !enabled || self.busy {
             return false;
@@ -223,121 +87,6 @@ impl State {
     pub fn apply_queued_list(&mut self, items: Vec<QueuedMediaDto>) {
         self.queued_media = items.into_iter().map(|item| (item.job_id, item)).collect();
     }
-
-    pub fn entry_from_info(info: MediaInfoDto, default_quality: &str) -> MediaEntry {
-        let best_h = info
-            .formats
-            .iter()
-            .filter_map(|f| f.height)
-            .max()
-            .map_or_else(|| "audio/other".to_owned(), |h| format!("{h}p"));
-        let est = info
-            .formats
-            .iter()
-            .filter_map(|f| f.filesize.or(f.filesize_approx))
-            .max()
-            .map_or_else(|| "size unknown".to_owned(), format_bytes);
-        let summary = format!("{} formats, max {best_h}, {est}", info.formats.len());
-        MediaEntry {
-            extractor: info.extractor,
-            media_id: info.media_id,
-            public_url: info.public_url,
-            title: info.title,
-            uploader: info.uploader,
-            duration_secs: info.duration_secs,
-            format_summary: summary,
-            quality: default_quality.to_owned(),
-            audio: "original".to_owned(),
-            subtitles: String::new(),
-            collision: "ask".to_owned(),
-            package: String::new(),
-            selected: true,
-        }
-    }
-
-    fn apply_inspected(&mut self, res: Result<Box<MediaInfoDto>, String>) {
-        self.busy = false;
-        match res {
-            Ok(info) => {
-                let entry = Self::entry_from_info(*info, &self.bulk_quality);
-                if !self
-                    .entries
-                    .iter()
-                    .any(|e| e.extractor == entry.extractor && e.media_id == entry.media_id)
-                {
-                    self.entries.push(entry);
-                }
-                self.error = None;
-                self.status = Some("Media analyzed and ready to queue.".to_owned());
-            }
-            Err(err) => self.error = Some(err),
-        }
-    }
-
-    fn apply_playlist(&mut self, res: Result<Box<PlaylistInfoDto>, String>) {
-        self.busy = false;
-        match res {
-            Ok(pl) => {
-                let count = pl.entries.len();
-                for item in pl.entries {
-                    if !self
-                        .entries
-                        .iter()
-                        .any(|e| e.extractor == item.extractor && e.media_id == item.media_id)
-                    {
-                        self.entries.push(MediaEntry {
-                            extractor: item.extractor,
-                            media_id: item.media_id,
-                            public_url: item.public_url,
-                            title: format!("{:03} - {}", item.index, item.title),
-                            uploader: None,
-                            duration_secs: item.duration_secs,
-                            format_summary: format!("Playlist: {}", pl.title),
-                            quality: self.bulk_quality.clone(),
-                            audio: self.bulk_audio.clone(),
-                            subtitles: self.bulk_subtitles.clone(),
-                            collision: self.bulk_collision.clone(),
-                            package: pl.title.clone(),
-                            selected: true,
-                        });
-                    }
-                }
-                self.error = None;
-                self.status = Some(format!("Loaded {count} playlist item(s)."));
-            }
-            Err(err) => self.error = Some(err),
-        }
-    }
-
-    fn apply_bulk(&mut self) {
-        for entry in &mut self.entries {
-            if entry.selected {
-                entry.quality.clone_from(&self.bulk_quality);
-                entry.audio.clone_from(&self.bulk_audio);
-                entry.collision.clone_from(&self.bulk_collision);
-                entry.subtitles.clone_from(&self.bulk_subtitles);
-                if !self.bulk_package.trim().is_empty() {
-                    entry.package.clone_from(&self.bulk_package);
-                }
-            }
-        }
-        self.status = Some("Applied bulk media settings to selected entries.".to_owned());
-    }
-}
-
-fn format_bytes(bytes: u64) -> String {
-    const GIB: u64 = 1 << 30;
-    const MIB: u64 = 1 << 20;
-    const KIB: u64 = 1 << 10;
-    if bytes >= GIB {
-        format!("{}.{} GiB", bytes / GIB, (bytes % GIB) * 10 / GIB)
-    } else if bytes >= MIB {
-        format!("{}.{} MiB", bytes / MIB, (bytes % MIB) * 10 / MIB)
-    } else if bytes >= KIB {
-        format!("{}.{} KiB", bytes / KIB, (bytes % KIB) * 10 / KIB)
-    } else {
-        format!("{bytes} B")
-    }
 }
 
 pub fn format_duration_display(secs: Option<u64>) -> String {
@@ -361,60 +110,6 @@ fn format_duration(secs: Option<u64>) -> String {
 impl App {
     pub(crate) fn update_media(&mut self, msg: Msg) -> Task<Message> {
         match msg {
-            Msg::UrlChanged(v) => {
-                self.media.mixed_prompt = State::is_mixed_playlist_url(&v);
-                let auto = self
-                    .media
-                    .should_auto_analyze(&v, self.settings.auto_analyze_paste());
-                self.media.url = v;
-                if auto {
-                    self.media.last_auto_url = self.media.url.trim().to_owned();
-                    return self.start_media_inspect(false);
-                }
-            }
-            Msg::Analyze => return self.start_media_inspect(false),
-            Msg::AnalyzePlaylist => return self.start_media_inspect(true),
-            Msg::Inspected(res) => self.media.apply_inspected(res),
-            Msg::PlaylistInspected(res) => self.media.apply_playlist(res),
-            Msg::Toggle(idx, val) => {
-                if let Some(entry) = self.media.entries.get_mut(idx) {
-                    entry.selected = val;
-                }
-            }
-            Msg::SetQuality(idx, q) => {
-                if let Some(entry) = self.media.entries.get_mut(idx) {
-                    entry.quality = q;
-                }
-            }
-            Msg::SetAudio(idx, a) => {
-                if let Some(entry) = self.media.entries.get_mut(idx) {
-                    entry.audio = a;
-                }
-            }
-            Msg::BulkQuality(q) => self.media.bulk_quality = q,
-            Msg::BulkAudio(a) => self.media.bulk_audio = a,
-            Msg::BulkCollision(c) => self.media.bulk_collision = c,
-            Msg::BulkSubtitles(s) => self.media.bulk_subtitles = s,
-            Msg::BulkPackage(p) => self.media.bulk_package = p,
-            Msg::ApplyBulk => self.media.apply_bulk(),
-            Msg::QueueSelected => return self.queue_selected_media(),
-            Msg::Queued(res) => {
-                self.media.busy = false;
-                match res {
-                    Ok(count) => {
-                        self.media.entries.retain(|e| !e.selected);
-                        self.media.error = None;
-                        self.media.status = Some(format!("Queued {count} media job(s)."));
-                        return self.refresh();
-                    }
-                    Err(err) => self.media.error = Some(err),
-                }
-            }
-            Msg::ClearEntries => {
-                self.media.entries.clear();
-                self.media.status = None;
-                self.media.error = None;
-            }
             Msg::CheckTools => {
                 let cli = self.cli.clone();
                 return Task::perform(
@@ -448,179 +143,6 @@ impl App {
             Msg::QueuedListed(Err(_)) => (),
         }
         Task::none()
-    }
-
-    fn start_media_inspect(&mut self, as_playlist: bool) -> Task<Message> {
-        let url = self.media.url.trim().to_owned();
-        if url.is_empty() {
-            self.media.error = Some("Enter a public media URL to analyze.".to_owned());
-            return Task::none();
-        }
-        self.media.busy = true;
-        self.media.error = None;
-        self.media.status = Some("Analyzing media with yt-dlp...".to_owned());
-        let cli = self.cli.clone();
-        if as_playlist {
-            Task::perform(
-                async move {
-                    let raw = cli
-                        .media_playlist(&url, None, true)
-                        .await
-                        .map_err(|e| e.to_string())?;
-                    serde_json::from_str::<PlaylistInfoDto>(&raw)
-                        .map(Box::new)
-                        .map_err(|e| e.to_string())
-                },
-                |r| Message::Media(Msg::PlaylistInspected(r)),
-            )
-        } else {
-            Task::perform(
-                async move {
-                    let raw = cli.media_inspect(&url).await.map_err(|e| e.to_string())?;
-                    serde_json::from_str::<MediaInfoDto>(&raw)
-                        .map(Box::new)
-                        .map_err(|e| e.to_string())
-                },
-                |r| Message::Media(Msg::Inspected(r)),
-            )
-        }
-    }
-
-    fn queue_selected_media(&mut self) -> Task<Message> {
-        let out_dir = self.settings.download_directory();
-        if out_dir.trim().is_empty() {
-            self.media.error =
-                Some("Set a default download directory in Settings before queueing.".to_owned());
-            return Task::none();
-        }
-        let specs: Vec<MediaAddSpec> = self
-            .media
-            .entries
-            .iter()
-            .filter(|e| e.selected)
-            .map(|e| MediaAddSpec {
-                url: e.public_url.clone(),
-                output_dir: out_dir.clone(),
-                quality: e.quality.clone(),
-                audio: e.audio.clone(),
-                subtitles: e.subtitles.clone(),
-                collision: e.collision.clone(),
-                package: e.package.clone(),
-                playlist: false,
-                confirm_large: false,
-            })
-            .collect();
-        if specs.is_empty() {
-            self.media.error = Some("Select at least one media entry to queue.".to_owned());
-            return Task::none();
-        }
-        self.media.busy = true;
-        let cli = self.cli.clone();
-        Task::perform(
-            async move {
-                let mut count = 0usize;
-                for spec in specs {
-                    cli.media_add(&spec).await.map_err(|e| e.to_string())?;
-                    count += 1;
-                }
-                Ok(count)
-            },
-            |r| Message::Media(Msg::Queued(r)),
-        )
-    }
-
-    pub(crate) fn media_grabber(&self) -> Element<'_, Message> {
-        let m = &self.media;
-        let mut bar = row![
-            text_input("Paste media or playlist URL (yt-dlp)", &m.url)
-                .on_input(|v| Message::Media(Msg::UrlChanged(v)))
-                .width(Fill),
-            button("Analyze Media")
-                .on_press_maybe((!m.busy).then_some(Message::Media(Msg::Analyze))),
-            button("Analyze Playlist")
-                .on_press_maybe((!m.busy).then_some(Message::Media(Msg::AnalyzePlaylist))),
-        ]
-        .spacing(8)
-        .align_y(Center);
-        if m.mixed_prompt {
-            bar = bar.push(text("Mixed video+playlist URL (default: single)").size(12));
-        }
-
-        let bulk_bar = row![
-            pick_list(QUALITY_OPTIONS, Some(m.bulk_quality.as_str()), |v| {
-                Message::Media(Msg::BulkQuality(v.to_owned()))
-            }),
-            pick_list(AUDIO_OPTIONS, Some(m.bulk_audio.as_str()), |v| {
-                Message::Media(Msg::BulkAudio(v.to_owned()))
-            }),
-            pick_list(COLLISION_OPTIONS, Some(m.bulk_collision.as_str()), |v| {
-                Message::Media(Msg::BulkCollision(v.to_owned()))
-            }),
-            text_input("Subtitles (e.g. en,de)", &m.bulk_subtitles)
-                .on_input(|v| Message::Media(Msg::BulkSubtitles(v)))
-                .width(150),
-            text_input("Package", &m.bulk_package)
-                .on_input(|v| Message::Media(Msg::BulkPackage(v)))
-                .width(140),
-            button("Apply to selected").on_press(Message::Media(Msg::ApplyBulk)),
-            button("Queue selected").on_press_maybe(
-                (!m.busy && !m.entries.is_empty()).then_some(Message::Media(Msg::QueueSelected))
-            ),
-            button("Clear").on_press(Message::Media(Msg::ClearEntries)),
-        ]
-        .spacing(8)
-        .align_y(Center)
-        .wrap();
-
-        let mut list = column![].spacing(6);
-        for (idx, entry) in m.entries.iter().enumerate() {
-            let author = entry.uploader.as_deref().unwrap_or(&entry.extractor);
-            let line = row![
-                checkbox(entry.selected).on_toggle(move |v| Message::Media(Msg::Toggle(idx, v))),
-                column![
-                    text(format!(
-                        "{} [{}]",
-                        entry.title,
-                        format_duration(entry.duration_secs)
-                    ))
-                    .size(14),
-                    text(format!("{author} • {}", entry.format_summary)).size(12),
-                ]
-                .width(Fill),
-                pick_list(QUALITY_OPTIONS, Some(entry.quality.as_str()), move |v| {
-                    Message::Media(Msg::SetQuality(idx, v.to_owned()))
-                }),
-                pick_list(AUDIO_OPTIONS, Some(entry.audio.as_str()), move |v| {
-                    Message::Media(Msg::SetAudio(idx, v.to_owned()))
-                }),
-            ]
-            .spacing(8)
-            .align_y(Center);
-            list = list.push(container(line).style(container::bordered_box).padding(8));
-        }
-
-        let mut panel = column![
-            text("Media Grabber (yt-dlp + FFmpeg)").size(16),
-            bar,
-            bulk_bar
-        ]
-        .spacing(8);
-        if let Some(status) = &m.status {
-            panel = panel.push(text(status).size(13));
-        }
-        if let Some(err) = &m.error {
-            panel = panel.push(
-                container(text(err).size(13))
-                    .style(container::danger)
-                    .padding(6),
-            );
-        }
-        panel = panel.push(scrollable(list).height(180));
-        container(panel)
-            .style(container::bordered_box)
-            .padding(12)
-            .width(Fill)
-            .into()
     }
 
     pub(crate) fn media_tools_panel(&self) -> Element<'_, Message> {
@@ -683,72 +205,9 @@ impl App {
     }
 }
 
-pub fn format_media_add_args(spec: &MediaAddSpec) -> Vec<String> {
-    let mut args = vec![
-        "media".to_owned(),
-        "add".to_owned(),
-        spec.url.clone(),
-        "--output-dir".to_owned(),
-        spec.output_dir.clone(),
-        "--quality".to_owned(),
-        spec.quality.clone(),
-        "--audio".to_owned(),
-        spec.audio.clone(),
-        "--collision".to_owned(),
-        spec.collision.clone(),
-        "--json".to_owned(),
-    ];
-    if !spec.subtitles.trim().is_empty() {
-        args.push("--subtitles".to_owned());
-        args.push(spec.subtitles.trim().to_owned());
-    }
-    if !spec.package.trim().is_empty() {
-        args.push("--package".to_owned());
-        args.push(spec.package.trim().to_owned());
-    }
-    if spec.playlist {
-        args.push("--playlist".to_owned());
-    }
-    if spec.confirm_large {
-        args.push("--confirm-large".to_owned());
-    }
-    args
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn mixed_url_and_bulk_edit_behavior() {
-        assert!(State::is_mixed_playlist_url(
-            "https://www.youtube.com/watch?v=abc&list=PL1"
-        ));
-        assert!(!State::is_mixed_playlist_url(
-            "https://www.youtube.com/watch?v=abc"
-        ));
-        let mut state = State::default();
-        state.apply_inspected(Ok(Box::new(MediaInfoDto {
-            extractor: "Synthetic".to_owned(),
-            media_id: "m1".to_owned(),
-            public_url: "https://example.org/m1".to_owned(),
-            title: "Clip".to_owned(),
-            uploader: Some("Author".to_owned()),
-            duration_secs: Some(95),
-            formats: vec![MediaFormatDto {
-                height: Some(1080),
-                filesize: Some(2 * 1024 * 1024),
-                filesize_approx: None,
-            }],
-        })));
-        assert_eq!(state.entries.len(), 1);
-        assert!(state.entries[0].format_summary.contains("1080p"));
-        state.bulk_quality = "720p".to_owned();
-        state.bulk_audio = "mp3_320".to_owned();
-        state.apply_bulk();
-        assert_eq!(state.entries[0].quality, "720p");
-        assert_eq!(state.entries[0].audio, "mp3_320");
-    }
 
     #[test]
     fn auto_analyze_tool_summary_and_queued_media_mapping() {
@@ -819,6 +278,85 @@ mod cli_integration_tests {
         thread,
     };
     use tempfile::TempDir;
+
+    #[derive(Clone, Debug, Deserialize)]
+    struct MediaInfoDto {
+        public_url: String,
+    }
+
+    struct MediaEntry {
+        public_url: String,
+        quality: String,
+        audio: String,
+    }
+
+    #[derive(Clone, Debug)]
+    struct MediaAddSpec {
+        url: String,
+        output_dir: String,
+        quality: String,
+        audio: String,
+        subtitles: String,
+        collision: String,
+        package: String,
+        playlist: bool,
+        confirm_large: bool,
+    }
+
+    fn entry_from_info(info: MediaInfoDto, default_quality: &str) -> MediaEntry {
+        MediaEntry {
+            public_url: info.public_url,
+            quality: default_quality.to_owned(),
+            audio: "original".to_owned(),
+        }
+    }
+
+    fn format_media_add_args(spec: &MediaAddSpec) -> Vec<String> {
+        let mut args = vec![
+            "media".to_owned(),
+            "add".to_owned(),
+            spec.url.clone(),
+            "--output-dir".to_owned(),
+            spec.output_dir.clone(),
+            "--quality".to_owned(),
+            spec.quality.clone(),
+            "--audio".to_owned(),
+            spec.audio.clone(),
+            "--collision".to_owned(),
+            spec.collision.clone(),
+            "--json".to_owned(),
+        ];
+        if !spec.subtitles.trim().is_empty() {
+            args.push("--subtitles".to_owned());
+            args.push(spec.subtitles.trim().to_owned());
+        }
+        if !spec.package.trim().is_empty() {
+            args.push("--package".to_owned());
+            args.push(spec.package.trim().to_owned());
+        }
+        if spec.playlist {
+            args.push("--playlist".to_owned());
+        }
+        if spec.confirm_large {
+            args.push("--confirm-large".to_owned());
+        }
+        args
+    }
+
+    async fn media_inspect(cli: &Cli, url: &str) -> Result<String, crate::cli::Error> {
+        cli.call(
+            &["media", "inspect", url, "--json"],
+            None,
+            crate::cli::Error::Grab,
+        )
+        .await
+    }
+
+    async fn media_add(cli: &Cli, spec: &MediaAddSpec) -> Result<String, crate::cli::Error> {
+        let owned = format_media_add_args(spec);
+        let refs: Vec<&str> = owned.iter().map(String::as_str).collect();
+        cli.call(&refs, None, crate::cli::Error::Promote).await
+    }
 
     fn spawn_synthetic_mp4_server(dir: &Path) -> Option<u16> {
         let src = dir.join("src.mp4");
@@ -907,13 +445,13 @@ mod cli_integration_tests {
                     .is_ok_and(|s| s.ytdlp.available && s.ffmpeg.available && s.ffprobe.available)
             );
             let url = format!("http://127.0.0.1:{port}/desktop-clip.mp4");
-            let inspect_raw = cli.media_inspect(&url).await;
+            let inspect_raw = media_inspect(&cli, &url).await;
             assert!(inspect_raw.is_ok());
             let Ok(inspect_raw) = inspect_raw else { return };
             let Ok(info) = serde_json::from_str::<MediaInfoDto>(&inspect_raw) else {
                 return;
             };
-            let entry = State::entry_from_info(info, "best");
+            let entry = entry_from_info(info, "best");
             let spec = MediaAddSpec {
                 url: entry.public_url,
                 output_dir: downloads.to_string_lossy().into_owned(),
@@ -925,7 +463,7 @@ mod cli_integration_tests {
                 playlist: false,
                 confirm_large: false,
             };
-            assert!(cli.media_add(&spec).await.is_ok());
+            assert!(media_add(&cli, &spec).await.is_ok());
             let listed_raw = cli.media_list().await;
             assert!(listed_raw.is_ok());
             let listed: Vec<QueuedMediaDto> =
@@ -1119,7 +657,7 @@ Connection: close
                 playlist: false,
                 confirm_large: false,
             };
-            assert!(cli.media_add(&spec).await.is_ok());
+            assert!(media_add(&cli, &spec).await.is_ok());
 
             assert!(
                 cli.queue_command(&["priority".to_owned(), "2".to_owned(), "3".to_owned()])

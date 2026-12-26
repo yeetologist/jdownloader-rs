@@ -1,3 +1,177 @@
+CyberfileCases policy domains=cyberfile.me,cyberfile.su rewrite.su=cyberfile.me resume=true chunks=1 maxFree=-1 content=https://www.cyberfile.su/AbCd/a%20b.bin fallback=a b.bin
+CyberfileCases pattern https://cyberfile.me/AbCd host=true crawler=false linkID=cyberfile.me://AbCd
+CyberfileCases pattern https://cyberfile.me/abcd host=true crawler=false linkID=cyberfile.me://abcd
+CyberfileCases pattern https://www.cyberfile.su/AbCd/name%20x.bin host=true crawler=false linkID=cyberfile.me://AbCd
+CyberfileCases pattern http://WWW.CYBERFILE.ME/AbCd host=true crawler=false linkID=cyberfile.me://AbCd
+CyberfileCases pattern https://cyberfile.me/AbCd/ host=false crawler=false linkID=cyberfile.me://AbCd
+CyberfileCases pattern https://cyberfile.me/folder/0123456789abcdef0123456789abcdef host=false crawler=true linkID=cyberfile.me://folder
+CyberfileCases pattern https://cyberfile.me/folder/0123456789ABCDEF0123456789ABCDEF host=false crawler=true linkID=cyberfile.me://folder
+CyberfileCases pattern https://cyberfile.me/folder/123 host=false crawler=true linkID=cyberfile.me://folder
+CyberfileCases pattern https://cyberfile.me/folder/123/My_Folder?sharekey=Key-1 host=false crawler=true linkID=cyberfile.me://folder
+CyberfileCases pattern https://cyberfile.me/shared/3abc-x_y host=false crawler=true linkID=cyberfile.me://shared
+CyberfileCases pattern https://cyberfile.su/shared/ABC host=false crawler=true linkID=cyberfile.me://shared
+CyberfileCases pattern https://cyberfile.me/account host=false crawler=false linkID=cyberfile.me://account
+CyberfileCases pattern https://cyberfile.me/accountx host=false crawler=false linkID=cyberfile.me://accountx
+CyberfileCases pattern https://cyberfile.me/Folder1 host=false crawler=false linkID=cyberfile.me://Folder1
+CyberfileCases pattern https://cyberfile.me/upgrade host=false crawler=false linkID=cyberfile.me://upgrade
+CyberfileCases pattern https://cyberfile.me/faq host=false crawler=false linkID=cyberfile.me://faq
+CyberfileCases pattern https://cyberfile.me/register host=false crawler=false linkID=cyberfile.me://register
+CyberfileCases pattern https://cyberfile.me/terms host=true crawler=false linkID=cyberfile.me://terms
+CyberfileCases pattern https://cyberfile.me/AbCd~i host=false crawler=false linkID=cyberfile.me://AbCd
+CyberfileCases pattern https://dl1.cyberfile.me/AbCd host=false crawler=false linkID=cyberfile.me://AbCd
+CyberfileCases pattern https://cyberfile.me.evil.test/AbCd host=false crawler=false linkID=cyberfile.me://AbCd
+CyberfileCases pattern https://cyberfile.me/a/b/c host=false crawler=false linkID=cyberfile.me://a
+CyberfileCases pattern https://cyberfile.me/Ab-Cd host=false crawler=false linkID=cyberfile.me://Ab
+CyberfileCases info Fil1 status=TRUE name=[NewYetiShare] Demo Video - Part One size=1500
+CyberfileCases info Fil2 status=TRUE name=[NewYetiShare] real_name.bin size=2048
+CyberfileCases info Del1 error=PluginException status=32 wait=-1 msg=null
+CyberfileCases info Gone error=PluginException status=32 wait=-1 msg=null
+CyberfileCases info Miss error=PluginException status=32 wait=-1 msg=null
+CyberfileCases info Wait status=TRUE name=Wait size=-1
+CyberfileCases info Priv status=TRUE name=Priv size=-1
+CyberfileCases download Fil1 fileId=9001 pwform=none pwflow= continue=https://dl1.cyberfile.me/Fil1/Demo_Video_-_Part_One.mp4?download_token=abababababababababababababababababababababababababababababababab trigger=false wait=null
+CyberfileCases download Trg1 fileId=9005 pwform=none pwflow= continue=null trigger=true wait=null
+CyberfileCases download Pw01 fileId=7001 pwform=/ajax/folder_password_process|folderId,folderPassword pwflow=wrong:false,s3cret:true, continue=https://dl1.cyberfile.me/Pw01/secret.bin?download_token=cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd trigger=false wait=null
+CyberfileCases page Cap1 captcha=true wait=null fileId=9003
+CyberfileCases page Wait1 captcha=false wait=30 fileId=9004
+CyberfileCases errors /?e=File+not+found check=PluginException status=32 wait=-1 msg=null last=PluginException status=4194304 wait=-1 msg=null offline=true
+CyberfileCases errors /?e=File+has+been+removed check=PluginException status=32 wait=-1 msg=null last=PluginException status=4194304 wait=-1 msg=null offline=true
+CyberfileCases errors /?e=You+must+wait+2+minutes+between+downloads check=PluginException status=4096 wait=122000 msg=Wait until new downloads can be started last=PluginException status=4194304 wait=-1 msg=null offline=true
+CyberfileCases errors /?e=You+must+wait+1+hour+10+minutes check=PluginException status=16 wait=4202000 msg=You must wait 1 hour 10 minutes last=PluginException status=4194304 wait=-1 msg=null offline=true
+CyberfileCases errors /?e=File+is+not+publicly+available check=AccountRequiredException status=256 wait=2 msg=File is not publicly available last=PluginException status=4194304 wait=-1 msg=null offline=true
+CyberfileCases errors /?e=You+have+reached+the+maximum+concurrent+downloads check=PluginException status=4096 wait=60000 msg=Max. simultan downloads limit reached, wait to start more downloads last=PluginException status=4194304 wait=-1 msg=null offline=true
+CyberfileCases errors /?e=Could+not+open+file+for+reading check=PluginException status=2048 wait=3600000 msg=Server error 'Could not open file for reading' last=PluginException status=4194304 wait=-1 msg=null offline=true
+CyberfileCases errors /?e=You+have+reached+the+maximum+permitted+downloads+in+the+last+24+hours check=PluginException status=16 wait=1800000 msg=You have reached the maximum permitted downloads in the last 24 hours last=PluginException status=4194304 wait=-1 msg=null offline=true
+CyberfileCases errors /?e=Something+odd check=PluginException status=2048 wait=300000 msg=Something odd last=PluginException status=4194304 wait=-1 msg=null offline=true
+CyberfileCases errors /register?f=abc check=AccountRequiredException status=256 wait=2 msg=null last=PluginException status=4194304 wait=-1 msg=null offline=true
+CyberfileCases errors /unknown check=PluginException status=2048 wait=1800000 msg=Server error 'Unknown user' last=PluginException status=131072 wait=-1 msg=unknown user offline=true
+CyberfileCases errors /down_for_maintenance check=PluginException status=4096 wait=1800000 msg=Maintenance Mode last=PluginException status=4194304 wait=-1 msg=null offline=true
+CyberfileCases errors /Fil1 check=none last=PluginException status=4194304 wait=-1 msg=null offline=false
+CyberfileCases code 403 PluginException status=2048 wait=300000 msg=Server error 403
+CyberfileCases code 404 PluginException status=2048 wait=300000 msg=Server error 404
+CyberfileCases code 416 PluginException status=2048 wait=120000 msg=Server error 416
+CyberfileCases code 429 PluginException status=4096 wait=300000 msg=Server error 429 too many requests
+CyberfileCases code 503 PluginException status=2048 wait=60000 msg=Server error 503 too many connections
+CyberfileCases crawl https://cyberfile.me/shared/ShareA #0 -> https://cyberfile.me/AbCd name=Intro & Notes.txt size=11 path=My Share & More pkg=My Share & More fileId=5001 pw=null
+CyberfileCases crawl https://cyberfile.me/shared/ShareA #1 -> https://cyberfile.me/abcd name=lower.bin size=22 path=My Share & More pkg=My Share & More fileId=5002 pw=null
+CyberfileCases crawl https://cyberfile.me/shared/ShareA #2 -> https://cyberfile.me/folder/0123456789abcdef0123456789abcdef name=null size=-1 path=null pkg=- fileId=null pw=null
+CyberfileCases crawl https://cyberfile.me/shared/ShareA #3 -> https://cyberfile.me/folder/fedcba9876543210fedcba9876543210 name=null size=-1 path=null pkg=- fileId=null pw=null
+CyberfileCases crawl https://cyberfile.me/shared/ShareA total=4 unanswered=0
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #0 -> https://cyberfile.me/S001 name=clip 001.mp4 size=1001 path=Season 1 pkg=Season 1 fileId=6001 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #1 -> https://cyberfile.me/S002 name=clip 002.mp4 size=1002 path=Season 1 pkg=Season 1 fileId=6002 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #2 -> https://cyberfile.me/S003 name=clip 003.mp4 size=1003 path=Season 1 pkg=Season 1 fileId=6003 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #3 -> https://cyberfile.me/S004 name=clip 004.mp4 size=1004 path=Season 1 pkg=Season 1 fileId=6004 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #4 -> https://cyberfile.me/S005 name=clip 005.mp4 size=1005 path=Season 1 pkg=Season 1 fileId=6005 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #5 -> https://cyberfile.me/S006 name=clip 006.mp4 size=1006 path=Season 1 pkg=Season 1 fileId=6006 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #6 -> https://cyberfile.me/S007 name=clip 007.mp4 size=1007 path=Season 1 pkg=Season 1 fileId=6007 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #7 -> https://cyberfile.me/S008 name=clip 008.mp4 size=1008 path=Season 1 pkg=Season 1 fileId=6008 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #8 -> https://cyberfile.me/S009 name=clip 009.mp4 size=1009 path=Season 1 pkg=Season 1 fileId=6009 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #9 -> https://cyberfile.me/S010 name=clip 010.mp4 size=1010 path=Season 1 pkg=Season 1 fileId=6010 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #10 -> https://cyberfile.me/S011 name=clip 011.mp4 size=1011 path=Season 1 pkg=Season 1 fileId=6011 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #11 -> https://cyberfile.me/S012 name=clip 012.mp4 size=1012 path=Season 1 pkg=Season 1 fileId=6012 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #12 -> https://cyberfile.me/S013 name=clip 013.mp4 size=1013 path=Season 1 pkg=Season 1 fileId=6013 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #13 -> https://cyberfile.me/S014 name=clip 014.mp4 size=1014 path=Season 1 pkg=Season 1 fileId=6014 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #14 -> https://cyberfile.me/S015 name=clip 015.mp4 size=1015 path=Season 1 pkg=Season 1 fileId=6015 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #15 -> https://cyberfile.me/S016 name=clip 016.mp4 size=1016 path=Season 1 pkg=Season 1 fileId=6016 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #16 -> https://cyberfile.me/S017 name=clip 017.mp4 size=1017 path=Season 1 pkg=Season 1 fileId=6017 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #17 -> https://cyberfile.me/S018 name=clip 018.mp4 size=1018 path=Season 1 pkg=Season 1 fileId=6018 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #18 -> https://cyberfile.me/S019 name=clip 019.mp4 size=1019 path=Season 1 pkg=Season 1 fileId=6019 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #19 -> https://cyberfile.me/S020 name=clip 020.mp4 size=1020 path=Season 1 pkg=Season 1 fileId=6020 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #20 -> https://cyberfile.me/S021 name=clip 021.mp4 size=1021 path=Season 1 pkg=Season 1 fileId=6021 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #21 -> https://cyberfile.me/S022 name=clip 022.mp4 size=1022 path=Season 1 pkg=Season 1 fileId=6022 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #22 -> https://cyberfile.me/S023 name=clip 023.mp4 size=1023 path=Season 1 pkg=Season 1 fileId=6023 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #23 -> https://cyberfile.me/S024 name=clip 024.mp4 size=1024 path=Season 1 pkg=Season 1 fileId=6024 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #24 -> https://cyberfile.me/S025 name=clip 025.mp4 size=1025 path=Season 1 pkg=Season 1 fileId=6025 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #25 -> https://cyberfile.me/S026 name=clip 026.mp4 size=1026 path=Season 1 pkg=Season 1 fileId=6026 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #26 -> https://cyberfile.me/S027 name=clip 027.mp4 size=1027 path=Season 1 pkg=Season 1 fileId=6027 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #27 -> https://cyberfile.me/S028 name=clip 028.mp4 size=1028 path=Season 1 pkg=Season 1 fileId=6028 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #28 -> https://cyberfile.me/S029 name=clip 029.mp4 size=1029 path=Season 1 pkg=Season 1 fileId=6029 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #29 -> https://cyberfile.me/S030 name=clip 030.mp4 size=1030 path=Season 1 pkg=Season 1 fileId=6030 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #30 -> https://cyberfile.me/S031 name=clip 031.mp4 size=1031 path=Season 1 pkg=Season 1 fileId=6031 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #31 -> https://cyberfile.me/S032 name=clip 032.mp4 size=1032 path=Season 1 pkg=Season 1 fileId=6032 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #32 -> https://cyberfile.me/S033 name=clip 033.mp4 size=1033 path=Season 1 pkg=Season 1 fileId=6033 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #33 -> https://cyberfile.me/S034 name=clip 034.mp4 size=1034 path=Season 1 pkg=Season 1 fileId=6034 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #34 -> https://cyberfile.me/S035 name=clip 035.mp4 size=1035 path=Season 1 pkg=Season 1 fileId=6035 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #35 -> https://cyberfile.me/S036 name=clip 036.mp4 size=1036 path=Season 1 pkg=Season 1 fileId=6036 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #36 -> https://cyberfile.me/S037 name=clip 037.mp4 size=1037 path=Season 1 pkg=Season 1 fileId=6037 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #37 -> https://cyberfile.me/S038 name=clip 038.mp4 size=1038 path=Season 1 pkg=Season 1 fileId=6038 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #38 -> https://cyberfile.me/S039 name=clip 039.mp4 size=1039 path=Season 1 pkg=Season 1 fileId=6039 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #39 -> https://cyberfile.me/S040 name=clip 040.mp4 size=1040 path=Season 1 pkg=Season 1 fileId=6040 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #40 -> https://cyberfile.me/S041 name=clip 041.mp4 size=1041 path=Season 1 pkg=Season 1 fileId=6041 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #41 -> https://cyberfile.me/S042 name=clip 042.mp4 size=1042 path=Season 1 pkg=Season 1 fileId=6042 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #42 -> https://cyberfile.me/S043 name=clip 043.mp4 size=1043 path=Season 1 pkg=Season 1 fileId=6043 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #43 -> https://cyberfile.me/S044 name=clip 044.mp4 size=1044 path=Season 1 pkg=Season 1 fileId=6044 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #44 -> https://cyberfile.me/S045 name=clip 045.mp4 size=1045 path=Season 1 pkg=Season 1 fileId=6045 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #45 -> https://cyberfile.me/S046 name=clip 046.mp4 size=1046 path=Season 1 pkg=Season 1 fileId=6046 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #46 -> https://cyberfile.me/S047 name=clip 047.mp4 size=1047 path=Season 1 pkg=Season 1 fileId=6047 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #47 -> https://cyberfile.me/S048 name=clip 048.mp4 size=1048 path=Season 1 pkg=Season 1 fileId=6048 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #48 -> https://cyberfile.me/S049 name=clip 049.mp4 size=1049 path=Season 1 pkg=Season 1 fileId=6049 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #49 -> https://cyberfile.me/S050 name=clip 050.mp4 size=1050 path=Season 1 pkg=Season 1 fileId=6050 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #50 -> https://cyberfile.me/S051 name=clip 051.mp4 size=1051 path=Season 1 pkg=Season 1 fileId=6051 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #51 -> https://cyberfile.me/S052 name=clip 052.mp4 size=1052 path=Season 1 pkg=Season 1 fileId=6052 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #52 -> https://cyberfile.me/S053 name=clip 053.mp4 size=1053 path=Season 1 pkg=Season 1 fileId=6053 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #53 -> https://cyberfile.me/S054 name=clip 054.mp4 size=1054 path=Season 1 pkg=Season 1 fileId=6054 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #54 -> https://cyberfile.me/S055 name=clip 055.mp4 size=1055 path=Season 1 pkg=Season 1 fileId=6055 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #55 -> https://cyberfile.me/S056 name=clip 056.mp4 size=1056 path=Season 1 pkg=Season 1 fileId=6056 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #56 -> https://cyberfile.me/S057 name=clip 057.mp4 size=1057 path=Season 1 pkg=Season 1 fileId=6057 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #57 -> https://cyberfile.me/S058 name=clip 058.mp4 size=1058 path=Season 1 pkg=Season 1 fileId=6058 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #58 -> https://cyberfile.me/S059 name=clip 059.mp4 size=1059 path=Season 1 pkg=Season 1 fileId=6059 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #59 -> https://cyberfile.me/S060 name=clip 060.mp4 size=1060 path=Season 1 pkg=Season 1 fileId=6060 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #60 -> https://cyberfile.me/S061 name=clip 061.mp4 size=1061 path=Season 1 pkg=Season 1 fileId=6061 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #61 -> https://cyberfile.me/S062 name=clip 062.mp4 size=1062 path=Season 1 pkg=Season 1 fileId=6062 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #62 -> https://cyberfile.me/S063 name=clip 063.mp4 size=1063 path=Season 1 pkg=Season 1 fileId=6063 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #63 -> https://cyberfile.me/S064 name=clip 064.mp4 size=1064 path=Season 1 pkg=Season 1 fileId=6064 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #64 -> https://cyberfile.me/S065 name=clip 065.mp4 size=1065 path=Season 1 pkg=Season 1 fileId=6065 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #65 -> https://cyberfile.me/S066 name=clip 066.mp4 size=1066 path=Season 1 pkg=Season 1 fileId=6066 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #66 -> https://cyberfile.me/S067 name=clip 067.mp4 size=1067 path=Season 1 pkg=Season 1 fileId=6067 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #67 -> https://cyberfile.me/S068 name=clip 068.mp4 size=1068 path=Season 1 pkg=Season 1 fileId=6068 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #68 -> https://cyberfile.me/S069 name=clip 069.mp4 size=1069 path=Season 1 pkg=Season 1 fileId=6069 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #69 -> https://cyberfile.me/S070 name=clip 070.mp4 size=1070 path=Season 1 pkg=Season 1 fileId=6070 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #70 -> https://cyberfile.me/S071 name=clip 071.mp4 size=1071 path=Season 1 pkg=Season 1 fileId=6071 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #71 -> https://cyberfile.me/S072 name=clip 072.mp4 size=1072 path=Season 1 pkg=Season 1 fileId=6072 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #72 -> https://cyberfile.me/S073 name=clip 073.mp4 size=1073 path=Season 1 pkg=Season 1 fileId=6073 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #73 -> https://cyberfile.me/S074 name=clip 074.mp4 size=1074 path=Season 1 pkg=Season 1 fileId=6074 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #74 -> https://cyberfile.me/S075 name=clip 075.mp4 size=1075 path=Season 1 pkg=Season 1 fileId=6075 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #75 -> https://cyberfile.me/S076 name=clip 076.mp4 size=1076 path=Season 1 pkg=Season 1 fileId=6076 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #76 -> https://cyberfile.me/S077 name=clip 077.mp4 size=1077 path=Season 1 pkg=Season 1 fileId=6077 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #77 -> https://cyberfile.me/S078 name=clip 078.mp4 size=1078 path=Season 1 pkg=Season 1 fileId=6078 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #78 -> https://cyberfile.me/S079 name=clip 079.mp4 size=1079 path=Season 1 pkg=Season 1 fileId=6079 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #79 -> https://cyberfile.me/S080 name=clip 080.mp4 size=1080 path=Season 1 pkg=Season 1 fileId=6080 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #80 -> https://cyberfile.me/S081 name=clip 081.mp4 size=1081 path=Season 1 pkg=Season 1 fileId=6081 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #81 -> https://cyberfile.me/S082 name=clip 082.mp4 size=1082 path=Season 1 pkg=Season 1 fileId=6082 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #82 -> https://cyberfile.me/S083 name=clip 083.mp4 size=1083 path=Season 1 pkg=Season 1 fileId=6083 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #83 -> https://cyberfile.me/S084 name=clip 084.mp4 size=1084 path=Season 1 pkg=Season 1 fileId=6084 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #84 -> https://cyberfile.me/S085 name=clip 085.mp4 size=1085 path=Season 1 pkg=Season 1 fileId=6085 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #85 -> https://cyberfile.me/S086 name=clip 086.mp4 size=1086 path=Season 1 pkg=Season 1 fileId=6086 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #86 -> https://cyberfile.me/S087 name=clip 087.mp4 size=1087 path=Season 1 pkg=Season 1 fileId=6087 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #87 -> https://cyberfile.me/S088 name=clip 088.mp4 size=1088 path=Season 1 pkg=Season 1 fileId=6088 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #88 -> https://cyberfile.me/S089 name=clip 089.mp4 size=1089 path=Season 1 pkg=Season 1 fileId=6089 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #89 -> https://cyberfile.me/S090 name=clip 090.mp4 size=1090 path=Season 1 pkg=Season 1 fileId=6090 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #90 -> https://cyberfile.me/S091 name=clip 091.mp4 size=1091 path=Season 1 pkg=Season 1 fileId=6091 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #91 -> https://cyberfile.me/S092 name=clip 092.mp4 size=1092 path=Season 1 pkg=Season 1 fileId=6092 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #92 -> https://cyberfile.me/S093 name=clip 093.mp4 size=1093 path=Season 1 pkg=Season 1 fileId=6093 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #93 -> https://cyberfile.me/S094 name=clip 094.mp4 size=1094 path=Season 1 pkg=Season 1 fileId=6094 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #94 -> https://cyberfile.me/S095 name=clip 095.mp4 size=1095 path=Season 1 pkg=Season 1 fileId=6095 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #95 -> https://cyberfile.me/S096 name=clip 096.mp4 size=1096 path=Season 1 pkg=Season 1 fileId=6096 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #96 -> https://cyberfile.me/S097 name=clip 097.mp4 size=1097 path=Season 1 pkg=Season 1 fileId=6097 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #97 -> https://cyberfile.me/S098 name=clip 098.mp4 size=1098 path=Season 1 pkg=Season 1 fileId=6098 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #98 -> https://cyberfile.me/S099 name=clip 099.mp4 size=1099 path=Season 1 pkg=Season 1 fileId=6099 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #99 -> https://cyberfile.me/S100 name=clip 100.mp4 size=1100 path=Season 1 pkg=Season 1 fileId=6100 pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef #100 -> https://cyberfile.me/folder/0123456789abcdef0123456789abcdef name=null size=-1 path=null pkg=- fileId=null pw=null
+CyberfileCases crawl https://cyberfile.me/folder/0123456789abcdef0123456789abcdef total=101 unanswered=0
+CyberfileCases crawl https://cyberfile.me/folder/00000000000000000000000000000000 error=DecrypterRetryException reason=EMPTY_FOLDER msg=null unanswered=0
+CyberfileCases crawl https://cyberfile.me/folder/fedcba9876543210fedcba9876543210 pw=wrong|s3cret #0 -> https://cyberfile.me/Pw01 name=secret.bin size=33 path=Locked pkg=Locked fileId=7001 pw=s3cret
+CyberfileCases crawl https://cyberfile.me/folder/fedcba9876543210fedcba9876543210 pw=wrong|s3cret total=1 unanswered=0
+CyberfileCases crawl https://cyberfile.me/folder/fedcba9876543210fedcba9876543210 pw=a|b|c error=DecrypterException msg=Wrong password unanswered=0
+CyberfileCases crawl https://cyberfile.me/folder/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa error=PluginException status=32 wait=-1 msg=null unanswered=0
+CyberfileCases crawl https://cyberfile.me/folder/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb error=AccountRequiredException status=256 wait=2 msg=null unanswered=0
+CyberfileCases crawl https://cyberfile.me/folder/cccccccccccccccccccccccccccccccc error=PluginException status=32 wait=-1 msg=null unanswered=0
+CyberfileCases crawl https://cyberfile.me/folder/123/My_Folder?sharekey=Key-1 #0 -> https://cyberfile.me/Lg01/old_one.bin name=old one.bin size=1500 path=null pkg=Legacy & Old fileId=null pw=null
+CyberfileCases crawl https://cyberfile.me/folder/123/My_Folder?sharekey=Key-1 #1 -> https://cyberfile.me/Lg02 name=Lg02.bin size=10 path=null pkg=Legacy & Old fileId=null pw=null
+CyberfileCases crawl https://cyberfile.me/folder/123/My_Folder?sharekey=Key-1 total=2 unanswered=0
+CyberfileCases crawl https://cyberfile.me/folder/125 error=DecrypterRetryException reason=EMPTY_FOLDER msg=null unanswered=0
+CyberfileCases crawl https://cyberfile.me/folder/126 pw=x|y|z error=DecrypterException msg=Wrong password unanswered=0
+CyberfileCases crawl https://cyberfile.me/shared/Gone error=PluginException status=32 wait=-1 msg=null unanswered=0
 FilesterCases policy domains=filester.me,filester.si,filester.sh,filester.gg linkID=filester.me://Abc1234 resume=true chunks=-4 maxFree=2147483647
 FilesterCases info Abc1234 status=TRUE name=demo.bin size=2500 sha256=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 FilesterCases info Missing1 error=PluginException:null
@@ -20,3 +194,165 @@ PixeldrainCases crawl https://pixeldrain.com/l/MissingList error=PluginException
 PixeldrainCases crawl https://pixeldrain.com/d/Dir12345 -> https://pixeldrain.com/api/filesystem/Dir12345/one.bin name=one.bin size=300 sha256=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa path=RootName pkg=RootName content=null
 PixeldrainCases crawl https://pixeldrain.com/d/Dir12345 -> https://pixeldrain.com/d/Dir12345/sub name=null size=-1 sha256=null path=null pkg=- content=null
 PixeldrainCases crawl https://pixeldrain.com/d/Dir12345/solo.bin -> https://pixeldrain.com/api/filesystem/Dir12345/solo.bin name=solo.bin size=400 sha256=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb path=RootName pkg=RootName content=null
+VideoCases policy kvs-demo.com resume=true chunks=-2 max=2147483647 id=kvs-demo.com://422
+VideoCases policy streamcash.to resume=true chunks=0 max=2147483647 id=streamcash.to://AbCd123456
+VideoCases policy dood.re resume=true chunks=-2 max=10 id=dood.re://abc123def456
+VideoCases pattern 0 kvs-demo.com match=true id=kvs-demo.com://422
+VideoCases pattern 1 kvs-demo.com match=true id=kvs-demo.com://422
+VideoCases pattern 2 kvs-demo.com match=true id=kvs-demo.com://422
+VideoCases pattern 3 kvs-demo.com match=true id=kvs-demo.com://422
+VideoCases pattern 4 kvs-demo.com match=true id=https://kvs-demo.com/videos/only-slug/
+VideoCases pattern 5 kvs-demo.com match=false id=-
+VideoCases pattern 6 kvs-demo.com match=false id=-
+VideoCases pattern 7 streamcash.to match=true id=streamcash.to://AbCd123456
+VideoCases pattern 8 streamcash.to match=true id=streamcash.to://AbCd123456
+VideoCases pattern 9 streamcash.to match=false id=-
+VideoCases pattern 10 streamcash.to match=false id=-
+VideoCases pattern 11 streamcash.to match=false id=-
+VideoCases pattern 12 dood.re match=true id=dood.re://abc123def456
+VideoCases pattern 13 dood.re match=true id=dood.re://abc123def456
+VideoCases pattern 14 dood.re match=false id=-
+VideoCases pattern 15 dood.re match=false id=-
+VideoCases pattern 16 dood.re match=false id=-
+VideoCases kvs crypted_singular status=TRUE name=crypted demo.mp4 size=4096 dl=/get_file/1/26542e1649cab700df3789edb3fac1858888/0/422/422_720p.mp4/
+VideoCases kvs crypted_plural status=TRUE name=crypted demo.mp4 size=4096 dl=/get_file/1/26542e1649cab700df3789edb3fac1858888/0/422/422_720p.mp4/
+VideoCases kvs plain status=TRUE name=plain demo.mp4 size=4096 dl=/get_file/1/plainhash/0/501/501_1080p.mp4/
+VideoCases kvs trailer status=TRUE name=trailer demo.mp4 size=-1 dl=/get_file/1/trailerhash/0/502/502_premium_trailer.mp4/
+VideoCases kvs embed status=TRUE name=Plain Demo.mp4 size=-1 dl=/get_file/1/plainhash/0/501/501_480p.mp4/
+VideoCases kvs private status=TRUE name=private clip.mp4 size=-1 dl=-
+VideoCases kvs gone_dmca ERR:32:-1
+VideoCases kvs gone_404 ERR:32:-1
+VideoCases streamcash watch status=TRUE name=Sample & Clip.mp4 hls=/hls/AbCd123456/index.m3u8
+VideoCases streamcash embed status=TRUE name=Sample & Clip.mp4 hls=/hls/AbCd123456/index.m3u8
+VideoCases streamcash mp4title status=TRUE name=AlreadyNamed.mp4 hls=/hls/Mp4Title12/index.m3u8
+VideoCases streamcash processing status=TRUE name=x hls=-
+VideoCases streamcash nosrc status=TRUE name=No Stream Yet.mp4 hls=-
+VideoCases streamcash missing ERR:32:-1
+VideoCases streamcash processing_dl ERR:2048:300000
+VideoCases streamcash nosrc_dl ERR:4194304:-1
+VideoCases dood embed status=TRUE name=Dood Sample.mp4 size=-1
+VideoCases dood download status=TRUE name=Dood Sample.mp4 size=12500000
+VideoCases dood offline_iframe ERR:32:-1
+VideoCases dood offline_title ERR:32:-1
+VideoCases dood turnstile status=TRUE name=Guarded Clip.mp4 size=-1
+VideoCases dood turnstile_dl ERR:131072:-1
+XfsCases policy uploadrar.com domains=uploadrar.com,uploadrar.net,cloud.getpczone.com rewrite=null resume=true chunks=0 maxFree=-1 content=https://www.uploadrar.com/urfile000001/a%20b.rar.html fallback=a b.rar linkID=uploadrar.com://urfile000001
+XfsCases policy katfile.com domains=katfile.com,katfile.co,katfile.biz,katfile.space,katfile.ws,katfile.vip,katfile.online,katfile.cloud rewrite=katfile.com resume=false chunks=1 maxFree=1 content=https://katfile.biz/kffile000001 fallback=kffile000001 linkID=katfile.com://kffile000001
+XfsCases policy lulustream.com domains=lulustream.com,luluvdo.com,luluvid.com,lulu.st,tnmr.org,lulu0.ovh,luluvdoo.com,cdn1.site,lulust.com,luluvido.com,lplaygo.com,luplaylu.com rewrite=null resume=true chunks=0 maxFree=-1 content=https://lulustream.com/lufile000001 fallback=lufile000001.mp4 linkID=lulustream.com://lufile000001
+XfsCases pattern https://uploadrar.com/urfile000001 host=uploadrar.com crawler=none linkID=uploadrar.com://urfile000001
+XfsCases pattern http://www.uploadrar.com/urfile000001/synthetic-archive.rar.html host=uploadrar.com crawler=none linkID=uploadrar.com://urfile000001
+XfsCases pattern https://uploadrar.net/urfile000001 host=uploadrar.com crawler=none linkID=uploadrar.com://urfile000001
+XfsCases pattern https://cloud.getpczone.com/urfile000001 host=uploadrar.com crawler=none linkID=uploadrar.com://urfile000001
+XfsCases pattern https://uploadrar.com/d/ab12c host=uploadrar.com crawler=none linkID=uploadrar.com://ab12c
+XfsCases pattern https://uploadrar.com/d/urfile000001 host=uploadrar.com crawler=none linkID=uploadrar.com://urfile000001
+XfsCases pattern https://uploadrar.com/e/urfile000001 host=uploadrar.com crawler=none linkID=uploadrar.com://urfile000001
+XfsCases pattern https://uploadrar.com/embed-urfile000001.html host=uploadrar.com crawler=none linkID=uploadrar.com://urfile000001
+XfsCases pattern https://uploadrar.com/file/urfile000001 host=none crawler=none linkID=null
+XfsCases pattern https://uploadrar.com/URFILE000001 host=uploadrar.com crawler=none linkID=uploadrar.com://URFILE000001
+XfsCases pattern https://uploadrar.com/urfile00000 host=none crawler=none linkID=null
+XfsCases pattern https://uploadrar.com/urfile0000012 host=none crawler=none linkID=null
+XfsCases pattern https://uploadrar.com/urfile000001?x=1 host=none crawler=none linkID=null
+XfsCases pattern https://uploadrar.com/urfile000001/a/b.rar host=uploadrar.com crawler=none linkID=uploadrar.com://urfile000001
+XfsCases pattern https://uploadrar.com/users/someone host=none crawler=none linkID=null
+XfsCases pattern https://dl1.uploadrar.com/urfile000001 host=none crawler=none linkID=null
+XfsCases pattern https://uploadrar.com.evil.test/urfile000001 host=none crawler=none linkID=null
+XfsCases pattern https://uploadrar.com:8443/urfile000001 host=uploadrar.com crawler=none linkID=uploadrar.com://urfile000001
+XfsCases pattern https://katfile.com/kffile000001 host=katfile.com crawler=none linkID=katfile.com://kffile000001
+XfsCases pattern https://katfile.biz/kffile000001/name.7z.html host=katfile.com crawler=none linkID=katfile.com://kffile000001
+XfsCases pattern https://www.katfile.ws/kffile000001 host=katfile.com crawler=none linkID=katfile.com://kffile000001
+XfsCases pattern https://katfile.co/e/kffile000001 host=katfile.com crawler=none linkID=katfile.com://kffile000001
+XfsCases pattern https://katfile.com/users/synthuser host=none crawler=katfile.com linkID=null
+XfsCases pattern https://katfile.com/users/synthuser/77/Sub_Pack host=none crawler=katfile.com linkID=null
+XfsCases pattern https://katfile.biz/users/synthuser host=none crawler=none linkID=null
+XfsCases pattern https://katfile.cloud/users/synthuser host=none crawler=katfile.cloud linkID=null
+XfsCases pattern https://katfile.com/folder/123/Name host=none crawler=katfile.com linkID=null
+XfsCases pattern https://katfile.com/folder/abc123/ host=none crawler=katfile.com linkID=null
+XfsCases pattern https://katfile.com/f/0123456789abcdef0123456789abcdef host=none crawler=katfile.com linkID=null
+XfsCases pattern https://katfile.com/users/synth.user host=none crawler=none linkID=null
+XfsCases pattern https://katfile.com/users/synthuser?x=1 host=none crawler=none linkID=null
+XfsCases pattern https://lulustream.com/lufile000001 host=lulustream.com crawler=none linkID=lulustream.com://lufile000001
+XfsCases pattern https://luluvdo.com/e/lufile000001 host=lulustream.com crawler=none linkID=lulustream.com://lufile000001
+XfsCases pattern https://lulustream.com/embed/lufile000001 host=lulustream.com crawler=none linkID=lulustream.com://lufile000001
+XfsCases pattern https://lulustream.com/embed-lufile000001 host=lulustream.com crawler=none linkID=lulustream.com://lufile000001
+XfsCases pattern https://lulustream.com/embed-lufile000001.html host=none crawler=none linkID=null
+XfsCases pattern https://lulustream.com/d/lufile000001 host=lulustream.com crawler=none linkID=lulustream.com://lufile000001
+XfsCases pattern https://lulu.st/lufile000001 host=lulustream.com crawler=none linkID=lulustream.com://lufile000001
+XfsCases pattern https://lulustream.com/lufile000001/clip.html host=lulustream.com crawler=none linkID=lulustream.com://lufile000001
+XfsCases pattern https://lulustream.com/lufile000001/a/b host=none crawler=none linkID=null
+XfsCases pattern https://lulustream.com/d/AbC12 host=lulustream.com crawler=none linkID=lulustream.com://AbC12
+XfsCases info uploadrar.com/urfile000001 status=TRUE name=synthetic-archive.rar size=1572864 linkID=uploadrar.com://urfile000001
+XfsCases info uploadrar.com/urgone000002 error=PluginException status=32 wait=-1 msg=null
+XfsCases info uploadrar.com/urprem000006 status=TRUE name=premium-only.zip size=-1 linkID=uploadrar.com://urprem000006
+XfsCases info uploadrar.com/urmain000007 status=TRUE name=urmain000007 size=-1 linkID=uploadrar.com://urmain000007
+XfsCases info uploadrar.com/d/ab12c status=TRUE name=urfile000001 size=-1 linkID=uploadrar.com://urfile000001
+XfsCases info katfile.com/kffile000001 status=TRUE name=kat-synthetic.7z size=2621440 linkID=katfile.com://kffile000001
+XfsCases info katfile.com/kfgone000002 error=PluginException status=32 wait=-1 msg=null
+XfsCases info katfile.com/kfprem000003 status=TRUE name=premium-kat.bin size=-1 linkID=katfile.com://kfprem000003
+XfsCases info katfile.com/kfchal000005 status=TRUE name=kfchal000005 size=-1 linkID=katfile.com://kfchal000005
+XfsCases info lulustream.com/lufile000001 status=TRUE name=Synthetic Clip.mp4 size=-1 linkID=lulustream.com://lufile000001
+XfsCases info lulustream.com/lugone000002 error=PluginException status=32 wait=-1 msg=null
+XfsCases info lulustream.com/lunova000003 status=TRUE name=Stream Only.mp4 size=-1 linkID=lulustream.com://lunova000003
+XfsCases flow uploadrar.com/urfile000001 name=synthetic-archive.rar dl0=null form1=op=download1&usr_login=&id=urfile000001&fname=synthetic-archive.rar&referer=&method_free=Free+Download|action= wait1=null form2=op=download2&id=urfile000001&rand=r4nd0msynth&referer=&method_free=Free+Download&method_premium=&adblock_detected=0&null=|action= password=false recaptcha=false wait2=3 dl=https://s1.uploadrar.com/d/k7synth0000a1/synthetic-archive.rar
+XfsCases flow uploadrar.com/urwait000003 name=waiting-file.zip dl0=null form1=op=download1&usr_login=&id=urwait000003&fname=waiting-file.zip&referer=&method_free=Free+Download|action= wait1=null error=PluginException status=16 wait=3904000 msg=Download limit reached or wait until next download can be started
+XfsCases flow uploadrar.com/urpass000004 name=locked-file.zip dl0=null form1=op=download1&usr_login=&id=urpass000004&fname=locked-file.zip&referer=&method_free=Free+Download|action= wait1=null form2=op=download2&id=urpass000004&rand=pw&method_free=Free+Download&password=null&null=|action= password=true recaptcha=false wait2=null dl=null
+XfsCases flow uploadrar.com/urcapt000005 name=captcha-file.zip dl0=null form1=op=download1&usr_login=&id=urcapt000005&fname=captcha-file.zip&referer=&method_free=Free+Download|action= wait1=null form2=op=download2&id=urcapt000005&rand=cp&method_free=Free+Download&null=|action= password=false recaptcha=true wait2=null dl=null
+XfsCases flow katfile.com/kffile000001 name=kat-synthetic.7z dl0=null form1=op=download1&usr_login=&id=kffile000001&fname=kat-synthetic.7z&referer=&method_free=1|action=https://SITE/kffile000001 wait1=5 form2=op=download2&id=kffile000001&rand=k4tsynth&referer=&method_free=1&method_premium=&null=&device_id=UUID|action= password=false recaptcha=false wait2=2 dl=https://s2.katfile.com/d/kfsynthabc01/kat-synthetic.7z
+XfsCases flow katfile.com/kflimt000004 name=kflimt000004 dl0=null form1=op=download1&usr_login=&id=kflimt000004&fname=limited-kat.bin&referer=&method_free=1|action=https://SITE/kflimt000004 wait1=5 error=PluginException status=16 wait=900000 msg=You have reached the maximum limit 20 files in 24 hours
+XfsCases flow lulustream.com/lufile000001 name=Synthetic Clip.mp4 dl0=null variantSize=null official=https://s3.lulustream.com/d/lusynthvid01/Synthetic_Clip_o.mp4
+XfsCases flow lulustream.com/lunova000003 name=Stream Only.mp4 dl0=null variantSize=null official=null
+XfsCases errors 0 uploadrar.com={check=PluginException status=16 wait=131000 msg=Download limit reached or wait until next download can be started; last=PluginException status=131072 wait=-1 msg=You have to wait 2 minutes, 10 seconds till next download; offline=false; wait=null; password=false} katfile.com={check=PluginException status=16 wait=131000 msg=Download limit reached or wait until next download can be started; last=PluginException status=131072 wait=-1 msg=You have to wait 2 minutes, 10 seconds till next download; offline=false; wait=null; password=false} lulustream.com={check=PluginException status=16 wait=131000 msg=Download limit reached or wait until next download can be started; last=PluginException status=131072 wait=-1 msg=You have to wait 2 minutes, 10 seconds till next download; offline=false; wait=null; password=false}
+XfsCases errors 1 uploadrar.com={check=PluginException status=16 wait=10801000 msg=Download limit reached or wait until next download can be started; last=PluginException status=131072 wait=-1 msg=<b>You have reached the download-limit: 3 hours</b>; offline=false; wait=null; password=false} katfile.com={check=PluginException status=16 wait=10801000 msg=Download limit reached or wait until next download can be started; last=PluginException status=131072 wait=-1 msg=<b>You have reached the download-limit: 3 hours</b>; offline=false; wait=null; password=false} lulustream.com={check=PluginException status=16 wait=10801000 msg=Download limit reached or wait until next download can be started; last=PluginException status=131072 wait=-1 msg=<b>You have reached the download-limit: 3 hours</b>; offline=false; wait=null; password=false}
+XfsCases errors 2 uploadrar.com={check=PluginException status=16 wait=46000 msg=Download limit reached or wait until next download can be started; last=PluginException status=131072 wait=-1 msg=<p>Download limit reached. Please wait 45 seconds before your next download</p>; offline=false; wait=null; password=false} katfile.com={check=PluginException status=16 wait=46000 msg=Download limit reached or wait until next download can be started; last=PluginException status=131072 wait=-1 msg=<p>Download limit reached. Please wait 45 seconds before your next download</p>; offline=false; wait=null; password=false} lulustream.com={check=PluginException status=16 wait=46000 msg=Download limit reached or wait until next download can be started; last=PluginException status=131072 wait=-1 msg=<p>Download limit reached. Please wait 45 seconds before your next download</p>; offline=false; wait=null; password=false}
+XfsCases errors 3 uploadrar.com={check=PluginException status=16 wait=900000 msg=You have reached the maximum limit 20 files in 24 hours; last=PluginException status=131072 wait=-1 msg=You have reached the maximum limit 20 files in 24 hours; offline=false; wait=null; password=false} katfile.com={check=PluginException status=16 wait=900000 msg=You have reached the maximum limit 20 files in 24 hours; last=PluginException status=131072 wait=-1 msg=You have reached the maximum limit 20 files in 24 hours; offline=false; wait=null; password=false} lulustream.com={check=PluginException status=16 wait=900000 msg=You have reached the maximum limit 20 files in 24 hours; last=PluginException status=131072 wait=-1 msg=You have reached the maximum limit 20 files in 24 hours; offline=false; wait=null; password=false}
+XfsCases errors 4 uploadrar.com={check=PluginException status=16 wait=300000 msg=You're using all download slots for IP...; last=PluginException status=131072 wait=-1 msg=<p>You're using all download slots for IP 192.0.2.1</p>; offline=false; wait=null; password=false} katfile.com={check=PluginException status=16 wait=300000 msg=You're using all download slots for IP...; last=PluginException status=131072 wait=-1 msg=<p>You're using all download slots for IP 192.0.2.1</p>; offline=false; wait=null; password=false} lulustream.com={check=PluginException status=16 wait=300000 msg=You're using all download slots for IP...; last=PluginException status=131072 wait=-1 msg=<p>You're using all download slots for IP 192.0.2.1</p>; offline=false; wait=null; password=false}
+XfsCases errors 5 uploadrar.com={check=PluginException status=2048 wait=600000 msg=Server error 'Error happened when generating Download Link'; last=PluginException status=131072 wait=-1 msg=<p>Error happened when generating Download Link</p>; offline=false; wait=null; password=false} katfile.com={check=PluginException status=2048 wait=600000 msg=Server error 'Error happened when generating Download Link'; last=PluginException status=131072 wait=-1 msg=<p>Error happened when generating Download Link</p>; offline=false; wait=null; password=false} lulustream.com={check=PluginException status=2048 wait=600000 msg=Server error 'Error happened when generating Download Link'; last=PluginException status=131072 wait=-1 msg=<p>Error happened when generating Download Link</p>; offline=false; wait=null; password=false}
+XfsCases errors 6 uploadrar.com={check=PluginException status=2048 wait=600000 msg=Server error 'Expired download session'; last=PluginException status=131072 wait=-1 msg=<b>Expired download session</b>; offline=false; wait=null; password=false} katfile.com={check=PluginException status=2048 wait=600000 msg=Server error 'Expired download session'; last=PluginException status=131072 wait=-1 msg=<b>Expired download session</b>; offline=false; wait=null; password=false} lulustream.com={check=PluginException status=2048 wait=600000 msg=Server error 'Expired download session'; last=PluginException status=131072 wait=-1 msg=<b>Expired download session</b>; offline=false; wait=null; password=false}
+XfsCases errors 7 uploadrar.com={check=PluginException status=2048 wait=-1 msg=Server says 'wrong captcha' but never prompted for one; last=PluginException status=131072 wait=-1 msg=<b>Wrong captcha</b>; offline=false; wait=null; password=false} katfile.com={check=PluginException status=2048 wait=-1 msg=Server says 'wrong captcha' but never prompted for one; last=PluginException status=131072 wait=-1 msg=<b>Wrong captcha</b>; offline=false; wait=null; password=false} lulustream.com={check=PluginException status=2048 wait=-1 msg=Server says 'wrong captcha' but never prompted for one; last=PluginException status=131072 wait=-1 msg=<b>Wrong captcha</b>; offline=false; wait=null; password=false}
+XfsCases errors 8 uploadrar.com={check=PluginException status=2048 wait=-1 msg=Got error 'wrong password' but website never prompted for one; last=PluginException status=131072 wait=-1 msg=<b>Wrong password</b>; offline=false; wait=null; password=false} katfile.com={check=PluginException status=2048 wait=-1 msg=Got error 'wrong password' but website never prompted for one; last=PluginException status=131072 wait=-1 msg=<b>Wrong password</b>; offline=false; wait=null; password=false} lulustream.com={check=PluginException status=2048 wait=-1 msg=Got error 'wrong password' but website never prompted for one; last=PluginException status=131072 wait=-1 msg=<b>Wrong password</b>; offline=false; wait=null; password=false}
+XfsCases errors 9 uploadrar.com={check=PluginException status=131072 wait=-1 msg=Fatal countdown error (countdown skipped); last=PluginException status=131072 wait=-1 msg=Skipped countdown; offline=false; wait=null; password=false} katfile.com={check=PluginException status=131072 wait=-1 msg=Fatal countdown error (countdown skipped); last=PluginException status=131072 wait=-1 msg=Skipped countdown; offline=false; wait=null; password=false} lulustream.com={check=PluginException status=131072 wait=-1 msg=Fatal countdown error (countdown skipped); last=PluginException status=131072 wait=-1 msg=Skipped countdown; offline=false; wait=null; password=false}
+XfsCases errors 10 uploadrar.com={check=PluginException status=2048 wait=600000 msg=Not (yet) downloadable: Video is still being encoded or broken; last=PluginException status=131072 wait=-1 msg=<div>Video is processing now</div>; offline=false; wait=null; password=false} katfile.com={check=PluginException status=2048 wait=600000 msg=Not (yet) downloadable: Video is still being encoded or broken; last=PluginException status=131072 wait=-1 msg=<div>Video is processing now</div>; offline=false; wait=null; password=false} lulustream.com={check=PluginException status=2048 wait=600000 msg=Not (yet) downloadable: Video is still being encoded or broken; last=PluginException status=131072 wait=-1 msg=<div>Video is processing now</div>; offline=false; wait=null; password=false}
+XfsCases errors 11 uploadrar.com={check=PluginException status=131072 wait=-1 msg=Uploader has disabled downloads for this file; last=PluginException status=131072 wait=-1 msg=<b>Downloads disabled for this file</b>; offline=false; wait=null; password=false} katfile.com={check=PluginException status=131072 wait=-1 msg=Uploader has disabled downloads for this file; last=PluginException status=131072 wait=-1 msg=<b>Downloads disabled for this file</b>; offline=false; wait=null; password=false} lulustream.com={check=PluginException status=131072 wait=-1 msg=Uploader has disabled downloads for this file; last=PluginException status=131072 wait=-1 msg=<b>Downloads disabled for this file</b>; offline=false; wait=null; password=false}
+XfsCases errors 12 uploadrar.com={check=PluginException status=131072 wait=3600000 msg=Downloads are disabled for your country; last=PluginException status=131072 wait=-1 msg=<b>Downloads are disabled for your country</b>; offline=false; wait=null; password=false} katfile.com={check=PluginException status=131072 wait=3600000 msg=Downloads are disabled for your country; last=PluginException status=131072 wait=-1 msg=<b>Downloads are disabled for your country</b>; offline=false; wait=null; password=false} lulustream.com={check=PluginException status=131072 wait=3600000 msg=Downloads are disabled for your country; last=PluginException status=131072 wait=-1 msg=<b>Downloads are disabled for your country</b>; offline=false; wait=null; password=false}
+XfsCases errors 13 uploadrar.com={check=PluginException status=131072 wait=-1 msg=File was locked by administrator; last=PluginException status=131072 wait=-1 msg=<b>File was locked by administrator</b>; offline=false; wait=null; password=false} katfile.com={check=PluginException status=131072 wait=-1 msg=File was locked by administrator; last=PluginException status=131072 wait=-1 msg=<b>File was locked by administrator</b>; offline=false; wait=null; password=false} lulustream.com={check=PluginException status=131072 wait=-1 msg=File was locked by administrator; last=PluginException status=131072 wait=-1 msg=<b>File was locked by administrator</b>; offline=false; wait=null; password=false}
+XfsCases errors 14 uploadrar.com={check=PluginException status=2048 wait=-1 msg=Couldn't generate direct link; last=PluginException status=131072 wait=-1 msg=<b>Couldn't generate direct link</b>; offline=false; wait=null; password=false} katfile.com={check=PluginException status=2048 wait=-1 msg=Couldn't generate direct link; last=PluginException status=131072 wait=-1 msg=<b>Couldn't generate direct link</b>; offline=false; wait=null; password=false} lulustream.com={check=PluginException status=2048 wait=-1 msg=Couldn't generate direct link; last=PluginException status=131072 wait=-1 msg=<b>Couldn't generate direct link</b>; offline=false; wait=null; password=false}
+XfsCases errors 15 uploadrar.com={check=PluginException status=32 wait=-1 msg=null; last=PluginException status=131072 wait=-1 msg=<b>The file expired</b>; offline=true; wait=null; password=false} katfile.com={check=PluginException status=32 wait=-1 msg=null; last=PluginException status=131072 wait=-1 msg=<b>The file expired</b>; offline=true; wait=null; password=false} lulustream.com={check=PluginException status=32 wait=-1 msg=null; last=PluginException status=131072 wait=-1 msg=<b>The file expired</b>; offline=true; wait=null; password=false}
+XfsCases errors 16 uploadrar.com={check=PluginException status=32 wait=-1 msg=null; last=PluginException status=131072 wait=-1 msg=<p>Reason for deletion: synthetic</p>; offline=true; wait=null; password=false} katfile.com={check=PluginException status=32 wait=-1 msg=null; last=PluginException status=131072 wait=-1 msg=<p>Reason for deletion: synthetic</p>; offline=true; wait=null; password=false} lulustream.com={check=PluginException status=32 wait=-1 msg=null; last=PluginException status=131072 wait=-1 msg=<p>Reason for deletion: synthetic</p>; offline=true; wait=null; password=false}
+XfsCases errors 17 uploadrar.com={check=AccountRequiredException status=256 wait=2 msg=This file is available for Premium Users only; last=PluginException status=131072 wait=-1 msg=<div class="alert">This file is available for Premium Users only</div>; offline=false; wait=null; password=false} katfile.com={check=AccountRequiredException status=256 wait=2 msg=This file is available for Premium; last=PluginException status=131072 wait=-1 msg=<div class="alert">This file is available for Premium Users only</div>; offline=false; wait=null; password=false} lulustream.com={check=AccountRequiredException status=256 wait=2 msg=This file is available for Premium Users only; last=PluginException status=131072 wait=-1 msg=<div class="alert">This file is available for Premium Users only</div>; offline=false; wait=null; password=false}
+XfsCases errors 18 uploadrar.com={check=AccountRequiredException status=256 wait=2 msg=You can download files up to 100 Mb only.; last=PluginException status=131072 wait=-1 msg=<p>You can download files up to 100 Mb only.</p>; offline=false; wait=null; password=false} katfile.com={check=AccountRequiredException status=256 wait=2 msg=You can download files up to 100 Mb only.; last=PluginException status=131072 wait=-1 msg=<p>You can download files up to 100 Mb only.</p>; offline=false; wait=null; password=false} lulustream.com={check=AccountRequiredException status=256 wait=2 msg=You can download files up to 100 Mb only.; last=PluginException status=131072 wait=-1 msg=<p>You can download files up to 100 Mb only.</p>; offline=false; wait=null; password=false}
+XfsCases errors 19 uploadrar.com={check=none; last=PluginException status=131072 wait=-1 msg=<h1>Oops! Page Not Found</h1>; offline=false; wait=null; password=false} katfile.com={check=none; last=PluginException status=131072 wait=-1 msg=<h1>Oops! Page Not Found</h1>; offline=false; wait=null; password=false} lulustream.com={check=PluginException status=32 wait=-1 msg=null; last=PluginException status=131072 wait=-1 msg=<h1>Oops! Page Not Found</h1>; offline=true; wait=null; password=false}
+XfsCases errors 20 uploadrar.com={check=none; last=PluginException status=131072 wait=-1 msg=<b>File is no longer available</b>; offline=false; wait=null; password=false} katfile.com={check=none; last=PluginException status=131072 wait=-1 msg=<b>File is no longer available</b>; offline=false; wait=null; password=false} lulustream.com={check=PluginException status=32 wait=-1 msg=null; last=PluginException status=131072 wait=-1 msg=<b>File is no longer available</b>; offline=true; wait=null; password=false}
+XfsCases errors 21 uploadrar.com={check=none; last=PluginException status=131072 wait=-1 msg=Something odd; offline=false; wait=null; password=false} katfile.com={check=none; last=PluginException status=131072 wait=-1 msg=Something odd; offline=false; wait=null; password=false} lulustream.com={check=none; last=PluginException status=131072 wait=-1 msg=Something odd; offline=false; wait=null; password=false}
+XfsCases errors 22 uploadrar.com={check=none; last=PluginException status=4194304 wait=-1 msg=null; offline=false; wait=null; password=false} katfile.com={check=none; last=PluginException status=4194304 wait=-1 msg=null; offline=false; wait=null; password=false} lulustream.com={check=none; last=PluginException status=4194304 wait=-1 msg=null; offline=false; wait=null; password=false}
+XfsCases errors 23 uploadrar.com={check=none; last=PluginException status=131072 wait=-1 msg=<span id="countdown_str">Wait <span id="x1">12</span> seconds</span>; offline=false; wait=12; password=false} katfile.com={check=none; last=PluginException status=131072 wait=-1 msg=<span id="countdown_str">Wait <span id="x1">12</span> seconds</span>; offline=false; wait=12; password=false} lulustream.com={check=none; last=PluginException status=131072 wait=-1 msg=<span id="countdown_str">Wait <span id="x1">12</span> seconds</span>; offline=false; wait=12; password=false}
+XfsCases errors 24 uploadrar.com={check=none; last=PluginException status=131072 wait=-1 msg=<span class="seconds">7</span>; offline=false; wait=7; password=false} katfile.com={check=none; last=PluginException status=131072 wait=-1 msg=<span class="seconds">7</span>; offline=false; wait=7; password=false} lulustream.com={check=none; last=PluginException status=131072 wait=-1 msg=<span class="seconds">7</span>; offline=false; wait=7; password=false}
+XfsCases errors 25 uploadrar.com={check=none; last=PluginException status=131072 wait=-1 msg=<script>var estimated_time = 150;</script>; offline=false; wait=null; password=false} katfile.com={check=none; last=PluginException status=131072 wait=-1 msg=<script>var estimated_time = 150;</script>; offline=false; wait=15; password=false} lulustream.com={check=none; last=PluginException status=131072 wait=-1 msg=<script>var estimated_time = 150;</script>; offline=false; wait=null; password=false}
+XfsCases errors 26 uploadrar.com={check=none; last=PluginException status=131072 wait=-1 msg=<br><b>Password:</b> <input type="password" name="password">; offline=false; wait=null; password=true} katfile.com={check=none; last=PluginException status=131072 wait=-1 msg=<br><b>Password:</b> <input type="password" name="password">; offline=false; wait=null; password=true} lulustream.com={check=none; last=PluginException status=131072 wait=-1 msg=<br><b>Password:</b> <input type="password" name="password">; offline=false; wait=null; password=true}
+XfsCases code 403 PluginException status=2048 wait=300000 msg=Server error 403
+XfsCases code 404 PluginException status=2048 wait=300000 msg=Server error 404
+XfsCases code 416 PluginException status=2048 wait=300000 msg=Server error 416
+XfsCases code 500 PluginException status=2048 wait=300000 msg=Server error 500
+XfsCases code 503 PluginException status=4096 wait=900000 msg=Server error 503 connection limit reached
+XfsCases server No_file PluginException status=2048 wait=1800000 msg=Server error 'No file'
+XfsCases server error_nofile PluginException status=2048 wait=1800000 msg=Server error 'No file'
+XfsCases server Not_Found PluginException status=2048 wait=1800000 msg=Server error 'No file'
+XfsCases server No_such_file PluginException status=2048 wait=1800000 msg=Server error 'No file'
+XfsCases server Wrong_IP PluginException status=2048 wait=7200000 msg=Server error: 'Wrong IP'
+XfsCases server Expired PluginException status=2048 wait=7200000 msg=Server error: 'Expired'
+XfsCases server File_Not_Found PluginException status=2048 wait=1800000 msg=Server error 404
+XfsCases server <h1>404_Not_Found</h1> PluginException status=2048 wait=1800000 msg=Server error 404
+XfsCases server fine none
+XfsCases crawl https://katfile.com/users/synthuser #0 -> https://katfile.com/kfrow0000001/first-part.rar.html name=first-part.rar size=1500000 pkg=Synth Pack available=true
+XfsCases crawl https://katfile.com/users/synthuser #1 -> https://katfile.com/kfrow0000002/second-part.rar.html name=second-part.rar size=700000 pkg=Synth Pack available=true
+XfsCases crawl https://katfile.com/users/synthuser #2 -> https://katfile.com/users/synthuser/77/Sub_Pack name=null size=-1 pkg=- available=true
+XfsCases crawl https://katfile.com/users/synthuser #3 -> https://katfile.com/kfrow0000003/third-part.rar.html name=third-part.rar size=3250000000 pkg=Synth Pack available=true
+XfsCases crawl https://katfile.com/users/synthuser total=4
+XfsCases crawl https://katfile.com/users/synthuser/77/Sub_Pack #0 -> https://katfile.com/kfrow0000004/inner.iso.html name=inner.iso size=2000000000 pkg=Sub Pack available=true
+XfsCases crawl https://katfile.com/users/synthuser/77/Sub_Pack #1 -> https://katfile.com/kfrow0000005/notes.txt.html name=notes.txt size=512 pkg=Sub Pack available=true
+XfsCases crawl https://katfile.com/users/synthuser/77/Sub_Pack total=2
+XfsCases crawl https://katfile.com/users/ghostuser error=PluginException status=32 wait=-1 msg=null
+XfsCases crawl https://katfile.com/users/lockeduser error=AccountRequiredException status=256 wait=2 msg=Folder not accessible without account
+XfsCases crawl https://katfile.com/users/emptyuser error=DecrypterRetryException reason=EMPTY_FOLDER msg=null
+XfsCases crawl https://katfile.com/users/brokenuser #0 -> https://katfile.com/kfrow0000006/kept.bin.html name=kept.bin size=10000 pkg=Broken Pack available=true
+XfsCases crawl https://katfile.com/users/brokenuser #1 -> https://katfile.com/users/brokenuser/90/Gone_Sub name=null size=-1 pkg=- available=true
+XfsCases crawl https://katfile.com/users/brokenuser total=2
+XfsCases crawl https://katfile.com/users/brokenuser/90/Gone_Sub error=PluginException status=32 wait=-1 msg=null

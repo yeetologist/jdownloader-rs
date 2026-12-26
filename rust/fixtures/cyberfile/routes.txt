@@ -1,0 +1,59 @@
+# Synthetic CyberFile/YetiShare loopback routes shared by tools/javafirst_providers/CyberfileCases.java and the Rust tests.
+# METHOD PATH [q:key=value|cookie:key=value]... -> STATUS CONTENT-TYPE BODY [set-cookie:key=value]
+# BODY is a file in this directory, redirect:LOCATION, media:LENGTH or -.
+GET /shared/ShareA -> 200 text/html shared_page.html set-cookie:filehosting=s1
+POST /account/ajax/load_files q:pageType=nonaccountshared cookie:filehosting=s1 -> 200 application/json load_shared_1.json
+POST /account/ajax/load_files q:pageType=nonaccountshared -> 200 application/json load_778_1.json
+GET /shared/Gone -> 302 text/html redirect:/
+GET /folder/0123456789abcdef0123456789abcdef -> 200 text/html folder_777.html set-cookie:filehosting=s1
+POST /account/ajax/load_files q:nodeId=777 q:pageStart=1 -> 200 application/json load_777_1.json
+POST /account/ajax/load_files q:nodeId=777 q:pageStart=2 -> 200 application/json load_777_2.json
+POST /account/ajax/load_files q:nodeId=777 q:pageStart=3 -> 200 application/json load_777_3.json
+GET /folder/00000000000000000000000000000000 -> 200 text/html folder_778.html
+POST /account/ajax/load_files q:nodeId=778 -> 200 application/json load_778_1.json
+GET /folder/fedcba9876543210fedcba9876543210 -> 200 text/html folder_779.html set-cookie:filehosting=s2
+POST /account/ajax/load_files q:nodeId=779 cookie:pw779=1 -> 200 application/json load_779_1.json
+POST /account/ajax/load_files q:nodeId=779 -> 200 application/json load_779_locked.json
+POST /ajax/folder_password_process q:folderId=779 q:folderPassword=s3cret -> 200 application/json pw_ok.json set-cookie:pw779=1
+POST /ajax/folder_password_process q:folderId=7001 q:folderPassword=s3cret -> 200 application/json pw_ok.json set-cookie:pw7001=1
+POST /ajax/folder_password_process -> 200 application/json pw_bad.json
+GET /folder/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -> 302 text/html redirect:/
+GET /folder/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb -> 200 text/html folder_private.html
+GET /folder/cccccccccccccccccccccccccccccccc -> 404 text/html home.html
+GET /folder/123/My_Folder q:sharekey=Key-1 -> 200 text/html legacy_123.html
+GET /folder/125 -> 200 text/html legacy_125.html
+GET /folder/126 -> 200 text/html legacy_126.html
+POST /folder/126 -> 200 text/html legacy_126.html
+GET / -> 200 text/html home.html
+GET /Fil1~i -> 200 text/html info_fil1.html
+GET /Fil2~i -> 200 text/html info_fil2.html
+GET /Del1~i -> 200 text/html info_del1.html
+GET /Gone~i -> 302 text/html redirect:/?e=File+not+found
+GET /Miss~i -> 404 text/html home.html
+GET /Wait~i -> 302 text/html redirect:/?e=You+must+wait+2+minutes+between+downloads
+GET /Priv~i -> 302 text/html redirect:/?e=File+is+not+publicly+available
+GET /Priv -> 302 text/html redirect:/?e=File+is+not+publicly+available
+GET /Fil1 -> 200 text/html page_fil1.html set-cookie:filehosting=f1
+GET /Fil1/Demo_Video_-_Part_One.mp4 q:download_token=abababababababababababababababababababababababababababababababab -> 200 video/mp4 media:1536
+GET /Fil1/Demo_Video_-_Part_One.mp4 -> 200 text/html page_fil1.html set-cookie:filehosting=f1
+POST /account/ajax/file_details q:u=9001 q:p=true -> 200 application/json details_fil1.json
+GET /Pw01 -> 200 text/html page_pw01.html set-cookie:filehosting=p1
+POST /account/ajax/file_details q:u=7001 cookie:pw7001=1 -> 200 application/json details_pw01.json
+POST /account/ajax/file_details q:u=7001 -> 200 application/json details_pw01_locked.json
+GET /Pw01/secret.bin q:download_token=cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd -> 200 application/octet-stream media:33
+GET /Cap1 -> 200 text/html page_cap1.html
+GET /Wait1 -> 200 text/html page_wait1.html
+GET /Trg1 -> 200 text/html page_trg1.html
+POST /account/ajax/file_details q:u=9005 -> 200 application/json details_trig.json
+GET /account/direct_download/9005 -> 302 text/html redirect:https://dl1.cyberfile.me/Trg1/trig.bin?download_token=abababababababababababababababababababababababababababababababab
+GET /Trg1/trig.bin q:download_token=abababababababababababababababababababababababababababababababab -> 200 application/octet-stream media:4096
+GET /Html1/fake.bin q:download_token=abababababababababababababababababababababababababababababababab -> 200 text/html home.html
+GET /code403 -> 403 text/html home.html
+GET /code404 -> 404 text/html home.html
+GET /code416 -> 416 text/html home.html
+GET /code429 -> 429 text/html home.html
+GET /code503 -> 503 text/html home.html
+GET /unknown -> 200 text/plain plain_unknown.txt
+GET /blank -> 200 text/html blank.html
+GET /down_for_maintenance -> 200 text/html home.html
+GET /register q:f=abc -> 200 text/html home.html

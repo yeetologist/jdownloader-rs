@@ -4,8 +4,9 @@ use std::{
     collections::{HashMap, HashSet},
     fmt,
     fs::{self, File},
-    io::{self, BufRead, BufReader, Read},
+    io::{self, BufRead, BufReader, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
+    sync::atomic::{AtomicBool, AtomicU64, Ordering},
 };
 use tempfile::{Builder, TempPath};
 use zip::{CompressionMethod, ZipReadOptions, read::ZipFileEntry, unstable::read::ZipIterable};
@@ -32,6 +33,8 @@ pub enum Error {
     Exists,
     WrongPassword,
     MissingVolume,
+    Cancelled,
+    NoSpace,
     Io(io::ErrorKind),
 }
 
@@ -51,6 +54,8 @@ impl fmt::Display for Error {
             Self::Exists => "extraction destination already exists",
             Self::WrongPassword => "archive password is incorrect",
             Self::MissingVolume => "archive volume set is incomplete",
+            Self::Cancelled => "archive extraction was cancelled",
+            Self::NoSpace => "insufficient disk space for extraction",
             Self::Io(_) => "archive extraction I/O error",
         })
     }
@@ -83,6 +88,114 @@ impl From<sevenz_rust2::Error> for Error {
             | sevenz_rust2::Error::TotalSizeLimitExceeded { .. } => Self::Limit,
             _ => Self::Invalid7z,
         }
+    }
+}
+
+pub type SpaceProbe = fn(&Path) -> io::Result<u64>;
+
+#[derive(Default)]
+pub struct Control {
+    cancel: AtomicBool,
+    processed: AtomicU64,
+    total: AtomicU64,
+    checksum: AtomicBool,
+    space: Option<SpaceProbe>,
+}
+
+impl Control {
+    #[must_use]
+    pub fn with_space_probe(space: SpaceProbe) -> Self {
+        Self {
+            space: Some(space),
+            ..Self::default()
+        }
+    }
+
+    pub fn cancel(&self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+
+    #[must_use]
+    pub fn cancelled(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
+    }
+
+    #[must_use]
+    pub fn processed(&self) -> u64 {
+        self.processed.load(Ordering::Relaxed)
+    }
+
+    #[must_use]
+    pub fn total(&self) -> u64 {
+        self.total.load(Ordering::Relaxed)
+    }
+
+    #[must_use]
+    pub fn checksum_failed(&self) -> bool {
+        self.checksum.load(Ordering::Relaxed)
+    }
+
+    fn interrupt(&self) -> io::Result<()> {
+        if self.cancelled() {
+            return Err(io::Error::other("extraction cancelled"));
+        }
+        Ok(())
+    }
+
+    fn room(&self, dir: &Path, size: u64) -> Result<(), Error> {
+        let Some(probe) = self.space else {
+            return Ok(());
+        };
+        crate::space::check(size.saturating_add(crate::space::FORCED_FREE), probe(dir)?)
+            .map_err(|_| Error::NoSpace)
+    }
+
+    fn observe(&self, error: &io::Error) {
+        let sevenz = error
+            .get_ref()
+            .and_then(|inner| inner.downcast_ref::<sevenz_rust2::Error>())
+            .is_some_and(|inner| matches!(inner, sevenz_rust2::Error::ChecksumVerificationFailed));
+        let zip =
+            error.kind() == io::ErrorKind::InvalidData && error.to_string() == "Invalid checksum";
+        if sevenz || zip {
+            self.checksum.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+struct Counted<'a, R> {
+    inner: R,
+    control: &'a Control,
+}
+
+impl<R: Read> Read for Counted<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.control.interrupt()?;
+        let read = self.inner.read(buf)?;
+        self.control
+            .processed
+            .fetch_add(read as u64, Ordering::Relaxed);
+        Ok(read)
+    }
+}
+
+impl<R: Seek> Seek for Counted<'_, R> {
+    fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
+        self.inner.seek(pos)
+    }
+}
+
+struct Tracked<'a, R> {
+    inner: R,
+    control: &'a Control,
+}
+
+impl<R: Read> Read for Tracked<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.control.interrupt()?;
+        self.inner
+            .read(buf)
+            .inspect_err(|error| self.control.observe(error))
     }
 }
 
@@ -220,11 +333,15 @@ fn volume_set(source: &Path) -> Result<Vec<PathBuf>, Error> {
     Ok(volumes)
 }
 
-fn join_volumes(volumes: &[PathBuf], into: &Path) -> Result<File, Error> {
+fn join_volumes(volumes: &[PathBuf], into: &Path, control: &Control) -> Result<File, Error> {
     let mut output = File::create_new(into)?;
     let mut remaining = MAX_TOTAL;
     for volume in volumes {
-        let mut input = File::open(volume)?.take(remaining + 1);
+        let mut input = Counted {
+            inner: File::open(volume)?,
+            control,
+        }
+        .take(remaining + 1);
         let copied = io::copy(&mut input, &mut output)?;
         remaining = remaining.checked_sub(copied).ok_or(Error::Limit)?;
     }
@@ -253,6 +370,7 @@ fn validate_path(path: &str) -> Result<(), Error> {
 
 struct Extraction<'a> {
     root: &'a Path,
+    control: &'a Control,
     remaining: u64,
     names: HashSet<String>,
     dirs: HashMap<String, PathBuf>,
@@ -290,9 +408,13 @@ impl Extraction<'_> {
         name: &str,
         directory: bool,
         size: u64,
-        mut input: impl Read,
+        input: impl Read,
         invalid: Error,
     ) -> Result<(), Error> {
+        let mut input = Tracked {
+            inner: input,
+            control: self.control,
+        };
         let name = if directory {
             name.strip_suffix('/').unwrap_or(name)
         } else {
@@ -314,6 +436,7 @@ impl Extraction<'_> {
             self.create_dirs(path)?;
         } else {
             self.create_dirs(path.parent().ok_or(Error::UnsafeEntry)?)?;
+            self.control.room(self.root, size)?;
             let mut output = File::create_new(self.root.join(path))?;
             let written = io::copy(&mut input.by_ref().take(size), &mut output)?;
             if written != size {
@@ -330,7 +453,7 @@ impl Extraction<'_> {
 }
 
 fn unpack_zip(
-    file: File,
+    file: impl Read + Seek,
     mut compressed: u64,
     password: Option<&str>,
     stage: &mut Extraction<'_>,
@@ -443,7 +566,7 @@ fn sevenz_entry(entry: &sevenz_rust2::ArchiveEntry) -> Result<(), Error> {
 }
 
 fn unpack_7z(
-    mut file: File,
+    mut file: impl Read + Seek,
     password: Option<&str>,
     stage: &mut Extraction<'_>,
 ) -> Result<(), Error> {
@@ -498,13 +621,26 @@ fn unpack_7z(
     }
 }
 
-fn unpack(file: File, root: &Path, format: Format, password: Option<&str>) -> Result<(), Error> {
+fn unpack(
+    file: File,
+    root: &Path,
+    format: Format,
+    password: Option<&str>,
+    control: &Control,
+) -> Result<(), Error> {
     let compressed = file.metadata()?.len();
     if compressed > MAX_TOTAL {
         return Err(Error::Limit);
     }
+    control.total.store(compressed, Ordering::Relaxed);
+    control.processed.store(0, Ordering::Relaxed);
+    let file = Counted {
+        inner: file,
+        control,
+    };
     let mut stage = Extraction {
         root,
+        control,
         remaining: MAX_TOTAL.min(MIB + MAX_RATIO * compressed),
         names: HashSet::new(),
         dirs: HashMap::new(),
@@ -610,9 +746,9 @@ fn renamed(dest: &Path, suffix: u16) -> Result<PathBuf, Error> {
     Ok(dest.with_file_name(leaf))
 }
 
-fn private_stage(parent: &Path) -> Result<tempfile::TempDir, Error> {
+fn private_stage(parent: &Path, prefix: &str) -> Result<tempfile::TempDir, Error> {
     let mut builder = Builder::new();
-    builder.prefix(".jd-extract-");
+    builder.prefix(prefix);
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -626,7 +762,8 @@ fn unpack_with_passwords(
     root: &Path,
     format: Format,
     passwords: &[String],
-) -> Result<(), Error> {
+    control: &Control,
+) -> Result<Option<usize>, Error> {
     let candidates: Vec<Option<&str>> = if passwords.is_empty() {
         vec![None]
     } else {
@@ -635,10 +772,11 @@ fn unpack_with_passwords(
             .collect()
     };
     let mut last = Error::Encrypted;
-    for password in candidates {
+    for (index, password) in candidates.into_iter().enumerate() {
         fs::create_dir(root)?;
-        match unpack(File::open(joined)?, root, format, password) {
-            Ok(()) => return Ok(()),
+        match unpack(File::open(joined)?, root, format, password, control) {
+            Ok(()) => return Ok(index.checked_sub(1)),
+            Err(_) if control.cancelled() => return Err(Error::Cancelled),
             Err(error @ (Error::Encrypted | Error::WrongPassword)) => last = error,
             Err(Error::InvalidZip | Error::Invalid7z) if password.is_some() => {
                 last = Error::WrongPassword;
@@ -678,6 +816,123 @@ fn remove_volumes(volumes: Vec<PathBuf>) -> Vec<PathBuf> {
         .collect()
 }
 
+pub const STAGE_PREFIX: &str = ".jd-extract-";
+
+pub struct Staged {
+    pub stage: PathBuf,
+    pub volumes: Vec<PathBuf>,
+    pub password: Option<usize>,
+}
+
+fn checked_volumes(source: &Path) -> Result<Vec<PathBuf>, Error> {
+    parent_dir(source)?;
+    let volumes = volume_set(source)?;
+    for volume in &volumes {
+        if !volume.symlink_metadata()?.is_file() {
+            return Err(Error::UnsafeEntry);
+        }
+    }
+    Ok(volumes)
+}
+
+pub fn volumes(source: &Path) -> Result<Vec<PathBuf>, Error> {
+    checked_volumes(source)
+}
+
+fn prepare(
+    source: &Path,
+    parent: &Path,
+    passwords: &[String],
+    control: &Control,
+    prefix: &str,
+) -> Result<(tempfile::TempDir, Vec<PathBuf>, Option<usize>), Error> {
+    let volumes = checked_volumes(source)?;
+    let stage = private_stage(parent, prefix)?;
+    let joined = if volumes.len() > 1 {
+        let path = stage.path().join("joined");
+        join_volumes(&volumes, &path, control).map_err(|error| {
+            if control.cancelled() {
+                Error::Cancelled
+            } else {
+                error
+            }
+        })?;
+        path
+    } else {
+        source.to_owned()
+    };
+    let format = detect(source, &joined)?;
+    let root = stage.path().join("contents");
+    let password = unpack_with_passwords(&joined, &root, format, passwords, control)?;
+    if volumes.len() > 1 {
+        fs::remove_file(&joined)?;
+    }
+    Ok((stage, volumes, password))
+}
+
+pub fn stage(
+    source: &Path,
+    dest: &Path,
+    passwords: &[String],
+    control: &Control,
+    prefix: &str,
+) -> Result<Staged, Error> {
+    let parent = parent_dir(dest)?;
+    let (stage, volumes, password) = prepare(source, parent, passwords, control, prefix)?;
+    Ok(Staged {
+        stage: stage.keep(),
+        volumes,
+        password,
+    })
+}
+
+pub fn persist_stage(stage: &Path, dest: &Path, existing: Existing) -> Result<PathBuf, Error> {
+    parent_dir(dest)?;
+    if !stage.symlink_metadata()?.is_dir() {
+        return Err(Error::UnsafeEntry);
+    }
+    let root = stage.join("contents");
+    if !root.symlink_metadata()?.is_dir() {
+        return Err(Error::UnsafeEntry);
+    }
+    let dest = persist_dir(&root, dest, existing)?;
+    fs::remove_dir(stage)?;
+    Ok(dest)
+}
+
+fn persist_dir(root: &Path, dest: &Path, existing: Existing) -> Result<PathBuf, Error> {
+    let mut suffix = 0;
+    loop {
+        let target = if suffix == 0 {
+            dest.to_owned()
+        } else {
+            renamed(dest, suffix)?
+        };
+        if !occupied(&target)? {
+            match rename_noclobber(root, &target) {
+                Ok(()) => return Ok(target),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (),
+                Err(e) => return Err(e.into()),
+            }
+        }
+        if existing != Existing::Rename || suffix == MAX_RENAMES {
+            return Err(Error::Exists);
+        }
+        suffix += 1;
+    }
+}
+
+fn rename_noclobber(from: &Path, to: &Path) -> io::Result<()> {
+    let path = TempPath::try_from_path(from)?;
+    match path.persist_noclobber(to) {
+        Ok(()) => Ok(()),
+        Err(e) => {
+            e.path.keep()?;
+            Err(e.error)
+        }
+    }
+}
+
 pub fn extract_with(source: &Path, dest: &Path, options: &Options) -> Result<Outcome, Error> {
     let parent = parent_dir(dest)?;
     if occupied(dest)? {
@@ -687,24 +942,9 @@ pub fn extract_with(source: &Path, dest: &Path, options: &Options) -> Result<Out
             Existing::Rename => (),
         }
     }
-    parent_dir(source)?;
-    let volumes = volume_set(source)?;
-    for volume in &volumes {
-        if !volume.symlink_metadata()?.is_file() {
-            return Err(Error::UnsafeEntry);
-        }
-    }
-    let stage = private_stage(parent)?;
-    let joined = if volumes.len() > 1 {
-        let path = stage.path().join("joined");
-        join_volumes(&volumes, &path)?;
-        path
-    } else {
-        source.to_owned()
-    };
-    let format = detect(source, &joined)?;
+    let control = Control::default();
+    let (stage, volumes, _) = prepare(source, parent, &options.passwords, &control, STAGE_PREFIX)?;
     let root = stage.path().join("contents");
-    unpack_with_passwords(&joined, &root, format, &options.passwords)?;
     let dest = persist(root, dest, options.existing)?;
     let removed = match options.cleanup {
         Cleanup::Keep => Vec::new(),

@@ -245,6 +245,54 @@ async function handleInternalMessage(message: unknown): Promise<unknown> {
       const data = await api.storage.local.get(PENDING_HANDOFF_KEY);
       return { ok: true, pending: data[PENDING_HANDOFF_KEY] ?? null };
     }
+    case "attention_list": {
+      const result = await sendNativeRequest(api, buildRequest({ op: "attention_list" }));
+      return { ok: true, result };
+    }
+    case "attention_navigate": {
+      const attentionId = typeof msg.attention_id === "string" ? msg.attention_id : "";
+      const jobId = typeof msg.job_id === "number" ? msg.job_id : undefined;
+      if (!attentionId || msg.confirmed !== true) {
+        return { ok: false, error: "Explicit user confirmation and valid attention_id required" };
+      }
+      const result = await sendNativeRequest(
+        api,
+        buildRequest({
+          op: "attention_navigate",
+          attention_id: attentionId,
+          job_id: jobId,
+          confirmed: true,
+        })
+      );
+      if (
+        result.connected &&
+        result.response?.ok &&
+        result.response.payload.kind === "navigation"
+      ) {
+        const safeUrl = validateHttpUrl(result.response.payload.url);
+        if (safeUrl) {
+          await api.tabs.create({ url: safeUrl });
+        }
+      }
+      return { ok: true, result };
+    }
+    case "attention_retry": {
+      const attentionId = typeof msg.attention_id === "string" ? msg.attention_id : "";
+      const jobId = typeof msg.job_id === "number" ? msg.job_id : undefined;
+      if (!attentionId || msg.confirmed !== true) {
+        return { ok: false, error: "Explicit user confirmation and valid attention_id required" };
+      }
+      const result = await sendNativeRequest(
+        api,
+        buildRequest({
+          op: "attention_retry",
+          attention_id: attentionId,
+          job_id: jobId,
+          confirmed: true,
+        })
+      );
+      return { ok: true, result };
+    }
     default:
       return { ok: false, error: "Unknown internal message type" };
   }

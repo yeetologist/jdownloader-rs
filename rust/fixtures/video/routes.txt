@@ -1,0 +1,25 @@
+# Synthetic Wave 2 Video loopback routes for Rust tests
+GET /video/422/crypted-demo/ -> 200 text/html kvs_crypted.html
+GET /videos/422/crypted-demo/ -> 200 text/html kvs_crypted.html
+GET /get_file/1/26542e1649cab700df3789edb3fac1858888/0/422/422_720p.mp4/ -> 200 video/mp4 media:4096
+GET /video/501/plain-demo/ -> 200 text/html kvs_plain.html
+GET /videos/501/plain-demo/ -> 200 text/html kvs_plain.html
+GET /get_file/1/plainhash/0/501/501_1080p.mp4/ -> 200 video/mp4 media:4096
+GET /videos/502/trailer-demo/ -> 200 text/html kvs_trailer.html
+GET /get_file/1/trailerhash/0/502/502_premium_trailer.mp4/ -> 200 video/mp4 media:2048
+GET /embed/501/ -> 200 text/html kvs_embed.html
+GET /get_file/1/plainhash/0/501/501_480p.mp4/ -> 200 video/mp4 media:1024
+GET /videos/503/private-clip/ -> 200 text/html kvs_private.html
+GET /videos/504/gone-clip/ -> 200 text/html kvs_gone.html
+GET /watch/AbCd123456 -> 200 text/html sc_watch.html
+GET /hls/AbCd123456/index.m3u8 -> 200 application/vnd.apple.mpegurl sc_master.m3u8
+GET /watch/Mp4Title12 -> 200 text/html sc_mp4title.html
+GET /watch/Proc123456 -> 200 text/html sc_processing.html
+GET /watch/NoSrc12345 -> 200 text/html sc_nosrc.html
+GET /e/abc123def456 -> 200 text/html dood_embed.html
+GET /d/abc123def456 -> 200 text/html dood_download.html
+GET /e/offiframe123 -> 200 text/html dood_offline_iframe.html
+GET /e/offtitle1234 -> 200 text/html dood_offline_title.html
+GET /e/guard1234567 -> 200 text/html dood_turnstile.html
+GET /pass_md5/abc123/xyz789 -> 200 text/plain dood_pass_my3.txt
+GET /media/abc123def456.mp4 -> 200 video/mp4 media:2048

@@ -199,6 +199,7 @@ impl FilteredState {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn group_by_package<'a>(links: &[&'a Link]) -> BTreeMap<String, Vec<&'a Link>> {
     let mut groups: BTreeMap<String, Vec<&'a Link>> = BTreeMap::new();
     for &link in links {

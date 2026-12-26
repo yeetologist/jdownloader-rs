@@ -128,7 +128,7 @@ fn parses_collection_and_runtime_flags() -> Result<(), Error> {
         matches!(parsed(&["add-link","3","--package","files"])?.command,Command::Add{source:commands::Source::Link(3),package:Some(name),..} if name=="files")
     );
     assert!(
-        matches!(parsed(&["grab","-","--base","https://example.test/"])?.command,Command::Grab{input,base:Some(base),expand:false,selected:false} if input==std::path::Path::new("-") && base.host_str()==Some("example.test"))
+        matches!(parsed(&["grab","-","--base","https://example.test/"])?.command,Command::Grab{input,base:Some(base),expand:false,selected:false,json:false} if input==std::path::Path::new("-") && base.host_str()==Some("example.test"))
     );
     assert!(
         matches!(parsed(&["add-package","docs","--priority","-4"])?.command,Command::Package{name,folder,priority:-4} if name=="docs" && folder==std::path::Path::new("."))
@@ -383,4 +383,101 @@ fn parses_rules_subcommand() -> Result<(), Error> {
         _ => return Err(Error::Usage),
     }
     Ok(())
+}
+
+#[test]
+fn start_defers_only_when_requested_once() -> Result<(), Error> {
+    assert!(matches!(
+        parsed(&["start"])?.command,
+        Command::Start { defer: false, .. }
+    ));
+    assert!(matches!(
+        parsed(&["start", "--defer", "--jobs", "2"])?.command,
+        Command::Start {
+            defer: true,
+            jobs: 2,
+            ..
+        }
+    ));
+    assert!(parsed(&["start", "--defer", "--defer"]).is_err());
+    Ok(())
+}
+
+#[test]
+fn parses_extraction_subcommands() -> Result<(), Error> {
+    let parsed = parsed(&["extraction", "run", "--passwords-stdin"])?;
+    assert!(matches!(parsed.command, Command::Extraction(ref v) if v.len() == 2));
+    Ok(())
+}
+
+#[test]
+fn parses_collection_subcommand() -> Result<(), Error> {
+    let args = parsed(&["collection", "explain", "3"])?;
+    match args.command {
+        Command::Collection(rest) => {
+            assert_eq!(rest, vec![OsString::from("explain"), OsString::from("3")]);
+        }
+        _ => return Err(Error::Usage),
+    }
+    Ok(())
+}
+
+#[test]
+fn parses_insights_subcommands() -> Result<(), Error> {
+    let h = parsed(&["history", "--json"])?;
+    assert!(matches!(h.command, Command::HistoryQuery(ref v) if v.len() == 1));
+    let pr = parsed(&["profile", "list"])?;
+    assert!(matches!(pr.command, Command::Profile(ref v) if v.len() == 1));
+    let d = parsed(&["disk", "--json"])?;
+    assert!(matches!(d.command, Command::Disk(ref v) if v.len() == 1));
+    let tr = parsed(&["troubleshoot", "--json"])?;
+    assert!(matches!(tr.command, Command::Troubleshoot(ref v) if v.len() == 1));
+    Ok(())
+}
+
+#[test]
+fn parses_retry_command() {
+    let args = ["retry", "7"].into_iter().map(std::ffi::OsString::from);
+    assert!(matches!(
+        commands::parse(args).unwrap().command,
+        commands::Command::Retry(7)
+    ));
+}
+
+#[test]
+fn parses_linkgrabber_json_and_media_items() -> Result<(), Error> {
+    assert!(matches!(
+        parsed(&["links", "--json"])?.command,
+        Command::LinksJson
+    ));
+    assert!(matches!(
+        parsed(&["links", "2-3"])?.command,
+        Command::Links(Some(ref s)) if s == "2-3"
+    ));
+    assert!(matches!(
+        parsed(&["grab", "-", "--expand", "--json"])?.command,
+        Command::Grab {
+            expand: true,
+            json: true,
+            ..
+        }
+    ));
+    assert!(parsed(&["grab", "-", "--json", "--json"]).is_err());
+    match parsed(&["media-items", "queue", "1-2"])?.command {
+        Command::MediaItems(rest) => assert_eq!(rest.len(), 2),
+        _ => return Err(Error::Usage),
+    }
+    Ok(())
+}
+
+#[test]
+fn parses_attention_command() {
+    let parsed = commands::parse(["attention", "--json"].into_iter().map(Into::into))
+        .expect("parse attention");
+    match parsed.command {
+        commands::Command::Attention(args) => {
+            assert_eq!(args, vec![std::ffi::OsString::from("--json")]);
+        }
+        _ => panic!("expected Attention command"),
+    }
 }

@@ -12,6 +12,9 @@ pub enum Tab {
     Settings,
     Activity,
     Logs,
+    Extraction,
+    Automation,
+    Mirrors,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -19,6 +22,7 @@ pub enum Action {
     Pause,
     Cancel,
     Resume,
+    Retry,
 }
 
 impl Action {
@@ -27,6 +31,7 @@ impl Action {
             Self::Pause => "pause",
             Self::Cancel => "cancel",
             Self::Resume => "resume",
+            Self::Retry => "retry",
         }
     }
 }
@@ -87,6 +92,9 @@ pub struct Job {
     pub state: String,
     pub detail: String,
     pub progress: Option<u16>,
+    pub done_bytes: u64,
+    pub total_bytes: Option<u64>,
+    pub speed_bps: u64,
 }
 
 impl Job {
@@ -105,17 +113,29 @@ impl Job {
             name: String::new(),
             detail: String::new(),
             progress: None,
+            done_bytes: 0,
+            total_bytes: None,
+            speed_bps: 0,
         };
         if snapshot {
-            let (bytes, _) = value.split_once(" bytes ").ok_or(Error::Format)?;
+            let (bytes, tail) = value.split_once(" bytes ").ok_or(Error::Format)?;
             let (done, total) = bytes.split_once('/').ok_or(Error::Format)?;
             let done: u64 = done.parse().map_err(|_| Error::Format)?;
+            job.done_bytes = done;
             if total != "--" {
                 let total: u64 = total.parse().map_err(|_| Error::Format)?;
+                job.total_bytes = Some(total);
                 if total > 0 {
                     job.progress =
                         u16::try_from(u128::from(done.min(total)) * 1000 / u128::from(total)).ok();
                 }
+            }
+            if let Some(speed) = tail
+                .strip_prefix('(')
+                .and_then(|s| s.split_once(" B/s"))
+                .and_then(|(num, _)| num.trim().parse::<u64>().ok())
+            {
+                job.speed_bps = speed;
             }
             job.detail = label(value);
         } else {
@@ -129,6 +149,7 @@ impl Job {
             Action::Pause => matches!(self.state.as_str(), "Queued" | "Running"),
             Action::Cancel => matches!(self.state.as_str(), "Queued" | "Running" | "Paused"),
             Action::Resume => matches!(self.state.as_str(), "Paused" | "Failed"),
+            Action::Retry => matches!(self.state.as_str(), "Failed" | "Queued"),
         }
     }
 }
@@ -138,7 +159,9 @@ pub struct Data {
     pub jobs: BTreeMap<u64, Job>,
     pub links: Vec<Link>,
     pub packages: Vec<(i32, String)>,
+    pub package_tree: Vec<crate::pkg_ui::PackageNodeDto>,
     pub filtered: Vec<(Link, String)>,
+    pub info: BTreeMap<u64, crate::inbox::meta::Info>,
 }
 
 #[derive(Clone, Copy, Default, Eq, PartialEq)]

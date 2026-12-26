@@ -103,6 +103,42 @@ where
     run_ffmpeg(ffmpeg_path, args, token, on_progress).await
 }
 
+pub async fn remux_transport_stream<F>(
+    ffmpeg_path: &Path,
+    input: &Path,
+    output: &Path,
+    token: &CancelToken,
+    on_progress: F,
+) -> Result<(), Error>
+where
+    F: FnMut(FfmpegProgress) + Send,
+{
+    validate_path(input)?;
+    validate_path(output)?;
+    let args = vec![
+        "-hide_banner".into(),
+        "-loglevel".into(),
+        "error".into(),
+        "-n".into(),
+        "-protocol_whitelist".into(),
+        "file".into(),
+        "-f".into(),
+        "mpegts".into(),
+        "-i".into(),
+        input.as_os_str().to_owned(),
+        "-c".into(),
+        "copy".into(),
+        "-movflags".into(),
+        "+faststart".into(),
+        "-f".into(),
+        "mp4".into(),
+        "-progress".into(),
+        "pipe:1".into(),
+        output.as_os_str().to_owned(),
+    ];
+    run_ffmpeg(ffmpeg_path, args, token, on_progress).await
+}
+
 pub async fn extract_audio<F>(
     ffmpeg_path: &Path,
     input: &Path,

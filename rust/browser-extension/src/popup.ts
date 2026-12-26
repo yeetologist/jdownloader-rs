@@ -1,5 +1,5 @@
 import { getWebExtApi, type HostCallResult } from "./browser_api.ts";
-import { hasCapability, type Capabilities, type ControlAction } from "./protocol.ts";
+import { hasCapability, type AttentionReport, type Capabilities, type ControlAction } from "./protocol.ts";
 
 function byId<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id);
@@ -132,12 +132,75 @@ async function refreshSettings(): Promise<void> {
     : "Disabled by default. Enabling requests optional downloads permission.";
 }
 
+function renderAttention(result: HostCallResult | null): void {
+  const section = byId<HTMLElement>("attention-section");
+  const countEl = byId<HTMLElement>("attention-count");
+  const listEl = byId<HTMLElement>("attention-list");
+  if (
+    !result ||
+    !result.connected ||
+    !result.response ||
+    !result.response.ok ||
+    result.response.payload.kind !== "attention"
+  ) {
+    section.hidden = true;
+    return;
+  }
+  const report: AttentionReport = result.response.payload;
+  countEl.textContent = String(report.pending);
+  listEl.replaceChildren();
+  section.hidden = report.items.length === 0;
+  for (const item of report.items) {
+    const li = document.createElement("li");
+    li.className = "job-row";
+    const info = document.createElement("div");
+    info.className = "job-info";
+    info.textContent = `${item.id} [${item.detection}] ${item.reason}`;
+    const actions = document.createElement("div");
+    actions.className = "job-actions";
+    const openBtn = document.createElement("button");
+    openBtn.type = "button";
+    openBtn.className = "btn-small";
+    openBtn.textContent = "Open Page";
+    openBtn.addEventListener("click", () => {
+      void rpc({
+        type: "attention_navigate",
+        attention_id: item.id,
+        job_id: item.job_id,
+        confirmed: true,
+      });
+    });
+    const retryBtn = document.createElement("button");
+    retryBtn.type = "button";
+    retryBtn.className = "btn-small";
+    retryBtn.textContent = "Notify Retry";
+    retryBtn.addEventListener("click", () => {
+      void (async () => {
+        await rpc({
+          type: "attention_retry",
+          attention_id: item.id,
+          job_id: item.job_id,
+          confirmed: true,
+        });
+        await refreshAll();
+      })();
+    });
+    actions.append(openBtn, retryBtn);
+    li.append(info, actions);
+    listEl.appendChild(li);
+  }
+}
+
 async function refreshAll(): Promise<void> {
   const ping = await rpc<HostCallResult>({ type: "ping" });
   const status = ping.connected
     ? await rpc<HostCallResult>({ type: "status" })
     : null;
   renderStatus(ping, status);
+  const att = ping.connected
+    ? await rpc<{ ok: boolean; result: HostCallResult }>({ type: "attention_list" })
+    : null;
+  renderAttention(att && att.ok ? att.result : null);
   await refreshSettings();
   await refreshHandoffBanner();
 }

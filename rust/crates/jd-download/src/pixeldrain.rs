@@ -19,6 +19,9 @@ pub const DOMAINS: [&str; 7] = [
     "pixeldrain.dev",
 ];
 pub const ALT_DOMAIN: &str = "pixeldrain.eu.cc";
+pub const HOSTS: [&str; 8] = [
+    DOMAINS[0], DOMAINS[1], DOMAINS[2], DOMAINS[3], DOMAINS[4], DOMAINS[5], DOMAINS[6], ALT_DOMAIN,
+];
 const LIMIT: u64 = 8 << 20;
 const MAX_DEPTH: usize = 8;
 const MAX_FOLDERS: usize = 64;
@@ -189,6 +192,13 @@ pub fn parse_target(url: &Url) -> Option<Target> {
     }
     let host = url.host_str()?;
     if alt_host(host) {
+        if let Some(rest) = url.path().strip_prefix("/api/file/") {
+            let id = rest.strip_suffix('/').unwrap_or(rest);
+            if url.query().is_none() && url.fragment().is_none() && valid_id(id, 2) {
+                return Some(Target::File(id.to_owned()));
+            }
+            return None;
+        }
         if !matches!(url.path(), "" | "/") || url.query().is_some() {
             return None;
         }
@@ -853,6 +863,13 @@ mod tests {
             "https://pixeldrain.eu.cc/#album=PfYpEZVA&extra=1",
             "https://pixeldrain.eu.cc/#album=../bad&item=0",
             "https://pixeldrain.eu.cc/u/Abc12345",
+            "https://pixeldrain.eu.cc/api/file/a",
+            "https://pixeldrain.eu.cc/api/file/../bad",
+            "https://pixeldrain.eu.cc/api/file/Abc12345/extra",
+            "https://pixeldrain.eu.cc/api/file/Abc12345?download=1",
+            "https://pixeldrain.eu.cc/api/file/Abc12345#frag",
+            "http://pixeldrain.eu.cc/api/file/Abc12345",
+            "https://sub.pixeldrain.eu.cc/api/file/Abc12345",
             "http://pixeldrain.com/u/Abc12345",
             "https://pixeldrain.com.evil.test/u/Abc12345",
             "https://user:pass@pixeldrain.com/u/Abc12345",
@@ -860,6 +877,44 @@ mod tests {
             let u = Url::parse(bad).unwrap();
             assert_eq!(parse_target(&u), None, "{bad}");
         }
+        let alt_file = Url::parse("https://pixeldrain.eu.cc/api/file/Abc12345").unwrap();
+        assert_eq!(
+            parse_target(&alt_file),
+            Some(Target::File("Abc12345".to_owned()))
+        );
+        assert_eq!(
+            canonical(&alt_file).as_ref().map(Url::as_str),
+            Some("https://pixeldrain.com/u/Abc12345")
+        );
+        assert_eq!(
+            link_id(&alt_file).as_deref(),
+            Some("pixeldrain.com://Abc12345")
+        );
+    }
+
+    #[test]
+    fn alt_api_file_resolves_only_against_official_pixeldrain_api() -> Result<(), Error> {
+        let info = json!({
+            "id": "Good1234",
+            "name": "clip.bin",
+            "size": 42,
+            "hash_sha256": "c".repeat(64)
+        })
+        .to_string();
+        let api = Fake::new(HashMap::from([(
+            "https://pixeldrain.com/api/file/Good1234/info".to_owned(),
+            (200, info),
+        )]));
+        let url = Url::parse("https://pixeldrain.eu.cc/api/file/Good1234").unwrap();
+        let base = "https://pixeldrain.com/api";
+        assert_eq!(
+            canonical(&url).as_ref().map(Url::as_str),
+            Some("https://pixeldrain.com/u/Good1234")
+        );
+        let opened = File::open(&api, base, &url)?;
+        assert_eq!(opened.name(), Some("clip.bin"));
+        assert_eq!(opened.size(), Some(42));
+        Ok(())
     }
 
     #[test]

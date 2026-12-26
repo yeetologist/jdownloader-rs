@@ -81,7 +81,9 @@ pub struct Scheduler {
     queues: VecDeque<HostQueue>,
     queued: HashSet<JobId>,
     running: HashMap<JobId, Lease>,
+    caps: HashMap<HostKey, usize>,
     counts: HashMap<HostKey, usize>,
+    forced: HashSet<JobId>,
 }
 
 impl Scheduler {
@@ -98,7 +100,9 @@ impl Scheduler {
             queues: VecDeque::new(),
             queued: HashSet::new(),
             running: HashMap::new(),
+            caps: HashMap::new(),
             counts: HashMap::new(),
+            forced: HashSet::new(),
         })
     }
 
@@ -158,20 +162,71 @@ impl Scheduler {
 
     #[must_use]
     pub fn dispatch(&mut self) -> Option<Lease> {
-        if self.running() >= self.global_limit {
-            return None;
-        }
-        let (turn, index, _) =
-            self.queues
-                .iter()
-                .enumerate()
-                .filter(|(_, queue)| self.running_on(queue.host) < self.host_limit)
-                .flat_map(|(turn, queue)| {
-                    queue.jobs.iter().enumerate().map(move |(index, waiting)| {
-                        (turn, index, (waiting.package, waiting.priority))
-                    })
+        self.dispatch_forced(0, &|_| false)
+    }
+
+    #[must_use]
+    pub fn running_forced(&self) -> usize {
+        self.forced.len()
+    }
+
+    pub(crate) fn limit_host(&mut self, host: HostKey, cap: usize) {
+        let bound = cap.clamp(1, self.host_limit);
+        self.caps
+            .entry(host)
+            .and_modify(|current| *current = (*current).min(bound))
+            .or_insert(bound);
+    }
+
+    fn pick(&self, only: Option<&dyn Fn(JobId) -> bool>) -> Option<(usize, usize)> {
+        self.queues
+            .iter()
+            .enumerate()
+            .filter(|(_, queue)| {
+                self.running_on(queue.host)
+                    < self
+                        .caps
+                        .get(&queue.host)
+                        .copied()
+                        .unwrap_or(self.host_limit)
+            })
+            .flat_map(|(turn, queue)| {
+                queue.jobs.iter().enumerate().map(move |(index, waiting)| {
+                    (
+                        turn,
+                        index,
+                        waiting.job,
+                        (waiting.package, waiting.priority),
+                    )
                 })
-                .min_by_key(|&(_, _, priority)| Reverse(priority))?;
+            })
+            .filter(|&(_, _, job, _)| only.is_none_or(|forced| forced(job)))
+            .min_by_key(|&(_, _, _, priority)| Reverse(priority))
+            .map(|(turn, index, _, _)| (turn, index))
+    }
+
+    #[must_use]
+    pub fn dispatch_forced(
+        &mut self,
+        extra: usize,
+        forced: &dyn Fn(JobId) -> bool,
+    ) -> Option<Lease> {
+        let running = self.running();
+        let normal = running < self.global_limit;
+        let lane = extra > 0
+            && running < self.global_limit.saturating_add(extra)
+            && (self.forced.len() < extra || normal);
+        let chosen = lane
+            .then(|| self.pick(Some(forced)))
+            .flatten()
+            .map(|slot| (slot, true))
+            .or_else(|| {
+                normal
+                    .then(|| self.pick(None))
+                    .flatten()
+                    .map(|slot| (slot, false))
+            });
+        let ((turn, index), lane) = chosen?;
         let mut queue = self.queues.remove(turn)?;
         let host = queue.host;
         let job = queue.jobs.remove(index).job;
@@ -185,6 +240,9 @@ impl Scheduler {
             token: CancelToken::default(),
         }));
         self.running.insert(job, lease.clone());
+        if lane || (extra > 0 && forced(job)) {
+            self.forced.insert(job);
+        }
         *self.counts.entry(host).or_default() += 1;
         self.advance(1);
         Some(lease)
@@ -211,6 +269,7 @@ impl Scheduler {
             return Err(Error::StaleLease);
         }
         self.running.remove(&lease.job());
+        self.forced.remove(&lease.job());
         if let Some(count) = self.counts.get_mut(&lease.host()) {
             *count -= 1;
             if *count == 0 {

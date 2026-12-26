@@ -29,6 +29,7 @@ pub enum Error {
     Missing,
     Request,
     RateLimited,
+    Throttled(Duration),
     Limit,
     Page,
     Flagged,
@@ -36,6 +37,13 @@ pub enum Error {
 
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if let Self::Throttled(wait) = self {
+            return write!(
+                f,
+                "GoFile rate limit reached; the server asks to wait {}s",
+                wait.as_secs()
+            );
+        }
         f.write_str(match self {
             Self::Invalid => "Invalid or oversized GoFile response",
             Self::Restricted => "GoFile requires an account or premium access",
@@ -43,7 +51,7 @@ impl std::fmt::Display for Error {
             Self::Empty => "No downloadable files in this GoFile folder",
             Self::Missing => "GoFile file or folder unavailable",
             Self::Request => "GoFile request failed",
-            Self::RateLimited => "GoFile rate limit reached; retry later",
+            Self::RateLimited | Self::Throttled(_) => "GoFile rate limit reached; retry later",
             Self::Limit => "GoFile folder tree exceeds depth, folder or file bounds",
             Self::Page => "Use grab https://gofile.io/d/CODE before queueing",
             Self::Flagged => "GoFile flagged this file as malicious; download refused",
@@ -178,6 +186,8 @@ impl Guest {
     }
 }
 
+pub const DOMAINS: [&str; 1] = ["gofile.io"];
+
 fn identifier(s: &str) -> bool {
     (1..=128).contains(&s.len())
         && s.bytes()
@@ -186,7 +196,7 @@ fn identifier(s: &str) -> bool {
 
 fn path(url: &Url) -> Option<&str> {
     (url.scheme() == "https"
-        && url.host_str() == Some("gofile.io")
+        && url.host_str() == Some(DOMAINS[0])
         && url.port().is_none()
         && url.username().is_empty()
         && url.password().is_none()
@@ -219,8 +229,14 @@ fn split_entry(url: &Url) -> Result<(&str, &str), Error> {
     }
 }
 
+#[must_use]
+pub fn entry_id(url: &Url) -> Option<String> {
+    let (code, id) = split_entry(url).ok()?;
+    Some(format!("gofile:{code}/{id}"))
+}
+
 pub fn is_entry(url: &Url) -> Result<bool, Error> {
-    if url.host_str() != Some("gofile.io") {
+    if url.host_str() != Some(DOMAINS[0]) {
         return Ok(false);
     }
     split_entry(url).map(|_| true)
@@ -252,7 +268,11 @@ fn data(response: Response) -> Result<Value, Fault> {
     if bytes.len() as u64 > LIMIT {
         return Err(Error::Invalid.into());
     }
-    let Ok(mut result) = serde_json::from_slice::<Value>(&bytes) else {
+    decode(status, &bytes)
+}
+
+fn decode(status: StatusCode, bytes: &[u8]) -> Result<Value, Fault> {
+    let Ok(mut result) = serde_json::from_slice::<Value>(bytes) else {
         return Err(match status {
             StatusCode::UNAUTHORIZED => Fault::Expired,
             StatusCode::NOT_FOUND => Error::Missing.into(),
@@ -358,6 +378,9 @@ impl<A: Api> Context<'_, A> {
                 Err(Fault::Fatal(e)) => return Err(e),
                 Err(Fault::Busy(hint)) => {
                     attempt += 1;
+                    if let Some(wait) = hint.filter(|w| attempt >= API_ATTEMPTS || *w > MAX_WAIT) {
+                        return Err(Error::Throttled(wait));
+                    }
                     if attempt >= API_ATTEMPTS {
                         return Err(Error::RateLimited);
                     }
@@ -371,6 +394,8 @@ impl<A: Api> Context<'_, A> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     pub stored: Url,
+    pub id: String,
+    pub name: String,
     pub folder: Vec<String>,
     pub size: Option<u64>,
     pub md5: Option<String>,
@@ -441,6 +466,8 @@ fn entry(code: &str, id: &str, item: &Value, folder: &[String]) -> Result<Entry,
         .map(str::to_ascii_lowercase);
     Ok(Entry {
         stored,
+        id: id.to_owned(),
+        name: name.to_owned(),
         folder: folder.to_vec(),
         size: item["size"].as_u64(),
         md5,
@@ -499,12 +526,34 @@ fn folder_name(data: &Value, code: &str) -> String {
         .to_owned()
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Crawl {
+    pub entries: Vec<Entry>,
+    pub failures: Vec<(Vec<String>, Error)>,
+}
+
 fn walk<A: Api>(ctx: &Context<'_, A>, root: &str) -> Result<Vec<Entry>, Error> {
+    let crawl = walk_partial(ctx, root)?;
+    match crawl.failures.into_iter().next() {
+        Some((_, error)) => Err(error),
+        None => Ok(crawl.entries),
+    }
+}
+
+fn walk_partial<A: Api>(ctx: &Context<'_, A>, root: &str) -> Result<Crawl, Error> {
     let mut files = Vec::new();
+    let mut failures = Vec::new();
     let mut seen = HashSet::from([root.to_owned()]);
     let mut queue = VecDeque::from([(root.to_owned(), None::<Vec<String>>)]);
     while let Some((code, folder)) = queue.pop_front() {
-        let (data, _) = ctx.contents(&code)?;
+        let data = match (ctx.contents(&code), &folder) {
+            (Ok((data, _)), _) => data,
+            (Err(error), Some(path)) if !matches!(error, Error::Limit) => {
+                failures.push((path.clone(), error));
+                continue;
+            }
+            (Err(error), _) => return Err(error),
+        };
         let folder = match folder {
             Some(folder) => folder,
             None if data["type"] == "folder" => vec![folder_name(&data, &code)],
@@ -529,9 +578,78 @@ fn walk<A: Api>(ctx: &Context<'_, A>, root: &str) -> Result<Vec<Entry>, Error> {
         }
     }
     if files.is_empty() {
+        return Err(failures.into_iter().next().map_or(Error::Empty, |(_, e)| e));
+    }
+    Ok(Crawl {
+        entries: files,
+        failures,
+    })
+}
+
+pub fn collect_partial(url: &Url) -> Result<Crawl, Error> {
+    if !is_share(url) {
+        return Err(Error::Page);
+    }
+    let client = Client::new().map_err(|_| Error::Request)?;
+    let password = Password::from_env();
+    let ctx = Context {
+        api: &client,
+        guest: &GUEST,
+        password: password.as_ref(),
+    };
+    walk_partial(&ctx, path(url).ok_or(Error::Page)?.trim_end_matches('/'))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Saved {
+    pub entries: Vec<Entry>,
+    pub subfolders: Vec<(Url, Vec<String>)>,
+}
+
+pub fn parse_listing(share: &Url, body: &str) -> Result<Saved, Error> {
+    if !is_share(share) {
+        return Err(Error::Page);
+    }
+    if body.len() as u64 > LIMIT {
+        return Err(Error::Invalid);
+    }
+    let code = path(share).ok_or(Error::Page)?.trim_end_matches('/');
+    let data = decode(StatusCode::OK, body.as_bytes()).map_err(|fault| match fault {
+        Fault::Fatal(error) => error,
+        Fault::Busy(_) => Error::RateLimited,
+        Fault::Expired => Error::Request,
+    })?;
+    if data["code"].as_str().is_some_and(|c| c != code) {
+        return Err(Error::Invalid);
+    }
+    let folder = if data["type"] == "folder" {
+        vec![folder_name(&data, code)]
+    } else {
+        Vec::new()
+    };
+    let (mut entries, nested) = level(code, &data, &folder)?;
+    if nested.is_empty() && entries.len() == 1 {
+        entries[0].folder.clear();
+    }
+    if entries.len() > MAX_FILES || nested.len() > MAX_FOLDERS {
+        return Err(Error::Limit);
+    }
+    let mut subfolders = Vec::new();
+    for (child, sub) in nested {
+        let mut url = Url::parse("https://gofile.io/d/").map_err(|_| Error::Invalid)?;
+        url.path_segments_mut()
+            .map_err(|()| Error::Invalid)?
+            .pop_if_empty()
+            .push(&child);
+        subfolders.push((url, sub));
+    }
+    if entries.is_empty() && subfolders.is_empty() {
         return Err(Error::Empty);
     }
-    Ok(files)
+    Ok(Saved {
+        entries,
+        subfolders,
+    })
 }
 
 pub fn collect_entries(url: &Url, password: Option<&Password>) -> Result<Vec<Entry>, Error> {
@@ -952,6 +1070,42 @@ mod tests {
     }
 
     #[test]
+    fn server_deadlines_beyond_the_in_request_cap_are_returned_not_shortened() {
+        let limited = |secs: &'static str| {
+            let mut response = raw(429, "text/plain", "");
+            response
+                .headers_mut()
+                .insert(header::RETRY_AFTER, HeaderValue::from_static(secs));
+            response
+        };
+        let guest = Guest::new();
+        let api = fake(vec![limited("600")]);
+        let result = Context {
+            api: &api,
+            guest: &guest,
+            password: None,
+        }
+        .contents("Demo");
+        assert_eq!(
+            result.err(),
+            Some(Error::Throttled(Duration::from_mins(10)))
+        );
+        assert!(api.waits.borrow().is_empty());
+        let api = fake((0..API_ATTEMPTS).map(|_| limited("3")).collect());
+        let result = Context {
+            api: &api,
+            guest: &guest,
+            password: None,
+        }
+        .contents("Demo");
+        assert_eq!(result.err(), Some(Error::Throttled(Duration::from_secs(3))));
+        assert_eq!(
+            api.waits.borrow().len(),
+            usize::try_from(API_ATTEMPTS - 1).unwrap_or(0)
+        );
+    }
+
+    #[test]
     fn password_is_hashed_and_never_printed() {
         let password = Password::new("hunter2");
         assert_eq!(Password::new(""), None);
@@ -1071,6 +1225,72 @@ mod tests {
             flagged(&flagged_file("a", "x.bin", &json!("yes"))),
             Err(Error::Invalid)
         );
+    }
+
+    #[test]
+    fn partial_crawl_keeps_siblings_and_reports_failed_subfolder()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut root = folder(&json!({
+            "a": file("a", "a.bin"),
+            "s1": {"type":"folder","code":"SubOk","name":"Good"},
+            "s2": {"type":"folder","code":"SubGone","name":"Gone"}
+        }));
+        root["data"]["name"] = json!("Pack");
+        let ok = folder(&json!({"b": file("b", "b.bin")}));
+        let gone = json!({"status":"error-notFound","data":{}});
+        let api = fake(vec![reply(&root), reply(&ok), reply(&gone)]);
+        let guest = Guest::new();
+        let ctx = Context {
+            api: &api,
+            guest: &guest,
+            password: None,
+        };
+        let crawl = walk_partial(&ctx, "Root")?;
+        assert_eq!(crawl.entries.len(), 2);
+        assert_eq!(crawl.entries[1].folder, ["Pack", "Good"]);
+        assert_eq!(crawl.entries[0].name, "a.bin");
+        assert_eq!(crawl.entries[0].size, Some(3));
+        assert_eq!(
+            crawl.failures,
+            vec![(vec!["Pack".to_owned(), "Gone".to_owned()], Error::Missing)]
+        );
+        let api = fake(vec![reply(&root), reply(&ok), reply(&gone)]);
+        let ctx = Context {
+            api: &api,
+            guest: &guest,
+            password: None,
+        };
+        assert_eq!(walk(&ctx, "Root").err(), Some(Error::Missing));
+        Ok(())
+    }
+
+    #[test]
+    fn saved_listing_parses_offline_and_rejects_foreign_codes()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let share = Url::parse("https://gofile.io/d/Root")?;
+        let mut body = folder(&json!({
+            "a": file("a", "a.bin"),
+            "s": {"type":"folder","code":"Sub","name":"Inner"}
+        }));
+        body["data"]["code"] = json!("Root");
+        body["data"]["name"] = json!("Pack");
+        let saved = parse_listing(&share, &body.to_string())?;
+        assert_eq!(saved.entries.len(), 1);
+        assert_eq!(
+            saved.entries[0].md5.as_deref(),
+            Some("0123456789abcdef0123456789abcdef")
+        );
+        assert_eq!(saved.subfolders[0].0.as_str(), "https://gofile.io/d/Sub");
+        assert_eq!(saved.subfolders[0].1, ["Pack", "Inner"]);
+        body["data"]["code"] = json!("Other");
+        assert_eq!(
+            parse_listing(&share, &body.to_string()).err(),
+            Some(Error::Invalid)
+        );
+        let missing = json!({"status":"error-notFound","data":{}}).to_string();
+        assert_eq!(parse_listing(&share, &missing).err(), Some(Error::Missing));
+        assert_eq!(parse_listing(&share, "<html>").err(), Some(Error::Invalid));
+        Ok(())
     }
 
     #[test]

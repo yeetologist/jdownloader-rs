@@ -1,0 +1,45 @@
+K2sCases policy k2s.api=k2s.cc rewrite.keep2=k2s.cc resume=true chunks=1 sim=1 https=true
+K2sCases family_compare fileboom.api=fboom.me fileboom.https=true tezfiles.api=tezfiles.com tezfiles.https=true
+K2sCases match https://k2s.cc/file/aaa1111111111 host=true crawl=true id=k2s.cc://aaa1111111111 ref=null
+K2sCases match https://keep2share.cc/f/AAA1111111111/name.bin host=true crawl=true id=k2s.cc://AAA1111111111 ref=null
+K2sCases match https://www.k2share.cc/preview/info/Spec-Id_123456?site=ref.test host=true crawl=true id=k2s.cc://Spec-Id_123456 ref=ref.test
+K2sCases match https://keep2.cc/folder/fold111111111 host=false crawl=true id=https://keep2.cc/folder/fold111111111 ref=null
+K2sCases match https://k2s.cc/folder/info/FOLD111111111 host=false crawl=true id=https://k2s.cc/folder/info/FOLD111111111 ref=null
+K2sCases match https://k2s.cc/file/short12 host=false crawl=false id=https://k2s.cc/file/short12 ref=null
+K2sCases match https://k2s.cc.evil.test/file/aaa1111111111 host=false crawl=false id=https://k2s.cc.evil.test/file/aaa1111111111 ref=null
+K2sCases fixid normal=aaa1111111111 special=Spec-Id_123456
+K2sCases single aaa1111111111 ret=TRUE avail=TRUE name=sample.bin size=12345 md5=0123456789abcdef0123456789abcdef access=public linkid=k2s.cc://aaa1111111111
+K2sCases single bbb2222222222 ret=TRUE avail=TRUE name=prem.bin size=99999 md5=null access=premium linkid=k2s.cc://bbb2222222222
+K2sCases single ccc3333333333 err=IllegalArgumentException IllegalArgumentException
+K2sCases single ddd4444444444 ret=TRUE avail=FALSE name=gone.bin size=10 md5=null access=null linkid=k2s.cc://ddd4444444444
+K2sCases single Spec-Id_123456 ret=TRUE avail=TRUE name=alias.bin size=42 md5=null access=public linkid=k2s.cc://eee5555555555
+K2sCases single fff6666666666 err=PluginException status=32
+K2sCases single bad400id00001 err=PluginException status=32
+K2sCases err code1 PluginException status=16 value=-1
+K2sCases err code2 PluginException status=16 value=3600000
+K2sCases err code3 AccountRequiredException status=256 value=2
+K2sCases err code7 AccountRequiredException status=256 value=2
+K2sCases err code8 PluginException status=131072 value=-1
+K2sCases err code20 PluginException status=32 value=-1
+K2sCases err code31 PluginException status=8 value=-1
+K2sCases err sub5 PluginException status=16 value=120000
+K2sCases err sub7 AccountRequiredException status=256 value=2
+K2sCases err http429 PluginException status=2048 value=180000
+TurbobitCases policy turbobit.wait=60 html_end=true sim=1 domains=52
+TurbobitCases family_compare hitfile.wait=38 hitfile.html_end=false hitfile.domains=1
+TurbobitCases match https://turbobit.net/AbCdEf123456.html host=true crawl=false id=turbobit.net://AbCdEf123456
+TurbobitCases match https://turbobit.net/abcdef123456.html host=true crawl=false id=turbobit.net://abcdef123456
+TurbobitCases match https://www.turbo.to/AbCdEf123456/demo.zip.html host=true crawl=false id=turbobit.net://AbCdEf123456
+TurbobitCases match https://turb.cc/download/free/abcdef123456 host=true crawl=false id=turbobit.net://abcdef123456
+TurbobitCases match https://turbobit.net/download/redirect/Tok123/abcdef123456 host=true crawl=false id=turbobit.net://abcdef123456
+TurbobitCases match https://turbobit.net/download/folder/12345 host=false crawl=true id=https://turbobit.net/download/folder/12345
+TurbobitCases match https://turbobit.net.evil.test/AbCdEf123456.html host=false crawl=false id=turbobit.net://AbCdEf123456
+TurbobitCases info AbCdEf123456 name=demo.bin size=4096
+TurbobitCases md5 found=true hash=0123456789abcdef0123456789abcdef
+TurbobitCases folder 12345 count=2
+TurbobitCases folder_item url=https://127.0.0.1/AbCdEf123456.html name=demo.bin size=4000 path=DemoFolder
+TurbobitCases folder_item url=https://127.0.0.1/download/folder/67890 name=67890 size=-1 path=DemoFolder
+TurbobitCases folder_empty count=1 avail=offline_dummy
+TurbobitCases err not_found PluginException status=32
+TurbobitCases err captcha PluginException status=8
+TurbobitCases err size_limit AccountRequiredException status=256

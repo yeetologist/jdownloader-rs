@@ -223,7 +223,10 @@ fn menu_item(label: &'static str, action: ContextAction, enabled: bool) -> Conte
 pub fn context_menu_entries(target: ContextMenuTarget) -> Vec<ContextMenuItem> {
     let active = target.status.is_active();
     let multi = target.selection == SelectionKind::Multiple;
-    let can_retry = matches!(target.status, RuntimeBadge::Failed | RuntimeBadge::Paused);
+    let can_retry = matches!(
+        target.status,
+        RuntimeBadge::Failed | RuntimeBadge::RetryWait
+    );
     let can_force = !active
         && !matches!(
             target.status,
@@ -255,7 +258,7 @@ pub fn context_menu_entries(target: ContextMenuTarget) -> Vec<ContextMenuItem> {
             ContextAction::Resume,
             target.status == RuntimeBadge::Paused,
         ),
-        menu_item("Retry failed", ContextAction::RetryFailed, can_retry),
+        menu_item("Retry now", ContextAction::RetryFailed, can_retry),
         menu_item("Reset (confirm)", ContextAction::Reset, !active),
         menu_item(
             "Cancel",

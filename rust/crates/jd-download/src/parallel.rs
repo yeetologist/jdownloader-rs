@@ -46,8 +46,11 @@ impl std::error::Error for Error {
     }
 }
 
-struct Batch<T, R> {
+struct Batch<'f, T, R> {
     scheduler: Scheduler,
+    extra: usize,
+    cap: &'f (dyn Fn(&T) -> Option<usize> + Sync),
+    forced: &'f (dyn Fn(JobId) -> bool + Sync),
     pending: HashMap<JobId, (usize, T)>,
     active: HashMap<JobId, CancelToken>,
     results: Vec<(usize, JobId, R)>,
@@ -55,7 +58,7 @@ struct Batch<T, R> {
     admitted: usize,
 }
 
-impl<T, R> Batch<T, R> {
+impl<T, R> Batch<'_, T, R> {
     fn stop(&mut self, error: Error) {
         self.failure.get_or_insert(error);
         for token in self.active.values() {
@@ -67,7 +70,7 @@ impl<T, R> Batch<T, R> {
         if self.failure.is_some() {
             return None;
         }
-        let lease = self.scheduler.dispatch()?;
+        let lease = self.scheduler.dispatch_forced(self.extra, self.forced)?;
         let Some((index, value)) = self.pending.remove(&lease.job()) else {
             self.stop(Error::MissingTask);
             return None;
@@ -110,7 +113,7 @@ pub struct Feed {
 }
 
 fn admit<T, R>(
-    state: &mut Batch<T, R>,
+    state: &mut Batch<'_, T, R>,
     tasks: Vec<Task<T>>,
     priority: &impl Fn(JobId) -> i32,
     strict: bool,
@@ -120,6 +123,9 @@ fn admit<T, R>(
             && (state.pending.contains_key(&task.job) || state.active.contains_key(&task.job))
         {
             continue;
+        }
+        if let Some(cap) = (state.cap)(&task.value) {
+            state.scheduler.limit_host(task.host, cap);
         }
         state
             .scheduler
@@ -139,9 +145,34 @@ pub fn run_feed<T: Send, R: Send>(
     refill: impl Fn(&dyn Fn(JobId) -> bool) -> Vec<Task<T>>,
     execute: impl Fn(T, CancelToken) -> R + Sync,
 ) -> Result<Vec<(JobId, R)>, Error> {
+    let forced = Forced {
+        cap: &|_| None,
+        extra: 0,
+        is_forced: &|_| false,
+    };
+    run_forced(tasks, feed, &forced, priority, refill, execute)
+}
+
+pub struct Forced<'f, T> {
+    pub cap: &'f (dyn Fn(&T) -> Option<usize> + Sync),
+    pub extra: usize,
+    pub is_forced: &'f (dyn Fn(JobId) -> bool + Sync),
+}
+
+pub fn run_forced<T: Send, R: Send>(
+    tasks: Vec<Task<T>>,
+    feed: &Feed,
+    forced: &Forced<'_, T>,
+    priority: impl Fn(JobId) -> i32,
+    refill: impl Fn(&dyn Fn(JobId) -> bool) -> Vec<Task<T>>,
+    execute: impl Fn(T, CancelToken) -> R + Sync,
+) -> Result<Vec<(JobId, R)>, Error> {
     let scheduler = Scheduler::new(feed.global, feed.per_host).map_err(Error::Schedule)?;
     let mut initial = Batch {
         scheduler,
+        cap: forced.cap,
+        extra: forced.extra,
+        forced: forced.is_forced,
         pending: HashMap::with_capacity(tasks.len()),
         active: HashMap::new(),
         results: Vec::with_capacity(tasks.len()),
@@ -219,13 +250,13 @@ pub fn run_feed<T: Send, R: Send>(
         .collect())
 }
 
-fn work<'a, T, R>(
+fn work<'a, 'f: 'a, T, R>(
     first: (Lease, usize, T),
-    lock: &impl Fn() -> MutexGuard<'a, Batch<T, R>>,
+    lock: &impl Fn() -> MutexGuard<'a, Batch<'f, T, R>>,
     wake: &Condvar,
     execute: &impl Fn(T, CancelToken) -> R,
 ) where
-    T: 'a,
+    T: 'f,
     R: 'a,
 {
     let mut current = Some(first);

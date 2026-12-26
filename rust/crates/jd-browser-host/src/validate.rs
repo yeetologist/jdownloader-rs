@@ -22,6 +22,10 @@ pub enum ValidationError {
     Selection,
     #[error("CLI binary path must point to an existing regular file")]
     CliBinary,
+    #[error("attention id must be 'job:<id>' or 'link:<id>' with a positive integer")]
+    AttentionId,
+    #[error("job_id does not match the bound attention_id")]
+    CrossJobBinding,
 }
 
 pub fn request_id(raw: &str) -> Result<(), ValidationError> {
@@ -168,4 +172,35 @@ pub fn cli_binary(path: &Path) -> Result<(), ValidationError> {
         return Err(ValidationError::CliBinary);
     }
     Ok(())
+}
+
+pub fn attention_binding(
+    attention_id: &str,
+    job_id: Option<u64>,
+) -> Result<Option<u64>, ValidationError> {
+    if let Some(rest) = attention_id.strip_prefix("job:") {
+        let parsed = rest
+            .parse::<u64>()
+            .ok()
+            .filter(|&v| v > 0)
+            .ok_or(ValidationError::AttentionId)?;
+        if let Some(provided) = job_id
+            && provided != parsed
+        {
+            return Err(ValidationError::CrossJobBinding);
+        }
+        return Ok(Some(parsed));
+    }
+    if let Some(rest) = attention_id.strip_prefix("link:") {
+        let _ = rest
+            .parse::<u64>()
+            .ok()
+            .filter(|&v| v > 0)
+            .ok_or(ValidationError::AttentionId)?;
+        if job_id.is_some() {
+            return Err(ValidationError::CrossJobBinding);
+        }
+        return Ok(None);
+    }
+    Err(ValidationError::AttentionId)
 }

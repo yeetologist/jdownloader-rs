@@ -122,12 +122,37 @@ pub(crate) fn metadata(report: &str) -> Result<(bool, String), Error> {
             length.parse::<u64>().map_err(|_| Error::Format)?
         )
     };
-    Ok((ok, format!("{state}   /   HTTP {status}   /   {size}")))
+    let note = file_pass_note(report).map_or_else(String::new, |rule| {
+        format!("   /   Filtered after check by {rule}")
+    });
+    Ok((
+        ok,
+        format!("{state}   /   HTTP {status}   /   {size}{note}"),
+    ))
+}
+
+fn file_pass_note(report: &str) -> Option<String> {
+    let line = report
+        .lines()
+        .find_map(|line| line.split_once(" filtered pass=file rule="))?
+        .1;
+    let rule = line.split(" reason=").next().unwrap_or(line);
+    Some(rule.chars().take(64).collect())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_pass_filtering_is_shown_with_the_rule_name() {
+        let report = "status=200 available=true type=unknown length=12 filename=a.bin\n\
+                      4 filtered pass=file rule=Tiny files reason=size Matched: Verified(12)\n";
+        assert_eq!(
+            metadata(report).unwrap().1,
+            "Available   /   HTTP 200   /   12 bytes   /   Filtered after check by Tiny files"
+        );
+    }
 
     #[test]
     fn only_typed_fields_are_displayed() {

@@ -274,6 +274,7 @@ impl Client {
         headers: &HeaderMap,
         body: String,
         cookie: Option<HeaderValue>,
+        referer: Option<&str>,
         agent: Option<&str>,
     ) -> io::Result<crate::probe::Response> {
         validate_provider_headers(headers)?;
@@ -284,6 +285,9 @@ impl Client {
             .header(ACCEPT_ENCODING, "identity")
             .headers(headers.clone())
             .body(body);
+        if let Some(page) = referer {
+            req = req.header(http::header::REFERER, page);
+        }
         if let Some(agent) = agent {
             req = req.header(http::header::USER_AGENT, agent);
         }

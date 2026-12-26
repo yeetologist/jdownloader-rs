@@ -30,10 +30,11 @@ impl Api for Net {
     fn post(
         &self,
         url: &Url,
+        headers: &HeaderMap,
         body: String,
         cookie: Option<HeaderValue>,
     ) -> std::io::Result<Response> {
-        self.0.post(url, body, cookie)
+        self.0.post(url, headers, body, cookie)
     }
 
     fn pause(&self, _: Duration) {}

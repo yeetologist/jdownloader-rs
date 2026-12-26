@@ -511,7 +511,7 @@ pub(super) fn wait_seconds(site: &Site, html: &str) -> Option<u64> {
         && let Some(tenths) = first(rxc!(r"var estimated_time = (\d+)"), html)
             .map(|v| v.parse::<u64>().unwrap_or(u64::MAX))
     {
-        return Some(tenths.div_ceil(10));
+        return Some(tenths / 10);
     }
     first(
         rx!(r#"id=(?:"|')countdown_str(?:"|')[^>]*>[^<>]*<span id=[^>]*>\s*(\d+)\s*</span>"#),
@@ -568,14 +568,20 @@ fn forms(html: &str) -> Vec<FormData> {
                 .iter()
                 .find(|(k, _)| k.eq_ignore_ascii_case("name"))
                 .map(|(_, v)| v.clone());
+            let decode_field = |raw: &str| {
+                url::form_urlencoded::parse(format!("k={raw}").as_bytes())
+                    .next()
+                    .map(|(_, v)| v.into_owned())
+                    .unwrap_or_default()
+            };
             let mut fields: Vec<(String, String)> = form
                 .fields
                 .iter()
                 .filter(|p| !p.field.disabled)
                 .filter_map(|p| {
                     Some((
-                        p.field.key.clone()?,
-                        p.field.value.clone().unwrap_or_default(),
+                        decode_field(p.field.key.as_deref()?),
+                        decode_field(p.field.value.as_deref().unwrap_or_default()),
                     ))
                 })
                 .collect();
@@ -635,7 +641,33 @@ pub(super) fn download1(site: &Site, html: &str, page_url: &str) -> Option<FormD
     Some(form)
 }
 
-pub(super) fn download2(html: &str) -> Option<FormData> {
+fn uuid_v4() -> Option<String> {
+    let mut b = [0u8; 16];
+    getrandom::fill(&mut b).ok()?;
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    Some(format!(
+        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+        b[0],
+        b[1],
+        b[2],
+        b[3],
+        b[4],
+        b[5],
+        b[6],
+        b[7],
+        b[8],
+        b[9],
+        b[10],
+        b[11],
+        b[12],
+        b[13],
+        b[14],
+        b[15]
+    ))
+}
+
+pub(super) fn download2(site: &Site, html: &str) -> Option<FormData> {
     let all = forms(html);
     let found = all
         .iter()
@@ -644,7 +676,17 @@ pub(super) fn download2(html: &str) -> Option<FormData> {
         })
         .or_else(|| all.iter().find(|f| f.get("\u{0}name") == Some("F1")))
         .or_else(|| all.iter().find(|f| f.get("op") == Some("download2")))?;
-    Some(strip_meta(found.clone()))
+    let mut form = strip_meta(found.clone());
+    if form.get("adblock_detected").is_some_and(str::is_empty) {
+        form.put("adblock_detected", "0");
+    }
+    if site.flavor == Flavor::Katfile
+        && form.get("device_id").is_none()
+        && let Some(id) = uuid_v4()
+    {
+        form.put("device_id", &id);
+    }
+    Some(form)
 }
 
 pub(super) fn official_form(html: &str) -> Option<FormData> {
@@ -675,7 +717,7 @@ pub(super) fn dllink(site: &Site, html: &str, current: &str) -> Option<String> {
         .find(|link| *link != current)
         .map(|link| link.replace("&amp;", "&"))?;
     match site.flavor {
-        Flavor::Uploadrar if download2(html).is_some() => None,
+        Flavor::Uploadrar if download2(site, html).is_some() => None,
         Flavor::Lulustream if found.to_ascii_lowercase().contains(".m3u8") => None,
         _ => Some(found),
     }

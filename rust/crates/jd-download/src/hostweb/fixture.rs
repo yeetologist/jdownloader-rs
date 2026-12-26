@@ -133,7 +133,13 @@ impl Api for Fixture {
         Ok(self.serve("GET", url, None, headers, cookie.as_ref()))
     }
 
-    fn post(&self, url: &Url, body: String, cookie: Option<HeaderValue>) -> io::Result<Response> {
-        Ok(self.serve("POST", url, Some(&body), &HeaderMap::new(), cookie.as_ref()))
+    fn post(
+        &self,
+        url: &Url,
+        headers: &HeaderMap,
+        body: String,
+        cookie: Option<HeaderValue>,
+    ) -> io::Result<Response> {
+        Ok(self.serve("POST", url, Some(&body), headers, cookie.as_ref()))
     }
 }

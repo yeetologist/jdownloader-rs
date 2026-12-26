@@ -37,8 +37,14 @@ impl Api for Fixture {
         self.0.get(url, headers, cookie)
     }
 
-    fn post(&self, url: &Url, body: String, cookie: Option<HeaderValue>) -> io::Result<Response> {
-        self.0.post(url, body, cookie)
+    fn post(
+        &self,
+        url: &Url,
+        headers: &HeaderMap,
+        body: String,
+        cookie: Option<HeaderValue>,
+    ) -> io::Result<Response> {
+        self.0.post(url, headers, body, cookie)
     }
 
     fn pause(&self, _: std::time::Duration) {}

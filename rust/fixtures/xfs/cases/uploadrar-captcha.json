@@ -1,0 +1,80 @@
+{
+  "version": 1,
+  "operation": "resolve",
+  "plugin": "uploadrar.com",
+  "input": "https://uploadrar.com/urcapt000005",
+  "environment": "DOWNLOAD",
+  "steps": [
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://uploadrar.com/urcapt000005",
+        "headers": [
+          ["user-agent", "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:153.0) Gecko/20100101 Firefox/153.0"],
+          ["accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"],
+          ["accept-language", "en-gb, en;q=0.8"],
+          ["accept-encoding", "identity"],
+          ["cache-control", "no-cache"],
+          ["sec-fetch-mode", "navigate"],
+          ["sec-gpc", "1"],
+          ["sec-fetch-dest", "document"],
+          ["sec-fetch-site", "none"],
+          ["sec-fetch-user", "?1"],
+          ["upgrade-insecure-requests", "1"],
+          ["cookie", "lang=english"]
+        ],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          ["connection", "close"],
+          ["content-type", "text/html"]
+        ],
+        "body_sha256": "20e0f12e4dd32db82cfa752e3366ebc3f650983baf132e2f3e91adafb9380b1c",
+        "body_file": "ur_capt_landing.html"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://uploadrar.com/urcapt000005",
+        "headers": [
+          ["user-agent", "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:153.0) Gecko/20100101 Firefox/153.0"],
+          ["accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"],
+          ["accept-language", "en-gb, en;q=0.8"],
+          ["accept-encoding", "gzip, deflate, br"],
+          ["cache-control", "no-cache"],
+          ["referer", "https://uploadrar.com/urcapt000005"],
+          ["sec-gpc", "1"],
+          ["sec-fetch-dest", "document"],
+          ["sec-fetch-mode", "cors"],
+          ["sec-fetch-site", "same-origin"],
+          ["content-type", "application/x-www-form-urlencoded"],
+          ["content-length", "97"],
+          ["cookie", "lang=english"]
+        ],
+        "body": "op=download1&usr_login=&id=urcapt000005&fname=captcha-file.zip&referer=&method_free=Free+Download"
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          ["connection", "close"],
+          ["content-type", "text/html"]
+        ],
+        "body_sha256": "9545ca13dc96424f7b1f8df461e0deb86aab68ed903216c878e9e5f47cc369b6",
+        "body_file": "ur_capt.html"
+      }
+    }
+  ],
+  "waits_ms": [],
+  "outcome": {
+    "kind": "error",
+    "category": "captcha",
+    "retry_ms": null,
+    "java_exception": "Signal",
+    "java_status": null,
+    "java_value": null,
+    "message": "recaptcha_v2"
+  }
+}

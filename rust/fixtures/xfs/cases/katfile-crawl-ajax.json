@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "operation": "crawl",
+  "plugin": "katfile.com",
+  "input": "https://katfile.com/users/synthuser/77/Sub_Pack",
+  "environment": "CRAWLER",
+  "steps": [
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://katfile.com/users/synthuser/77/Sub_Pack",
+        "headers": [
+          ["user-agent", "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:76.0) Gecko/20100101 Firefox/76.0"],
+          ["accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"],
+          ["accept-language", "de,en-gb;q=0.7,en;q=0.3"],
+          ["accept-encoding", "gzip, deflate, br"],
+          ["cache-control", "no-cache"]
+        ],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          ["connection", "close"],
+          ["content-type", "text/html"]
+        ],
+        "body_sha256": "634602d424652c07f62004ccb31c990bce08468930fad5bcdd566352cf58683d",
+        "body_file": "kf_sub.html"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://katfile.com/users/synthuser/77/Sub_Pack",
+        "headers": [
+          ["user-agent", "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:76.0) Gecko/20100101 Firefox/76.0"],
+          ["accept", "*/*"],
+          ["accept-language", "de,en-gb;q=0.7,en;q=0.3"],
+          ["accept-encoding", "gzip, deflate, br"],
+          ["cache-control", "no-cache"],
+          ["referer", "https://katfile.com/users/synthuser/77/Sub_Pack"],
+          ["x-requested-with", "XMLHttpRequest"],
+          ["content-type", "application/x-www-form-urlencoded; charset=UTF-8"],
+          ["content-length", "75"]
+        ],
+        "body": "op=user_public&load=files&fld_id=77&usr_login=synthuser&token=tok123&page=2"
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          ["connection", "close"],
+          ["content-type", "text/html"]
+        ],
+        "body_sha256": "0918e227eed3468e0d26ac957907d06433a61e26d158791c15c366f2dbd9817a",
+        "body_file": "kf_sub_p2.html"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://katfile.com/users/synthuser/77/Sub_Pack",
+        "headers": [
+          ["user-agent", "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:76.0) Gecko/20100101 Firefox/76.0"],
+          ["accept", "*/*"],
+          ["accept-language", "de,en-gb;q=0.7,en;q=0.3"],
+          ["accept-encoding", "gzip, deflate, br"],
+          ["cache-control", "no-cache"],
+          ["referer", "https://katfile.com/users/synthuser/77/Sub_Pack"],
+          ["x-requested-with", "XMLHttpRequest"],
+          ["content-type", "application/x-www-form-urlencoded; charset=UTF-8"],
+          ["content-length", "75"]
+        ],
+        "body": "op=user_public&load=files&fld_id=77&usr_login=synthuser&token=tok123&page=3"
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          ["connection", "close"],
+          ["content-type", "text/html"]
+        ],
+        "body_sha256": "80a8d20ff0324f3310a0443ab832d10dd438ac28cc4363bfd54474febfbddc50",
+        "body_file": "empty_fragment.html"
+      }
+    }
+  ],
+  "waits_ms": [],
+  "outcome": {
+    "kind": "crawled",
+    "items": [
+      {
+        "url": "https://katfile.com/kfrow0000004/inner.iso.html",
+        "name": "inner.iso",
+        "size": 2000000000,
+        "available": true,
+        "package": "Sub Pack"
+      },
+      {
+        "url": "https://katfile.com/kfrow0000005/notes.txt.html",
+        "name": "notes.txt",
+        "size": 512,
+        "available": true,
+        "package": "Sub Pack"
+      }
+    ]
+  }
+}

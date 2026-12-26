@@ -1,0 +1,174 @@
+{
+  "version": 1,
+  "operation": "resolve",
+  "plugin": "lulustream.com",
+  "input": "https://lulustream.com/lufile000001",
+  "environment": "DOWNLOAD",
+  "steps": [
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://lulustream.com/lufile000001",
+        "headers": [
+          ["user-agent", "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:76.0) Gecko/20100101 Firefox/76.0"],
+          ["accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"],
+          ["accept-language", "en-gb, en;q=0.8"],
+          ["accept-encoding", "identity"],
+          ["cache-control", "no-cache"],
+          ["cookie", "lang=english"]
+        ],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          ["connection", "close"],
+          ["content-type", "text/html"]
+        ],
+        "body_sha256": "348ca0836abe28e4235564a97221ab25c854f9475bed4fcd226e2bdf200a2633",
+        "body_file": "lu_landing.html"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://lulustream.com/d/lufile000001",
+        "headers": [
+          ["user-agent", "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:76.0) Gecko/20100101 Firefox/76.0"],
+          ["accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"],
+          ["accept-language", "en-gb, en;q=0.8"],
+          ["accept-encoding", "gzip, deflate, br"],
+          ["cache-control", "no-cache"],
+          ["referer", "https://lulustream.com/lufile000001"],
+          ["cookie", "lang=english"]
+        ],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          ["connection", "close"],
+          ["content-type", "text/html"]
+        ],
+        "body_sha256": "17ca9b57dff5d11fc69e26343d94977f0088b7f1ae6ac54be295a5d7b7cf10cb",
+        "body_file": "lu_d.html"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://lulustream.com/d/lufile000001",
+        "headers": [
+          ["user-agent", "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:76.0) Gecko/20100101 Firefox/76.0"],
+          ["accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"],
+          ["accept-language", "en-gb, en;q=0.8"],
+          ["accept-encoding", "gzip, deflate, br"],
+          ["cache-control", "no-cache"],
+          ["referer", "https://lulustream.com/lufile000001"],
+          ["cookie", "lang=english"]
+        ],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          ["connection", "close"],
+          ["content-type", "text/html"]
+        ],
+        "body_sha256": "17ca9b57dff5d11fc69e26343d94977f0088b7f1ae6ac54be295a5d7b7cf10cb",
+        "body_file": "lu_d.html"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://lulustream.com/d/lufile000001_o",
+        "headers": [
+          ["user-agent", "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:76.0) Gecko/20100101 Firefox/76.0"],
+          ["accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"],
+          ["accept-language", "en-gb, en;q=0.8"],
+          ["accept-encoding", "gzip, deflate, br"],
+          ["cache-control", "no-cache"],
+          ["referer", "https://lulustream.com/d/lufile000001"],
+          ["cookie", "lang=english"]
+        ],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          ["connection", "close"],
+          ["content-type", "text/html"]
+        ],
+        "body_sha256": "2db35a93abe5c1eeb91d9644bbc133a9ec7d23fbf08dd86cd486a0dfa246e82a",
+        "body_file": "lu_d_o.html"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://lulustream.com/d/lufile000001_o",
+        "headers": [
+          ["user-agent", "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:76.0) Gecko/20100101 Firefox/76.0"],
+          ["accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"],
+          ["accept-language", "en-gb, en;q=0.8"],
+          ["accept-encoding", "gzip, deflate, br"],
+          ["cache-control", "no-cache"],
+          ["referer", "https://lulustream.com/d/lufile000001_o"],
+          ["content-type", "application/x-www-form-urlencoded"],
+          ["content-length", "54"],
+          ["cookie", "lang=english"]
+        ],
+        "body": "op=download_orig&id=lufile000001&mode=o&hash=synthhash"
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          ["connection", "close"],
+          ["content-type", "text/html"]
+        ],
+        "body_sha256": "1112ee19f4bc9abc859aa331b4e958292c8ee12057e74070a03c2a3794f8ade8",
+        "body_file": "lu_link.html"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://s3.lulustream.com/d/lusynthvid01/Synthetic_Clip_o.mp4",
+        "headers": [
+          ["user-agent", "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:76.0) Gecko/20100101 Firefox/76.0"],
+          ["accept", "video/*;q=0.9,*/*;q=0.5"],
+          ["accept-language", "en-gb, en;q=0.8"],
+          ["accept-encoding", "identity"],
+          ["cache-control", "no-cache"],
+          ["referer", "https://lulustream.com/d/lufile000001"],
+          ["cookie", "lang=english"]
+        ],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          ["connection", "close"],
+          ["content-type", "video/mp4"]
+        ],
+        "body_sha256": "011c84f4e24161691915bad9598e9c9fdb6c42ff2ba9bc081e540d54970fbd12",
+        "body_media_len": 5000
+      }
+    }
+  ],
+  "waits_ms": [
+    {
+      "after_step": 4,
+      "ms": 5000
+    }
+  ],
+  "outcome": {
+    "kind": "resolved",
+    "url": "https://s3.lulustream.com/d/lusynthvid01/Synthetic_Clip_o.mp4",
+    "method": "GET",
+    "filename": "Synthetic Clip.mp4",
+    "resume": true,
+    "chunks": 0
+  }
+}

@@ -365,4 +365,6 @@ pub fn redact(url: &Url) -> String {
 }
 
 #[cfg(test)]
+mod tape_tests;
+#[cfg(test)]
 mod tests;

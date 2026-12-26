@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "operation": "check",
+  "plugin": "uploadrar.com",
+  "input": "https://uploadrar.com/urfile000001",
+  "environment": "LINK_CHECK",
+  "steps": [
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://uploadrar.com/urfile000001",
+        "headers": [
+          ["user-agent", "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:153.0) Gecko/20100101 Firefox/153.0"],
+          ["accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"],
+          ["accept-language", "en-gb, en;q=0.8"],
+          ["accept-encoding", "identity"],
+          ["cache-control", "no-cache"],
+          ["sec-fetch-mode", "navigate"],
+          ["sec-gpc", "1"],
+          ["sec-fetch-dest", "document"],
+          ["sec-fetch-site", "none"],
+          ["sec-fetch-user", "?1"],
+          ["upgrade-insecure-requests", "1"],
+          ["cookie", "lang=english"]
+        ],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          ["connection", "close"],
+          ["content-type", "text/html"],
+          ["set-cookie", "xfss=u1; path=/"]
+        ],
+        "body_sha256": "5805584e8220ab31d2356fb5c830b9b7af6c44ed8dda3a1670e5c507360ff022",
+        "body_file": "ur_landing.html"
+      }
+    }
+  ],
+  "waits_ms": [],
+  "outcome": {
+    "kind": "checked",
+    "available": "TRUE",
+    "filename": "synthetic-archive.rar",
+    "size": 1572864,
+    "verified_size": -1,
+    "link_id": "uploadrar.com://urfile000001"
+  }
+}

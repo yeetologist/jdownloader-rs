@@ -3,7 +3,7 @@ use super::{
     link, page, same_site,
 };
 use crate::{
-    hostweb::{self, Api, Method, Net, Page, Scope, Session},
+    hostweb::{self, Api, CookieJar, Method, Net, Page, Scope, Session},
     probe::Response,
 };
 use http::{HeaderMap, StatusCode, header};
@@ -107,7 +107,7 @@ pub(super) fn session<'a, A: Api + ?Sized>(
     cancel: Option<&'a CancelToken>,
 ) -> Session<'a, A> {
     let mut session = Session::new(api, cancel, hosts(site));
-    session.seed("lang", "english");
+    session.seed_domain(site.host, "lang", "english");
     session
 }
 
@@ -249,7 +249,10 @@ fn abuse<A: Api + ?Sized>(
     };
     let url = Url::parse(&format!("https://{host}/?op=report_file&id={}", link.fuid))
         .map_err(|_| Error::Invalid)?;
-    let page = match session.page(Method::Get, &url) {
+    let prev = session.last_url().cloned();
+    let res = session.page(Method::Get, &url);
+    session.set_last_url(prev);
+    let page = match res {
         Ok(page) => page,
         Err(hostweb::Fault::Cancelled) => return Err(Error::Cancelled),
         Err(hostweb::Fault::Delayed(s)) => return Err(Error::RateLimited(s)),
@@ -277,6 +280,7 @@ pub struct File {
     name: Option<String>,
     variant: Option<String>,
     referer: Option<String>,
+    cookies: CookieJar,
     pub(super) current: Arc<Mutex<Url>>,
 }
 
@@ -295,6 +299,7 @@ struct Resolved {
     name: Option<String>,
     variant: Option<String>,
     referer: Option<String>,
+    cookies: CookieJar,
 }
 
 pub(super) fn cap_wait<A: Api + ?Sized>(
@@ -350,11 +355,19 @@ fn file_flow<A: Api + ?Sized>(
         return media_url(site, &raw, &page.url);
     }
     if let Some(form) = page::download1(site, &page.body, page.url.as_str()) {
+        if !site.skips_wait()
+            && let Some(seconds) = page::wait_seconds(site, &page.body)
+        {
+            cap_wait(session, seconds)?;
+        }
         let (next, action) = submit(session, &form, &page.url)?;
         if let Some(media) = posted(site, &next, &action)? {
             return Ok(media);
         }
         page::check_errors(site, next.status, next.url.as_str(), &next.body)?;
+        if let Some(raw) = page::dllink(site, &next.body, next.url.as_str()) {
+            return media_url(site, &raw, &next.url);
+        }
         page = next;
     }
     download2(session, link, page)
@@ -367,7 +380,7 @@ fn download2<A: Api + ?Sized>(
 ) -> Result<Url, Error> {
     let site = link.site;
     for _ in 0..DOWNLOAD2_ROUNDS {
-        let Some(form) = page::download2(&page.body) else {
+        let Some(form) = page::download2(site, &page.body) else {
             break;
         };
         if page::password(&page.body) {
@@ -376,7 +389,9 @@ fn download2<A: Api + ?Sized>(
         if page::captcha(site, &form.html, &page.body) {
             return Err(Error::Captcha);
         }
-        if let Some(seconds) = page::wait_seconds(site, &page.body) {
+        if !site.skips_wait()
+            && let Some(seconds) = page::wait_seconds(site, &page.body)
+        {
             cap_wait(session, seconds)?;
         }
         let (next, action) = submit(session, &form, &page.url)?;
@@ -406,18 +421,19 @@ fn official_flow<A: Api + ?Sized>(
     session: &mut Session<'_, A>,
     link: &Link,
     landing: &Page,
-) -> Result<(Url, Option<String>), Error> {
+) -> Result<(Url, Option<String>, String), Error> {
     let site = link.site;
-    let variants = if link_of(&landing.url).is_some_and(|l| l.kind == UrlKind::Official) {
-        page::variants(&landing.body)
-    } else {
-        let url = link
-            .at(&format!("/d/{}", link.fuid))
-            .ok_or(Error::Invalid)?;
-        let listing = session.page(Method::Get, &url)?;
-        page::check_errors(site, listing.status, listing.url.as_str(), &listing.body)?;
-        page::variants(&listing.body)
-    };
+    let (variants, listing_url) =
+        if link_of(&landing.url).is_some_and(|l| l.kind == UrlKind::Official) {
+            (page::variants(&landing.body), landing.url.clone())
+        } else {
+            let url = link
+                .at(&format!("/d/{}", link.fuid))
+                .ok_or(Error::Invalid)?;
+            let listing = session.page(Method::Get, &url)?;
+            page::check_errors(site, listing.status, listing.url.as_str(), &listing.body)?;
+            (page::variants(&listing.body), listing.url)
+        };
     let chosen = page::best(&variants).ok_or(Error::Unsupported)?;
     let url = link.at(&chosen.path).ok_or(Error::Invalid)?;
     let mut page = session.page(Method::Get, &url)?;
@@ -432,13 +448,17 @@ fn official_flow<A: Api + ?Sized>(
         )?;
         let (next, action) = submit(session, &form, &page.url)?;
         if let Some(media) = posted(site, &next, &action)? {
-            return Ok((media, Some(chosen.label())));
+            return Ok((media, Some(chosen.label()), listing_url.as_str().to_owned()));
         }
         page::check_errors(site, next.status, next.url.as_str(), &next.body)?;
         page = next;
     }
     match page::dllink(site, &page.body, page.url.as_str()) {
-        Some(raw) => Ok((media_url(site, &raw, &page.url)?, Some(chosen.label()))),
+        Some(raw) => Ok((
+            media_url(site, &raw, &page.url)?,
+            Some(chosen.label()),
+            listing_url.as_str().to_owned(),
+        )),
         None => Err(page::last_resort(&page.body)),
     }
 }
@@ -457,6 +477,7 @@ fn resolve(
             name,
             variant: None,
             referer,
+            cookies: session.cookies(),
         });
     }
     let (link, page) = landing(&mut session, start)?;
@@ -465,11 +486,12 @@ fn resolve(
             name: leaf(&page.url),
             media: media_url(site, page.url.as_str(), &page.url)?,
             variant: None,
-            referer: None,
+            referer: session.last_url().map(|u| u.as_str().to_owned()),
+            cookies: session.cookies(),
         });
     }
     let scan = page::scan_info(site, &page.body, &link.fuid, None);
-    let name = scan
+    let mut name = scan
         .name
         .filter(|n| !page::truncated(n))
         .and_then(|n| page::clean_name(site, &n));
@@ -480,16 +502,23 @@ fn resolve(
     if page::captcha(site, &page.body, &page.body) {
         return Err(Error::Captcha);
     }
-    let (media, variant) = if site.video() {
-        official_flow(&mut session, &link, &page)?
+    if site.abuse_name && name.is_none() {
+        name = abuse(&mut session, &link, &page.url)?.and_then(|n| page::clean_name(site, &n));
+    }
+    let (media, variant, referer) = if site.video() {
+        let (media, variant, referer) = official_flow(&mut session, &link, &page)?;
+        (media, variant, Some(referer))
     } else {
-        (file_flow(&mut session, &link, page)?, None)
+        let media = file_flow(&mut session, &link, page)?;
+        let referer = session.last_url().map(|u| u.as_str().to_owned());
+        (media, None, referer)
     };
     Ok(Resolved {
         name: name.or_else(|| leaf(&media)),
         media,
         variant,
-        referer: None,
+        referer,
+        cookies: session.cookies(),
     })
 }
 
@@ -512,6 +541,7 @@ impl File {
             name: resolved.name,
             variant: resolved.variant,
             referer: resolved.referer,
+            cookies: resolved.cookies,
             current: Arc::new(Mutex::new(resolved.media)),
         })
     }
@@ -573,12 +603,20 @@ impl File {
             headers.remove(header::RANGE);
             headers.remove(header::IF_RANGE);
         }
+        if !headers.contains_key(header::ACCEPT_ENCODING) {
+            headers.insert(
+                header::ACCEPT_ENCODING,
+                http::HeaderValue::from_static("identity"),
+            );
+        }
+        let caller_referer = headers.contains_key(header::REFERER);
         if let Some(referer) = &self.referer
-            && !headers.contains_key(header::REFERER)
+            && !caller_referer
             && let Ok(val) = http::HeaderValue::from_str(referer)
         {
             headers.insert(header::REFERER, val);
         }
+        let mut cookies = self.cookies.clone();
         let mut renewed = false;
         loop {
             let link = self
@@ -586,7 +624,7 @@ impl File {
                 .lock()
                 .map_err(|_| failed(Error::Request))?
                 .clone();
-            let response = media(api, self.link.site, &link, &headers)?;
+            let response = media(api, self.link.site, &link, &headers, &cookies)?;
             let error = match usable(response) {
                 Ok(response) => return Ok(response),
                 Err(error) => error,
@@ -599,6 +637,15 @@ impl File {
             if fresh.variant != self.variant {
                 return Err(failed(Error::Unsupported));
             }
+            cookies = fresh.cookies;
+            if !caller_referer {
+                headers.remove(header::REFERER);
+                if let Some(referer) = fresh.referer
+                    && let Ok(val) = http::HeaderValue::from_str(&referer)
+                {
+                    headers.insert(header::REFERER, val);
+                }
+            }
             *self.current.lock().map_err(|_| failed(Error::Request))? = fresh.media;
         }
     }
@@ -609,13 +656,14 @@ fn media(
     site: &Site,
     start: &Url,
     headers: &HeaderMap,
+    cookies: &CookieJar,
 ) -> io::Result<Response> {
     let mut url = start.clone();
     for _ in 0..=MEDIA_REDIRECTS {
         if url.scheme() != "https" || !url.host_str().is_some_and(|h| same_site(site, h)) {
             return Err(io::Error::other(Error::Unsupported));
         }
-        let response = api.get(&url, headers, None)?;
+        let response = api.get(&url, headers, cookies.header_for(&url))?;
         if let Some(secs) = crate::retry::response_delay(&response) {
             return Err(io::Error::other(Error::RateLimited(secs)));
         }

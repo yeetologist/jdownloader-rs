@@ -143,4 +143,9 @@ impl Site {
     pub fn video(&self) -> bool {
         matches!(self.content, Content::Video | Content::DoodVideo)
     }
+
+    #[must_use]
+    pub const fn skips_wait(&self) -> bool {
+        matches!(self.flavor, Flavor::Uploadrar)
+    }
 }

@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "operation": "check",
+  "plugin": "katfile.com",
+  "input": "https://katfile.com/kffile000001",
+  "environment": "LINK_CHECK",
+  "steps": [
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://katfile.com/kffile000001",
+        "headers": [
+          ["user-agent", "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:76.0) Gecko/20100101 Firefox/76.0"],
+          ["accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"],
+          ["accept-language", "en-gb, en;q=0.8"],
+          ["accept-encoding", "identity"],
+          ["cache-control", "no-cache"],
+          ["cookie", "lang=english"]
+        ],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          ["connection", "close"],
+          ["content-type", "text/html"]
+        ],
+        "body_sha256": "c3bc57ad5fe7a7c20c598ef1e25f2e9acc22897ac16b73ebae5b50b0c398fb57",
+        "body_file": "kf_landing.html"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://katfile.com/?op=report_file&id=kffile000001",
+        "headers": [
+          ["user-agent", "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:76.0) Gecko/20100101 Firefox/76.0"],
+          ["accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"],
+          ["accept-language", "en-gb, en;q=0.8"],
+          ["accept-encoding", "gzip, deflate, br"],
+          ["cache-control", "no-cache"],
+          ["referer", "https://katfile.com/kffile000001"],
+          ["cookie", "lang=english"]
+        ],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          ["connection", "close"],
+          ["content-type", "text/html"]
+        ],
+        "body_sha256": "9d9f9ead74f3070a0e5584e9c7ab864ddc358aa1f52b232b03f00f5eae4a502f",
+        "body_file": "kf_report.html"
+      }
+    }
+  ],
+  "waits_ms": [],
+  "outcome": {
+    "kind": "checked",
+    "available": "TRUE",
+    "filename": "kat-synthetic.7z",
+    "size": 2621440,
+    "verified_size": -1,
+    "link_id": "katfile.com://kffile000001"
+  }
+}

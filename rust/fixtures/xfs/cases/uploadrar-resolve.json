@@ -1,0 +1,140 @@
+{
+  "version": 1,
+  "operation": "resolve",
+  "plugin": "uploadrar.com",
+  "input": "https://uploadrar.com/urfile000001",
+  "environment": "DOWNLOAD",
+  "steps": [
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://uploadrar.com/urfile000001",
+        "headers": [
+          ["user-agent", "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:153.0) Gecko/20100101 Firefox/153.0"],
+          ["accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"],
+          ["accept-language", "en-gb, en;q=0.8"],
+          ["accept-encoding", "identity"],
+          ["cache-control", "no-cache"],
+          ["sec-fetch-mode", "navigate"],
+          ["sec-gpc", "1"],
+          ["sec-fetch-dest", "document"],
+          ["sec-fetch-site", "none"],
+          ["sec-fetch-user", "?1"],
+          ["upgrade-insecure-requests", "1"],
+          ["cookie", "lang=english"]
+        ],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          ["connection", "close"],
+          ["content-type", "text/html"],
+          ["set-cookie", "xfss=u1; path=/"]
+        ],
+        "body_sha256": "5805584e8220ab31d2356fb5c830b9b7af6c44ed8dda3a1670e5c507360ff022",
+        "body_file": "ur_landing.html"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://uploadrar.com/urfile000001",
+        "headers": [
+          ["user-agent", "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:153.0) Gecko/20100101 Firefox/153.0"],
+          ["accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"],
+          ["accept-language", "en-gb, en;q=0.8"],
+          ["accept-encoding", "gzip, deflate, br"],
+          ["cache-control", "no-cache"],
+          ["referer", "https://uploadrar.com/urfile000001"],
+          ["sec-gpc", "1"],
+          ["sec-fetch-dest", "document"],
+          ["sec-fetch-mode", "cors"],
+          ["sec-fetch-site", "same-origin"],
+          ["content-type", "application/x-www-form-urlencoded"],
+          ["content-length", "102"],
+          ["cookie", "lang=english; xfss=u1"]
+        ],
+        "body": "op=download1&usr_login=&id=urfile000001&fname=synthetic-archive.rar&referer=&method_free=Free+Download"
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          ["connection", "close"],
+          ["content-type", "text/html"]
+        ],
+        "body_sha256": "bb0c3a7abd7aa966b8457076621b805d613f8a0084b399c376fceb1df23b6aa5",
+        "body_file": "ur_dl2.html"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://uploadrar.com/urfile000001",
+        "headers": [
+          ["user-agent", "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:153.0) Gecko/20100101 Firefox/153.0"],
+          ["accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"],
+          ["accept-language", "en-gb, en;q=0.8"],
+          ["accept-encoding", "identity"],
+          ["cache-control", "no-cache"],
+          ["referer", "https://uploadrar.com/urfile000001"],
+          ["sec-gpc", "1"],
+          ["sec-fetch-dest", "document"],
+          ["sec-fetch-mode", "cors"],
+          ["sec-fetch-site", "same-origin"],
+          ["content-type", "application/x-www-form-urlencoded"],
+          ["content-length", "115"],
+          ["cookie", "lang=english; xfss=u1"]
+        ],
+        "body": "op=download2&id=urfile000001&rand=r4nd0msynth&referer=&method_free=Free+Download&method_premium=&adblock_detected=0"
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          ["connection", "close"],
+          ["content-type", "text/html"]
+        ],
+        "body_sha256": "5f873125a8f03a0bd0ed8695c4a7d805e3794f1775efb7dfd1b7301b58965d33",
+        "body_file": "ur_link.html"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://s1.uploadrar.com/d/k7synth0000a1/synthetic-archive.rar",
+        "headers": [
+          ["user-agent", "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:153.0) Gecko/20100101 Firefox/153.0"],
+          ["accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"],
+          ["accept-language", "en-gb, en;q=0.8"],
+          ["accept-encoding", "identity"],
+          ["cache-control", "no-cache"],
+          ["referer", "https://uploadrar.com/urfile000001"],
+          ["sec-gpc", "1"],
+          ["sec-fetch-dest", "document"],
+          ["sec-fetch-mode", "cors"],
+          ["sec-fetch-site", "same-site"],
+          ["cookie", "lang=english"]
+        ],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          ["connection", "close"],
+          ["content-type", "application/octet-stream"]
+        ],
+        "body_sha256": "5ab775379b00e0ca28b6ee8c0b71b2e54307875de77c156356740d946a181be6",
+        "body_media_len": 4096
+      }
+    }
+  ],
+  "waits_ms": [],
+  "outcome": {
+    "kind": "resolved",
+    "url": "https://s1.uploadrar.com/d/k7synth0000a1/synthetic-archive.rar",
+    "method": "GET",
+    "filename": "synthetic-archive.rar",
+    "resume": true,
+    "chunks": 0
+  }
+}

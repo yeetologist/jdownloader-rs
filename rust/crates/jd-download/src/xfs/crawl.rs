@@ -1,5 +1,6 @@
 use super::{Error, Resource, Site, file, page, parse};
 use crate::hostweb::{Api, Method, Net, Page, Session, text::safe_component};
+use http::{HeaderMap, HeaderName, HeaderValue, header};
 use jd_form::cancel::CancelToken;
 use reqwest::Url;
 use std::collections::{HashSet, VecDeque};
@@ -73,7 +74,7 @@ pub(crate) fn crawl(
         return Err(Error::Page);
     };
     let root = folder.url().ok_or(Error::Invalid)?;
-    let mut session = file::session(api, folder.site, Some(cancel));
+    let mut session = Session::new(api, Some(cancel), file::hosts(folder.site));
     let mut state = State {
         site: folder.site,
         files: HashSet::new(),
@@ -179,7 +180,17 @@ fn crawl_folder<A: Api + ?Sized>(
                 body.append_pair(k, v);
             }
             body.append_pair("page", &next.to_string());
-            page = session.page(Method::Post(body.finish()), &page.url)?;
+            let mut ajax = HeaderMap::new();
+            ajax.insert(header::ACCEPT, HeaderValue::from_static("*/*"));
+            ajax.insert(
+                HeaderName::from_static("x-requested-with"),
+                HeaderValue::from_static("XMLHttpRequest"),
+            );
+            ajax.insert(
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("application/x-www-form-urlencoded; charset=UTF-8"),
+            );
+            page = session.page_with_headers(Method::Post(body.finish()), &page.url, &ajax)?;
         }
         if page::challenge(&page.body) || page::captcha(state.site, &page.body, &page.body) {
             return Err(Error::Captcha);

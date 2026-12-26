@@ -1434,6 +1434,7 @@ dependencies = [
  "crc32c",
  "flate2",
  "fs4",
+ "getrandom 0.4.4",
  "http",
  "httpdate",
  "jd-form",

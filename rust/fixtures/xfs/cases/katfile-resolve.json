@@ -1,0 +1,155 @@
+{
+  "version": 1,
+  "operation": "resolve",
+  "plugin": "katfile.com",
+  "input": "https://katfile.com/kffile000001",
+  "environment": "DOWNLOAD",
+  "steps": [
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://katfile.com/kffile000001",
+        "headers": [
+          ["user-agent", "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:76.0) Gecko/20100101 Firefox/76.0"],
+          ["accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"],
+          ["accept-language", "en-gb, en;q=0.8"],
+          ["accept-encoding", "identity"],
+          ["cache-control", "no-cache"],
+          ["cookie", "lang=english"]
+        ],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          ["connection", "close"],
+          ["content-type", "text/html"]
+        ],
+        "body_sha256": "c3bc57ad5fe7a7c20c598ef1e25f2e9acc22897ac16b73ebae5b50b0c398fb57",
+        "body_file": "kf_landing.html"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://katfile.com/?op=report_file&id=kffile000001",
+        "headers": [
+          ["user-agent", "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:76.0) Gecko/20100101 Firefox/76.0"],
+          ["accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"],
+          ["accept-language", "en-gb, en;q=0.8"],
+          ["accept-encoding", "gzip, deflate, br"],
+          ["cache-control", "no-cache"],
+          ["referer", "https://katfile.com/kffile000001"],
+          ["cookie", "lang=english"]
+        ],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          ["connection", "close"],
+          ["content-type", "text/html"]
+        ],
+        "body_sha256": "9d9f9ead74f3070a0e5584e9c7ab864ddc358aa1f52b232b03f00f5eae4a502f",
+        "body_file": "kf_report.html"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://katfile.com/kffile000001",
+        "headers": [
+          ["user-agent", "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:76.0) Gecko/20100101 Firefox/76.0"],
+          ["accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"],
+          ["accept-language", "en-gb, en;q=0.8"],
+          ["accept-encoding", "gzip, deflate, br"],
+          ["cache-control", "no-cache"],
+          ["referer", "https://katfile.com/kffile000001"],
+          ["content-type", "application/x-www-form-urlencoded"],
+          ["content-length", "85"],
+          ["cookie", "lang=english"]
+        ],
+        "body": "op=download1&usr_login=&id=kffile000001&fname=kat-synthetic.7z&referer=&method_free=1"
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          ["connection", "close"],
+          ["content-type", "text/html"]
+        ],
+        "body_sha256": "11db013e356ef96d09654eecabef330132b89e483ba504df165958a799643518",
+        "body_file": "kf_dl2.html"
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://katfile.com/kffile000001",
+        "headers": [
+          ["user-agent", "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:76.0) Gecko/20100101 Firefox/76.0"],
+          ["accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"],
+          ["accept-language", "en-gb, en;q=0.8"],
+          ["accept-encoding", "identity"],
+          ["cache-control", "no-cache"],
+          ["referer", "https://katfile.com/kffile000001"],
+          ["content-type", "application/x-www-form-urlencoded"],
+          ["content-length", "128"],
+          ["cookie", "lang=english"]
+        ],
+        "body": "op=download2&id=kffile000001&rand=k4tsynth&referer=&method_free=1&method_premium=&device_id=00000000-0000-4000-8000-000000000001"
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          ["connection", "close"],
+          ["content-type", "text/html"]
+        ],
+        "body_sha256": "aee8aacf4b1be204e3cc24c90e101719c492d99777f212302b90d30c9e3a0d03",
+        "body_file": "kf_link.html"
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://s2.katfile.com/d/kfsynthabc01/kat-synthetic.7z",
+        "headers": [
+          ["user-agent", "Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:76.0) Gecko/20100101 Firefox/76.0"],
+          ["accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"],
+          ["accept-language", "en-gb, en;q=0.8"],
+          ["accept-encoding", "identity"],
+          ["cache-control", "no-cache"],
+          ["referer", "https://katfile.com/kffile000001"],
+          ["cookie", "lang=english"]
+        ],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "headers": [
+          ["connection", "close"],
+          ["content-type", "application/octet-stream"]
+        ],
+        "body_sha256": "fc70246f72f480db95eddbb820dcc404b494ef85bff5305d1ace1b280ae86a2b",
+        "body_media_len": 3000
+      }
+    }
+  ],
+  "waits_ms": [
+    {
+      "after_step": 2,
+      "ms": 5000
+    },
+    {
+      "after_step": 3,
+      "ms": 2000
+    }
+  ],
+  "outcome": {
+    "kind": "resolved",
+    "url": "https://s2.katfile.com/d/kfsynthabc01/kat-synthetic.7z",
+    "method": "GET",
+    "filename": "kat-synthetic.7z",
+    "resume": false,
+    "chunks": 1
+  }
+}

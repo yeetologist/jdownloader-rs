@@ -112,7 +112,7 @@ impl Api for Net {
             merged.insert(header::HeaderName::from_static("x-test-host"), host);
         }
         self.client
-            .post_with_headers(&target, &merged, body, cookie, Some(UA))
+            .post_with_headers(&target, &merged, body, cookie, None, Some(UA))
     }
 }
 

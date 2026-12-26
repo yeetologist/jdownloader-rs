@@ -3,6 +3,9 @@ pub(crate) mod text;
 #[cfg(test)]
 pub(crate) mod fixture;
 
+#[cfg(test)]
+pub(crate) mod tape;
+
 use crate::{probe::Response, transport::Client};
 use http::{HeaderMap, HeaderValue, StatusCode, header};
 use jd_form::cancel::CancelToken;
@@ -33,6 +36,7 @@ pub(crate) trait Api: Send + Sync {
     fn post(
         &self,
         url: &Url,
+        headers: &HeaderMap,
         body: String,
         cookie: Option<HeaderValue>,
     ) -> std::io::Result<Response>;
@@ -130,11 +134,28 @@ impl Api for Net {
     fn post(
         &self,
         url: &Url,
+        headers: &HeaderMap,
         body: String,
         cookie: Option<HeaderValue>,
     ) -> std::io::Result<Response> {
-        self.client
-            .post_form_as(&self.target(url)?, body, cookie, Some(UA))
+        let mut clean = headers.clone();
+        let referer = clean
+            .remove(header::REFERER)
+            .and_then(|v| v.to_str().ok().map(str::to_owned));
+        if !clean.contains_key(header::CONTENT_TYPE) {
+            clean.insert(
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("application/x-www-form-urlencoded"),
+            );
+        }
+        self.client.post_with_headers(
+            &self.target(url)?,
+            &clean,
+            body,
+            cookie,
+            referer.as_deref(),
+            Some(UA),
+        )
     }
 }
 
@@ -151,10 +172,108 @@ pub(crate) enum Method {
     Post(String),
 }
 
+#[derive(Clone, Debug)]
+struct CookieEntry {
+    name: String,
+    value: String,
+    domain: String,
+    host_only: bool,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct CookieJar {
+    entries: Vec<CookieEntry>,
+}
+
+fn domain_matches(host: &str, domain: &str, host_only: bool) -> bool {
+    let host = host.to_ascii_lowercase();
+    if host_only {
+        return host == domain;
+    }
+    host == domain
+        || host
+            .strip_suffix(domain)
+            .is_some_and(|prefix| prefix.ends_with('.'))
+}
+
+impl CookieJar {
+    pub(crate) fn set_domain(&mut self, domain: &str, name: &str, value: &str) {
+        let domain = domain.trim().trim_start_matches('.').to_ascii_lowercase();
+        if domain.is_empty() || name.is_empty() {
+            return;
+        }
+        self.entries
+            .retain(|e| !(e.name == name && e.domain == domain && !e.host_only));
+        if !value.is_empty() && value != "deleted" && self.entries.len() < MAX_COOKIES {
+            self.entries.push(CookieEntry {
+                name: name.to_owned(),
+                value: value.to_owned(),
+                domain,
+                host_only: false,
+            });
+        }
+    }
+
+    pub(crate) fn absorb(&mut self, host: &str, headers: &HeaderMap) {
+        let host_lc = host.to_ascii_lowercase();
+        for value in headers.get_all(header::SET_COOKIE) {
+            let Ok(raw) = value.to_str() else {
+                continue;
+            };
+            let mut parts = raw.split(';');
+            let Some((name, val)) = parts.next().and_then(|p| p.split_once('=')) else {
+                continue;
+            };
+            let (name, val) = (name.trim(), val.trim());
+            if name.is_empty() || name.len() > 128 || val.len() > 4096 {
+                continue;
+            }
+            let mut domain = host_lc.clone();
+            let mut host_only = true;
+            for attr in parts {
+                if let Some((k, v)) = attr.split_once('=')
+                    && k.trim().eq_ignore_ascii_case("domain")
+                {
+                    let candidate = v.trim().trim_start_matches('.').to_ascii_lowercase();
+                    if !candidate.is_empty() && domain_matches(&host_lc, &candidate, false) {
+                        domain = candidate;
+                        host_only = false;
+                    }
+                }
+            }
+            self.entries
+                .retain(|e| !(e.name == name && e.domain == domain && e.host_only == host_only));
+            if !val.is_empty() && val != "deleted" && self.entries.len() < MAX_COOKIES {
+                self.entries.push(CookieEntry {
+                    name: name.to_owned(),
+                    value: val.to_owned(),
+                    domain,
+                    host_only,
+                });
+            }
+        }
+    }
+
+    pub(crate) fn header_for(&self, url: &Url) -> Option<HeaderValue> {
+        let host = url.host_str()?;
+        let joined = self
+            .entries
+            .iter()
+            .filter(|e| domain_matches(host, &e.domain, e.host_only))
+            .map(|e| format!("{}={}", e.name, e.value))
+            .collect::<Vec<_>>()
+            .join("; ");
+        if joined.is_empty() {
+            return None;
+        }
+        HeaderValue::from_str(&joined).ok()
+    }
+}
+
 pub(crate) struct Session<'a, A: Api + ?Sized> {
     pub api: &'a A,
-    cookies: Vec<(String, String)>,
-    cookie_origin: Option<String>,
+    cookies: CookieJar,
+    last_url: Option<Url>,
     cancel: Option<&'a CancelToken>,
     pages: fn(&str) -> bool,
 }
@@ -220,8 +339,8 @@ impl<'a, A: Api + ?Sized> Session<'a, A> {
     ) -> Self {
         Self {
             api,
-            cookies: Vec::new(),
-            cookie_origin: None,
+            cookies: CookieJar::default(),
+            last_url: None,
             cancel,
             pages,
         }
@@ -242,56 +361,37 @@ impl<'a, A: Api + ?Sized> Session<'a, A> {
         self.check()
     }
 
-    pub(crate) fn seed(&mut self, name: &str, value: &str) {
-        self.cookies.retain(|(k, _)| k != name);
-        self.cookies.push((name.to_owned(), value.to_owned()));
+    pub(crate) fn seed_domain(&mut self, domain: &str, name: &str, value: &str) {
+        self.cookies.set_domain(domain, name, value);
     }
 
-    pub(crate) fn cookie(&self) -> Option<HeaderValue> {
-        if self.cookies.is_empty() {
-            return None;
-        }
-        let joined = self
-            .cookies
-            .iter()
-            .map(|(k, v)| format!("{k}={v}"))
-            .collect::<Vec<_>>()
-            .join("; ");
-        HeaderValue::from_str(&joined).ok()
+    pub(crate) fn cookies(&self) -> CookieJar {
+        self.cookies.clone()
     }
 
-    fn scope_cookies(&mut self, url: &Url) {
-        if self.cookie_origin.is_some() && self.cookie_origin.as_deref() != url.host_str() {
-            self.cookies.clear();
-        }
-        self.cookie_origin = url.host_str().map(str::to_owned);
+    pub(crate) fn last_url(&self) -> Option<&Url> {
+        self.last_url.as_ref()
     }
 
-    fn absorb(&mut self, headers: &HeaderMap) {
-        for value in headers.get_all(header::SET_COOKIE) {
-            let Some(pair) = value.to_str().ok().and_then(|v| v.split(';').next()) else {
-                continue;
-            };
-            let Some((name, val)) = pair.split_once('=') else {
-                continue;
-            };
-            let (name, val) = (name.trim(), val.trim());
-            if name.is_empty() || name.len() > 128 || val.len() > 4096 {
-                continue;
-            }
-            self.cookies.retain(|(k, _)| k != name);
-            if !val.is_empty() && val != "deleted" && self.cookies.len() < MAX_COOKIES {
-                self.cookies.push((name.to_owned(), val.to_owned()));
-            }
-        }
+    pub(crate) fn set_last_url(&mut self, url: Option<Url>) {
+        self.last_url = url;
     }
 
     pub(crate) fn page(&mut self, method: Method, start: &Url) -> Result<Page, Fault> {
+        self.page_with_headers(method, start, &HeaderMap::new())
+    }
+
+    pub(crate) fn page_with_headers(
+        &mut self,
+        method: Method,
+        start: &Url,
+        extra: &HeaderMap,
+    ) -> Result<Page, Fault> {
         let mut url = start.clone();
         let mut method = method;
+        let mut headers = extra.clone();
         for _ in 0..=MAX_REDIRECTS {
             self.check()?;
-            self.scope_cookies(&url);
             if url.scheme() != "https"
                 || url.port().is_some()
                 || !url.username().is_empty()
@@ -300,12 +400,29 @@ impl<'a, A: Api + ?Sized> Session<'a, A> {
             {
                 return Err(Fault::Invalid);
             }
+            let mut req_headers = headers.clone();
+            if !req_headers.contains_key(header::REFERER)
+                && let Some(prev) = &self.last_url
+                && let Ok(val) = HeaderValue::from_str(prev.as_str())
+            {
+                req_headers.insert(header::REFERER, val);
+            }
+            if matches!(method, Method::Post(_)) && !req_headers.contains_key(header::CONTENT_TYPE)
+            {
+                req_headers.insert(
+                    header::CONTENT_TYPE,
+                    HeaderValue::from_static("application/x-www-form-urlencoded"),
+                );
+            }
+            let cookie = self.cookies.header_for(&url);
             let response = match &method {
-                Method::Get => self.api.get(&url, &HeaderMap::new(), self.cookie()),
-                Method::Post(body) => self.api.post(&url, body.clone(), self.cookie()),
+                Method::Get => self.api.get(&url, &req_headers, cookie),
+                Method::Post(body) => self.api.post(&url, &req_headers, body.clone(), cookie),
             }
             .map_err(|_| Fault::Request)?;
-            self.absorb(response.headers());
+            if let Some(host) = url.host_str() {
+                self.cookies.absorb(host, response.headers());
+            }
             if let Some(secs) = crate::retry::response_delay(&response) {
                 return Err(Fault::Delayed(secs));
             }
@@ -313,10 +430,20 @@ impl<'a, A: Api + ?Sized> Session<'a, A> {
                 return Err(Fault::Delayed(300));
             }
             if let Some(next) = redirect(response.status(), response.headers(), &url) {
+                let preserve_method = matches!(
+                    response.status(),
+                    StatusCode::TEMPORARY_REDIRECT | StatusCode::PERMANENT_REDIRECT
+                );
+                self.last_url = Some(url);
                 url = next?;
-                method = Method::Get;
+                if !preserve_method {
+                    method = Method::Get;
+                    headers.remove(header::CONTENT_TYPE);
+                }
+                headers.remove(header::REFERER);
                 continue;
             }
+            self.last_url = Some(url.clone());
             let status = response.status().as_u16();
             let (html, downloadable) = page_type(response.headers());
             if downloadable && response.status().is_success() {
@@ -348,7 +475,6 @@ impl<'a, A: Api + ?Sized> Session<'a, A> {
         let mut url = start.clone();
         for _ in 0..=MAX_REDIRECTS {
             self.check()?;
-            self.scope_cookies(&url);
             if url.scheme() != "https"
                 || url.port().is_some()
                 || !url.username().is_empty()
@@ -359,11 +485,14 @@ impl<'a, A: Api + ?Sized> Session<'a, A> {
             {
                 return Err(Fault::Invalid);
             }
+            let cookie = self.cookies.header_for(&url);
             let response = self
                 .api
-                .get(&url, headers, self.cookie())
+                .get(&url, headers, cookie)
                 .map_err(|_| Fault::Request)?;
-            self.absorb(response.headers());
+            if let Some(host) = url.host_str() {
+                self.cookies.absorb(host, response.headers());
+            }
             if let Some(secs) = crate::retry::response_delay(&response) {
                 return Err(Fault::Delayed(secs));
             }

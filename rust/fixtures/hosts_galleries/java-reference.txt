@@ -1,0 +1,20 @@
+Offline custom comparison of svn_trunk/src/jd/plugins/hoster/*.java HostPlugin.urls or getAnnotationUrls with jd-download/src/hosts_galleries/links.rs is_file.
+Java Pattern.matches and Rust tests in hosts_galleries/tests.rs accepted these synthetic inputs.
+
+ImgurComHoster.java https://imgur.com/download/Ab123 true
+FlickrCom.java https://www.flickr.com/photos/user/42/in/album-1 true
+DeviantArtCom.java https://artist.deviantart.com/art/Test-42 true
+PixivNet.java https://www.pixiv.net/ajax/illust/42/ugoira_meta true
+SankakucomplexCom.java https://beta.sankakucomplex.com/en/post/show/42 true
+ImageFap.java https://www.imagefap.com/video.php?vid=42 true
+EightMusesCom.java https://comics.8muses.com/comics/picture/Book/42 true
+PichostBiz.java https://pichost.biz/viewer.php?id=photo.jpg true
+CrazyShitCom.java https://crazyshit.com/shitshow/42-demo true
+LiveMixTapesCom.java https://livemixtapes.com/download/mp3/42/demo.html true
+GotpornCom.java https://gotporn.com/video/42 true
+SxyprnCom.java https://sxyprn.net/post/abcdef0123456.html true
+RecTubeCom.java https://rec-tube.com/watch/42/ true
+DirtyshipCom.java https://dirtyship.com/test-42/ true
+
+SxyprnCom.boo(3, 7) and hosts_galleries/pages.rs sxy with x12 and y34 produced My1zeHlwcm4uY29tLTc.
+Only pattern and token results were replayed against Java. The remaining checks use synthetic Rust responses.

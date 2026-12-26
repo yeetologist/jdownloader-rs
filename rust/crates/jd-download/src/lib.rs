@@ -27,6 +27,7 @@ pub mod googledrive;
 pub mod grab;
 pub mod hosts_cloud;
 pub mod hosts_file;
+pub mod hosts_galleries;
 pub mod hosts_transfer;
 pub(crate) mod hostweb;
 pub mod insights;

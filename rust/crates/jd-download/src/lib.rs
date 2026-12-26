@@ -27,6 +27,7 @@ pub mod googledrive;
 pub mod grab;
 pub mod hosts_archive_dev;
 pub mod hosts_cloud;
+pub mod hosts_classic;
 pub mod hosts_file;
 pub mod hosts_galleries;
 pub mod hosts_image_audio;

@@ -1,9 +1,21 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Flavor {
+    Generic,
     Uploadrar,
     Katfile,
     Lulustream,
     Dood,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Feature {
+    VideoName,
+    Embed,
+    SkipWait,
+    Image,
+    Www,
+    Official,
+    OfficialCaptcha,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,6 +40,7 @@ pub struct Site {
     pub size_html: bool,
     pub abuse_name: bool,
     pub content: Content,
+    pub features: &'static [Feature],
 }
 
 pub const UPLOADRAR_DOMAINS: [&str; 3] = ["uploadrar.com", "uploadrar.net", "cloud.getpczone.com"];
@@ -59,6 +72,7 @@ pub const LULUSTREAM_DOMAINS: [&str; 12] = [
 
 pub const UPLOADRAR: Site = Site {
     flavor: Flavor::Uploadrar,
+    features: &[Feature::SkipWait],
     name: "UploadRAR",
     java: &["UploadrarCom", "XFileSharingProBasic"],
     host: "uploadrar.com",
@@ -75,6 +89,7 @@ pub const UPLOADRAR: Site = Site {
 
 pub const KATFILE: Site = Site {
     flavor: Flavor::Katfile,
+    features: &[],
     name: "KatFile",
     java: &[
         "KatfileCom",
@@ -100,6 +115,7 @@ pub const KATFILE: Site = Site {
 
 pub const LULUSTREAM: Site = Site {
     flavor: Flavor::Lulustream,
+    features: &[Feature::VideoName, Feature::Official],
     name: "LuluStream",
     java: &["LulustreamCom", "XFileSharingProBasic"],
     host: "lulustream.com",
@@ -122,6 +138,7 @@ pub const LULUSTREAM: Site = Site {
 
 pub const MY3CLOUD: Site = Site {
     flavor: Flavor::Dood,
+    features: &[Feature::VideoName, Feature::Official],
     name: "My3Cloud",
     java: &["DoodstreamCom", "XFileSharingProBasic"],
     host: "my3cloud.com",
@@ -145,7 +162,44 @@ impl Site {
     }
 
     #[must_use]
-    pub const fn skips_wait(&self) -> bool {
-        matches!(self.flavor, Flavor::Uploadrar)
+    pub fn skips_wait(&self) -> bool {
+        self.features.contains(&Feature::SkipWait)
     }
 }
+
+use crate::providers::DIRECT_MAX_CHUNKS;
+
+macro_rules! catalog {
+    ($([$($java:literal),+], [$host:literal $(, $alias:literal)*], $dead:expr, $folders:expr,
+        $chunks:expr, $resume:expr, $cap:expr, $size:expr, $abuse:expr, $content:ident,
+        [$($feature:ident),*];)*) => {
+        pub static ALL_SITES: &[&Site] = &[
+            &UPLOADRAR, &KATFILE, &LULUSTREAM, &MY3CLOUD,
+            $(&Site {
+                flavor: Flavor::Generic,
+                name: $host,
+                java: &[$($java),+],
+                host: $host,
+                domains: &[$host $(, $alias)*],
+                dead: &$dead,
+                folder_domains: &$folders,
+                max_chunks: $chunks,
+                resumable: $resume,
+                max_simultaneous: $cap,
+                size_html: $size,
+                abuse_name: $abuse,
+                content: Content::$content,
+                features: &[$(Feature::$feature),*],
+            },)*
+        ];
+
+        pub(super) fn catalog_hosts(primary: &str) -> fn(&str) -> bool {
+            match primary {
+                $($host => |host| super::site_of_host($host).is_some_and(|site| super::same_site(site, host)),)*
+                _ => |_| false,
+            }
+        }
+    };
+}
+
+include!("catalog.rs");

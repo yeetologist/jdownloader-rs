@@ -655,3 +655,205 @@ fn challenge_wins_over_player_and_wait_arithmetic_never_wraps() {
         Some(u64::MAX)
     );
 }
+
+#[test]
+fn catalog_is_disjoint_and_complete() {
+    use std::collections::HashSet;
+    let mut domains = HashSet::new();
+    let mut classes: HashSet<&str> = HashSet::new();
+    let native = crate::providers::NATIVE
+        .into_iter()
+        .filter(|spec| !SITES.iter().any(|site| site.domains == spec.domains))
+        .flat_map(|spec| spec.domains)
+        .collect::<HashSet<_>>();
+    assert_eq!(ALL_SITES.len(), 373);
+    for &site in ALL_SITES {
+        assert_eq!(site.domains.first(), Some(&site.host));
+        classes.extend(
+            site.java
+                .iter()
+                .take_while(|&&c| c != "XFileSharingProBasic"),
+        );
+        for &domain in site.domains {
+            assert!(domains.insert(domain), "{domain}");
+            assert!(!native.contains(&domain), "{domain}");
+            assert!(domain.contains('.'));
+            assert!(
+                domain.split('.').all(|s| !s.is_empty()
+                    && s.len() <= 63
+                    && !s.starts_with('-')
+                    && !s.ends_with('-')
+                    && s.bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')),
+                "{domain}"
+            );
+            assert_eq!(site_of_host(domain), Some(site));
+            assert!(file::hosts(site)(domain));
+            assert!(!file::hosts(site)("other.invalid"));
+        }
+        assert!(
+            site.dead
+                .iter()
+                .chain(site.folder_domains)
+                .all(|d| site.domains.contains(d))
+        );
+    }
+    assert!(!file::hosts(site_of_host("takefile.link").unwrap())(
+        "vip.takefile.link"
+    ));
+    assert_eq!(classes.len(), 317);
+    assert_eq!(domains.len(), 917);
+    assert_eq!(domains, all_domains().collect());
+}
+
+#[test]
+fn all_catalog_sites_accept_a_file_and_keep_its_identity() {
+    for &site in ALL_SITES {
+        let prefix = match site.java.first().copied() {
+            Some("DigitalsiloCom") => "storage/",
+            Some(
+                "DoodstreamCom" | "VeevTo" | "FilemoonSx" | "FilelionsTo" | "StreamhideCom"
+                | "VinovoTo",
+            ) => "e/",
+            _ => "",
+        };
+        for domain in site.domains {
+            let input = url(&format!("https://{domain}/{prefix}abc123def456"));
+            let normalized = canonical(&input).unwrap_or_else(|| panic!("{input}"));
+            assert_eq!(
+                site_host(&normalized),
+                Some(site.host),
+                "{input} -> {normalized}"
+            );
+            assert_eq!(
+                link_id(&normalized),
+                Some(format!("{}://abc123def456", site.host))
+            );
+        }
+    }
+}
+
+#[test]
+fn catalog_matches_anonymous_java_policies() {
+    use crate::providers::DIRECT_MAX_CHUNKS as max;
+    for (domain, primary, path, chunks, resume, cap, video) in [
+        ("api.ddl.to", "ddownload.com", "", 1, true, Some(1), false),
+        ("ddl.to", "ddownload.com", "", 1, true, Some(1), false),
+        ("usersfiles.com", "send.now", "", 1, true, Some(10), false),
+        ("send.cm", "send.now", "", 1, true, Some(10), false),
+        ("uploadydl.com", "uploady.io", "", 1, false, Some(1), false),
+        ("datanodes.to", "datanodes.to", "", max, true, None, false),
+        ("videzz.net", "vidoza.net", "e/", 1, true, Some(5), true),
+        ("filemoon.eu", "filemoon.sx", "e/", max, true, None, true),
+        ("voe-unblock.com", "voe.sx", "embed-", max, true, None, true),
+        ("hexupload.net", "hexload.com", "", 1, true, None, false),
+        ("dropapk.to", "drop.download", "", max, true, None, false),
+        ("dood.to", "dood.re", "e/", max, true, Some(10), true),
+        ("uploadrar.net", "uploadrar.com", "", max, true, None, false),
+        ("katfile.co", "katfile.com", "", 1, false, Some(1), false),
+        ("lulu.st", "lulustream.com", "embed/", max, true, None, true),
+        (
+            "my3cloud.com",
+            "my3cloud.com",
+            "e/",
+            2,
+            true,
+            Some(10),
+            true,
+        ),
+    ] {
+        let input = url(&format!("http://www.{domain}/{path}abc123def456"));
+        let site = link(&input).unwrap_or_else(|| panic!("{domain}")).site;
+        assert_eq!(site_host(&input), Some(primary));
+        assert_eq!(link_id(&input), Some(format!("{primary}://abc123def456")));
+        assert_eq!(
+            (
+                site.max_chunks,
+                site.resumable,
+                site.max_simultaneous,
+                site.video()
+            ),
+            (chunks, resume, cap, video),
+            "{domain}"
+        );
+        let rewritten = matches!(
+            domain,
+            "api.ddl.to"
+                | "usersfiles.com"
+                | "uploadydl.com"
+                | "filemoon.eu"
+                | "dropapk.to"
+                | "uploadrar.net"
+                | "lulu.st"
+        );
+        let expected = if domain == "api.ddl.to" {
+            "api.ddownload.com"
+        } else if rewritten {
+            primary
+        } else {
+            domain
+        };
+        assert_eq!(
+            canonical(&input),
+            Some(url(&format!("https://www.{expected}/{path}abc123def456")))
+        );
+    }
+}
+
+#[test]
+fn catalog_folder_and_custom_paths() {
+    for raw in [
+        "datanodes.to/users/example",
+        "hotlink.cc/folder/aa-bb",
+        "filespace.com/dir/abc",
+        "vip.takefile.link/folder/12-ab",
+        "file.al/public/1/archive",
+        "nelion.me/go/abc",
+    ] {
+        let input = url(&format!("https://{raw}"));
+        assert!(is_folder(&input), "{raw}");
+        assert!(!is_file(&input));
+        assert_eq!(canonical(&input), Some(input));
+    }
+    assert_eq!(
+        canonical(&url("https://vtube.to/abc123def456")),
+        Some(url("https://vtube.network/abc123def456"))
+    );
+    assert!(!is_folder(&url("https://send.cm/users/example")));
+    assert!(!is_file(&url("https://filemoon.sx/abc123def456")));
+    assert_eq!(
+        link_id(&url("https://filemoon.sx/e/abc12/clip")),
+        Some("filemoon.sx://abc12".into())
+    );
+    assert_eq!(
+        link_id(&url("https://voe.sx/e/abc123def456/clip")),
+        Some("voe.sx://abc123def456".into())
+    );
+}
+
+#[test]
+fn catalog_resolves_and_fetches_synthetic_files() {
+    let net = Net(Fixture::new(dir().join("catalog")));
+    let cancel = CancelToken::default();
+    for (path, name, resume) in [
+        ("ddownload.com/ddtest000001", "archive.zip", true),
+        ("uploady.io/uptest000002", "archive.zip", false),
+        ("vidoza.net/e/vztest000003", "clip.mp4", true),
+    ] {
+        let input = url(&format!("https://{path}"));
+        let file = File::open(&net, &input, &cancel).unwrap_or_else(|e| panic!("{path} {e}"));
+        assert_eq!(file.name(), Some(name));
+        assert_eq!(file.resumable(), resume);
+        assert_eq!(file.max_chunks(8), 1);
+        let mut response = file.fetch(&net, &HeaderMap::new()).unwrap();
+        let mut bytes = Vec::new();
+        response.body_mut().read_to_end(&mut bytes).unwrap();
+        assert_eq!(bytes, crate::hostweb::fixture::media_bytes(1024));
+    }
+    let cross = url("https://ddownload.com/crosshost001");
+    assert!(File::open(&net, &cross, &cancel).is_err());
+    assert_eq!(
+        net.0.log.lock().unwrap().last().unwrap(),
+        "GET ddownload.com/crosshost001"
+    );
+}

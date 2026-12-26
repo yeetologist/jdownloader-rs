@@ -30,6 +30,7 @@ pub mod hosts_cloud;
 pub mod hosts_file;
 pub mod hosts_galleries;
 pub mod hosts_image_audio;
+pub mod hosts_fresh_files;
 pub mod hosts_transfer;
 pub mod hosts_video;
 pub(crate) mod hostweb;

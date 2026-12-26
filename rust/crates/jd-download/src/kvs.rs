@@ -1,13 +1,19 @@
+mod catalog;
+#[cfg(test)]
+mod catalog_tests;
+mod paths;
+mod player;
 use crate::{
     hostweb::{
         self, Api, Method, Net, Page, Scope, Session,
         text::{decode, rx, url_name},
     },
     probe::Response,
-    providers::on_domain,
 };
+pub use catalog::{ALL_SITES, EXTRA_DOMAINS, Player, Site};
 use http::{HeaderMap, HeaderValue, StatusCode, header};
 use jd_form::cancel::CancelToken;
+pub use paths::Shape;
 use reqwest::Url;
 use std::{
     collections::BTreeMap,
@@ -81,6 +87,8 @@ pub enum UrlKind {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Link {
+    pub site: &'static Site,
+    pub domain: &'static str,
     pub kind: UrlKind,
     pub fuid: Option<String>,
     pub slug: Option<String>,
@@ -90,31 +98,37 @@ pub struct Link {
 impl Link {
     #[must_use]
     pub fn canonical_url(&self) -> Option<Url> {
-        let raw = format!("https://kvs-demo.com{}", self.path);
+        let host = match self.site.class {
+            "PornktuBe" => "best.pornktube.com",
+            "CamwhoresTv" => self.site.host,
+            _ if self.site.dead_domains.contains(&self.domain) => self.site.host,
+            _ => self.domain,
+        };
+        let raw = format!("https://{host}{}", self.path);
         Url::parse(&raw).ok()
     }
 
     #[must_use]
     pub fn link_id(&self) -> Option<String> {
-        self.fuid.as_ref().map(|id| format!("kvs-demo.com://{id}"))
+        self.fuid
+            .as_ref()
+            .map(|id| format!("{}://{id}", self.site.host))
     }
-}
-
-fn bare(host: &str) -> String {
-    let lower = host.trim_end_matches('.').to_ascii_lowercase();
-    lower
-        .strip_prefix("www.")
-        .map_or_else(|| lower.clone(), str::to_owned)
 }
 
 #[must_use]
 pub fn is_host(host: &str) -> bool {
-    let lower = host.trim_end_matches('.').to_ascii_lowercase();
-    DOMAINS.iter().any(|d| on_domain(&lower, d))
+    paths::lookup(host).is_some()
 }
 
-fn is_page_host(host: &str) -> bool {
-    DOMAINS.contains(&bare(host).as_str())
+#[must_use]
+pub fn site_host(url: &Url) -> Option<&'static str> {
+    Some(paths::page_site(url)?.1.host)
+}
+
+#[must_use]
+pub fn is_extra_file(url: &Url) -> bool {
+    parse(url).is_some_and(|link| link.site.host != DOMAINS[0])
 }
 
 #[must_use]
@@ -127,43 +141,8 @@ pub fn parse(url: &Url) -> Option<Link> {
     {
         return None;
     }
-    let host = url.host_str()?;
-    if !is_page_host(host) {
-        return None;
-    }
-    let path = url.path();
-    if let Some(caps) = rx!(r"(?i)^/embed/(\d+)/?$").captures(path) {
-        let id = caps.get(1)?.as_str().to_owned();
-        return Some(Link {
-            kind: UrlKind::Embed,
-            fuid: Some(id),
-            slug: None,
-            path: path.to_owned(),
-        });
-    }
-    if let Some(caps) = rx!(r"(?i)^/(?:[a-z]{2}/)?videos?/(\d+)/([\w\-]+)/?$").captures(path) {
-        let id = caps.get(1)?.as_str().to_owned();
-        let slug = caps.get(2)?.as_str().to_owned();
-        return Some(Link {
-            kind: UrlKind::VideosFuidSlug,
-            fuid: Some(id),
-            slug: Some(slug),
-            path: path.to_owned(),
-        });
-    }
-    if let Some(caps) = rx!(r"(?i)^/(?:[a-z]{2}/)?videos?/([\w\-]+)/?$").captures(path) {
-        let slug = caps.get(1)?.as_str().to_owned();
-        if slug.bytes().all(|b| b.is_ascii_digit()) {
-            return None;
-        }
-        return Some(Link {
-            kind: UrlKind::VideosSlugOnly,
-            fuid: None,
-            slug: Some(slug),
-            path: path.to_owned(),
-        });
-    }
-    None
+    let (domain, site) = paths::page_site(url)?;
+    paths::parse_path(url, site, domain)
 }
 
 #[must_use]
@@ -201,10 +180,52 @@ pub struct Info {
 
 fn scope() -> Scope {
     Scope {
-        label: "KVS Demo",
+        label: "KVS",
         loopback_var: LOOPBACK_VAR,
-        media: is_host,
+        media: |host| is_host(host) || is_vstor(host),
         plain_media: true,
+    }
+}
+
+fn is_vstor(host: &str) -> bool {
+    rx!(r"^[a-z0-9-]+\.vstor\.top$").is_match(host)
+}
+
+impl Site {
+    fn allows(&self, url: &Url) -> bool {
+        url.scheme() == "https"
+            && url.port().is_none()
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.host_str().is_some_and(|host| {
+                paths::lookup(host).is_some_and(|(_, site)| site.host == self.host)
+                    || (self.host == "pornktube.com" && is_vstor(host))
+            })
+    }
+}
+
+struct Scoped<'a, A: ?Sized>(&'a A, &'static Site);
+
+impl<A: Api + ?Sized> Api for Scoped<'_, A> {
+    fn get(
+        &self,
+        url: &Url,
+        headers: &HeaderMap,
+        cookie: Option<HeaderValue>,
+    ) -> io::Result<Response> {
+        if !self.1.allows(url) {
+            return Err(io::Error::other(Error::Invalid));
+        }
+        self.0.get(url, headers, cookie)
+    }
+    fn post(
+        &self,
+        _: &Url,
+        _: &HeaderMap,
+        _: String,
+        _: Option<HeaderValue>,
+    ) -> io::Result<Response> {
+        Err(io::Error::other(Error::Unsupported))
     }
 }
 
@@ -213,7 +234,7 @@ fn session<'a, A: Api + ?Sized>(api: &'a A, cancel: Option<&'a CancelToken>) -> 
 }
 
 fn is_challenge(page: &Page) -> bool {
-    rx!(r"(?i)challenge-platform|cf-chl|cf-browser-verification|Just a moment\.\.\.|cf-turnstile")
+    rx!(r"(?i)challenge-platform|cf-chl|cf-browser-verification|Just a moment\.\.\.|cf-turnstile|g-recaptcha|h-captcha|Please complete the captcha")
         .is_match(&page.body)
 }
 
@@ -227,12 +248,20 @@ fn is_offline(page: &Page) -> bool {
     }
     let body = &page.body;
     body.contains("location.href = '/404.php'")
-        || rx!(r"(?i)>\s*(?:Sorry, this video was deleted per copyright owner request|Video has been removed due to a violation of the Terms and Conditions|Deleted by the owner request|This video has been removed|Video removed due to DMCA|Video is not found|DMCA Takedown, This video was deleted per|This video no longer exists|The video has been deleted)")
+        || rx!(r"(?i)>\s*(?:404\s*/\s*Page not found|Video deleted|This Video Is No Longer Available|Video removed at request of the owner|Sorry, this video was deleted per copyright owner request|Video has been removed due to a violation of the Terms and Conditions|Deleted by the owner request|This video has been removed|Video removed due to DMCA|Video is not found|DMCA Takedown, This video was deleted per|This video no longer exists|The video has been deleted)")
             .is_match(body)
 }
 
 fn is_private(body: &str) -> bool {
-    const MARKERS: [&str; 12] = [
+    const MARKERS: &[&str] = &[
+        "You are not allowed to watch this video",
+        "This video is a Premium video uploaded by",
+        "This video is a unique video uploaded by our users and friends",
+        "Buy premium to see full video",
+        "for free to access video",
+        "PornTN will be FULLY Private Soon",
+        "Você excedeu o numero admissivel de vizualizacoes",
+        "So os usuarios registados no sitio podem ter acesso aos videos",
         "This video is a private video uploaded by",
         "Only active members can watch private videos",
         "This is a private video. You must be",
@@ -271,7 +300,7 @@ fn html_title(link: &Link, page: &Page) -> Option<String> {
             body,
         )
     {
-        return clean_html_title(&t, page.url.host_str().unwrap_or("kvs-demo.com"));
+        return clean_html_title(&t, page.url.host_str().unwrap_or(link.site.host));
     }
     let header = rx!(r"(?is)<h([12])[^>]*>\s*(.*?)\s*</h[12]>")
         .captures(body)
@@ -284,7 +313,7 @@ fn html_title(link: &Link, page: &Page) -> Option<String> {
     );
     let title = first(rx!(r"(?is)<title[^>]*>\s*([^<]+)\s*</title>"), body);
     let picked = header.or(og).or(title)?;
-    clean_html_title(&picked, page.url.host_str().unwrap_or("kvs-demo.com"))
+    clean_html_title(&picked, page.url.host_str().unwrap_or(link.site.host))
 }
 
 fn clean_html_title(raw: &str, host: &str) -> Option<String> {
@@ -308,10 +337,13 @@ fn file_name(link: &Link, page: &Page) -> String {
         .or_else(|| link.slug.clone())
         .and_then(|s| clean_slug(&s));
     let from_html = html_title(link, page);
-    let base = from_url
-        .or(from_html)
-        .or_else(|| link.fuid.clone())
-        .unwrap_or_else(|| "video".to_owned());
+    let base = if link.site.prefer_html {
+        from_html.or(from_url)
+    } else {
+        from_url.or(from_html)
+    }
+    .or_else(|| link.fuid.clone())
+    .unwrap_or_else(|| "video".to_owned());
     if base.to_ascii_lowercase().ends_with(".mp4") {
         base
     } else {
@@ -332,7 +364,7 @@ pub(crate) fn calc_seed(license_code: &str, hash_range: usize) -> Option<String>
     let j = fb.len() / 2;
     let k: i64 = fb.get(..=j)?.parse().ok()?;
     let l: i64 = fb.get(j..)?.parse().ok()?;
-    let fi = ((l - k).abs() + (k - l).abs()) * 2;
+    let fi = (l - k).abs().checked_mul(4)?;
     let f_digits: Vec<u32> = fi
         .to_string()
         .chars()
@@ -391,25 +423,19 @@ pub(crate) fn decrypt_hash(
 
 fn decrypt_if_needed(body: &str, raw: &str) -> Option<String> {
     if raw.starts_with("function/0/") {
-        let license = first(rx!(r"license_code\s*:\s*'([^']+)'"), body)?;
+        let license = first(
+            rx!(r#"['"]?license_code['"]?\s*[:=]\s*['"]([^'"]+)['"]"#),
+            body,
+        )?;
         decrypt_hash(raw, &license, 16)
     } else {
         Some(raw.to_owned())
     }
 }
 
-fn valid_direct_url(body: &str, url: &str) -> bool {
+fn valid_direct_url(site: &Site, url: &str) -> bool {
     let lower = url.to_ascii_lowercase();
-    if let Ok(link) = Url::parse(url)
-        && !(link.scheme() == "https"
-            && link.host_str().is_some_and(is_host)
-            && link.port().is_none()
-            && link.username().is_empty()
-            && link.password().is_none())
-    {
-        return false;
-    }
-    if lower.contains("get_file") && lower.contains("premium_trailer") {
+    if site.host == DOMAINS[0] && lower.contains("get_file") && lower.contains("premium_trailer") {
         return true;
     }
     if lower.ends_with("jpg/")
@@ -419,26 +445,19 @@ fn valid_direct_url(body: &str, url: &str) -> bool {
     {
         return false;
     }
-    let quoted = regex::escape(url);
-    if let Ok(re) = regex::Regex::new(&format!(
-        r#"(?:event_reporting|preview_url)\d*\s*:\s*["']{quoted}"#
-    )) && re.is_match(body)
-    {
-        return false;
-    }
-    if lower.contains("get_file") && lower.contains(".mp4") {
-        return true;
-    }
-    Url::parse(url).ok().is_none_or(|u| !is_file(&u))
+    true
 }
 
-fn parse_quality_label(label: &str) -> Option<u32> {
-    if let Some(n) = first(rx!(r"^(\d+)p?"), label).and_then(|s| s.parse::<u32>().ok()) {
+fn parse_quality_label(site: &Site, label: &str) -> Option<u32> {
+    if let Some(n) = first(rx!(r"^(\d+)(?:p|\b)"), label).and_then(|s| s.parse::<u32>().ok()) {
         return Some(n);
     }
     match label.to_ascii_uppercase().as_str() {
         "STANDARD" => Some(360),
         "SD" => Some(480),
+        "LOW" if site.shape == Shape::LeadingId => Some(240),
+        "HIGH" if site.shape == Shape::LeadingId => Some(1080),
+        "HD" if site.host != DOMAINS[0] => Some(720),
         "HQ" => Some(720),
         "HD" | "FHD" => Some(1080),
         "2K" => Some(1440),
@@ -449,6 +468,7 @@ fn parse_quality_label(label: &str) -> Option<u32> {
 
 fn height_from_url(url: &str, fuid: Option<&str>) -> Option<u32> {
     let found = first(rx!(r"(?i)(\d+)[pm]\.mp4"), url)
+        .or_else(|| first(rx!(r"_(\d+)p\b"), url))
         .or_else(|| first(rx!(r"(?i)[_-](\d+)\.mp4"), url))?;
     if fuid.is_some_and(|id| id == found) {
         return None;
@@ -461,88 +481,92 @@ fn is_hls_url(url: &Url) -> bool {
 }
 
 fn extract_variants(link: &Link, page: &Page) -> Vec<Variant> {
-    let body = &page.body;
-    let mut by_height: BTreeMap<u32, Variant> = BTreeMap::new();
-    let mut unlabeled: Option<Variant> = None;
-    for caps in
-        rx!(r"([a-z0-9_]+)_text\s*:\s*'(\d+p?(?:\s*(?:HD|FHD|HQ|2K|4K))?|(?:HD|FHD|HQ|2K|4K))'")
-            .captures_iter(body)
+    let expanded;
+    let body = if page.body.contains("initialSource") {
+        expanded = decode(&page.body);
+        expanded.as_str()
+    } else {
+        &page.body
+    };
+    if link.site.host == "pornktube.com"
+        && let Some(variants) = player::pornktube(link, body)
     {
-        let (Some(var), Some(qtext)) = (caps.get(1), caps.get(2)) else {
-            continue;
-        };
-        let pat = format!(
-            r"{}\s*:\s*'((?:https?://|/|function/0/)[^<>']*?)'",
-            regex::escape(var.as_str())
-        );
-        let Some(raw) = regex::Regex::new(&pat)
-            .ok()
-            .and_then(|re| re.captures(body)?.get(1).map(|m| m.as_str().to_owned()))
-        else {
-            continue;
-        };
-        let Some(dec) = decrypt_if_needed(body, &raw) else {
-            continue;
-        };
-        if !valid_direct_url(body, &dec) {
+        return variants;
+    }
+    if link.site.host == "pornhits.com"
+        && let Some(variants) = player::pornhits(link, page)
+    {
+        return variants;
+    }
+    let labels: BTreeMap<_, _> =
+        rx!(r#"\b(video(?:_alt)?_url\d*)_text["']?\s*[:=]\s*["']([^"'<>]+)"#)
+            .captures_iter(body)
+            .filter_map(|c| {
+                Some((
+                    c.get(1)?.as_str(),
+                    parse_quality_label(link.site, c.get(2)?.as_str())?,
+                ))
+            })
+            .collect();
+    let player = rx!(
+        r#"\b(video(?:_alt)?_url\d*|file|src|data-href)["']?\s*[:=]\s*(?:unfurl\()?["']([^"'<>]+)"#
+    )
+    .captures_iter(body)
+    .filter_map(|c| {
+        let var = c.get(1)?.as_str();
+        let raw = c.get(2)?.as_str();
+        if !var.starts_with("video") && !rx!(r"\.(mp4|flv|m3u8)\b").is_match(raw) {
+            return None;
+        }
+        Some((raw, labels.get(var).copied()))
+    });
+    let fallback = rx!(
+        r#"["']((?:function/0/)?(?:https?://[a-z0-9.-]+)?/(?:get_file|get_video)/[^<>'"]+)['"]"#
+    )
+    .captures_iter(body)
+    .filter_map(|c| Some((c.get(1)?.as_str(), None)));
+    let excluded: std::collections::HashSet<_> =
+        rx!(r#"(?:event_reporting|preview_url)\d*["']?\s*:\s*["']([^"']+)"#)
+            .captures_iter(body)
+            .filter_map(|c| Some(c.get(1)?.as_str()))
+            .collect();
+    let mut by_height = BTreeMap::new();
+    for (raw, label) in player.chain(fallback) {
+        if excluded.contains(raw) {
             continue;
         }
+        let raw = decode(&raw.replace(r"\/", "/"));
+        if !raw.starts_with('/') && !raw.starts_with("https://") && !raw.starts_with("function/0/")
+        {
+            continue;
+        }
+        let decoded =
+            if link.site.host == "fapnado.xxx" && body.contains(&format!("unfurl(\"{raw}")) {
+                player::unfurl(link, body, &raw)
+            } else {
+                decrypt_if_needed(body, &raw)
+            };
+        let Some(dec) = decoded else {
+            continue;
+        };
         let Ok(url) = page.url.join(&dec) else {
             continue;
         };
-        if let Some(h) = parse_quality_label(qtext.as_str()) {
-            by_height.insert(
-                h,
-                Variant {
-                    height: Some(h),
-                    label: format!("{h}p"),
-                    hls: is_hls_url(&url),
-                    url,
-                },
-            );
+        if !link.site.allows(&url) || !valid_direct_url(link.site, &dec) || is_file(&url) {
+            continue;
         }
+        let height = label.or_else(|| height_from_url(url.as_str(), link.fuid.as_deref()));
+        by_height.entry(height).or_insert_with(|| Variant {
+            height,
+            label: height.map_or_else(|| "original".to_owned(), |h| format!("{h}p")),
+            hls: is_hls_url(&url),
+            url,
+        });
     }
-    if by_height.is_empty() {
-        for caps in
-            rx!(r#"((?:function/0/)?(?:https?://[A-Za-z0-9.\-/]+)?/get_file/[^<>'"]+)(?:'|")"#)
-                .captures_iter(body)
-        {
-            let Some(raw) = caps.get(1).map(|m| m.as_str()) else {
-                continue;
-            };
-            let Some(dec) = decrypt_if_needed(body, raw) else {
-                continue;
-            };
-            if !valid_direct_url(body, &dec) {
-                continue;
-            }
-            let Ok(url) = page.url.join(&dec) else {
-                continue;
-            };
-            if let Some(h) = height_from_url(url.as_str(), link.fuid.as_deref()) {
-                by_height.entry(h).or_insert_with(|| Variant {
-                    height: Some(h),
-                    label: format!("{h}p"),
-                    hls: is_hls_url(&url),
-                    url,
-                });
-            } else if unlabeled.is_none() {
-                unlabeled = Some(Variant {
-                    height: None,
-                    label: "original".to_owned(),
-                    hls: is_hls_url(&url),
-                    url,
-                });
-            }
-        }
+    if by_height.len() > 1 {
+        by_height.remove(&None);
     }
-    let mut out: Vec<Variant> = by_height.into_values().rev().collect();
-    if out.is_empty()
-        && let Some(v) = unlabeled
-    {
-        out.push(v);
-    }
-    out
+    by_height.into_values().rev().collect()
 }
 
 fn probe_size<A: Api + ?Sized>(
@@ -586,7 +610,7 @@ fn probe_size<A: Api + ?Sized>(
 }
 
 fn fetch_page<A: Api + ?Sized>(session: &mut Session<'_, A>, link: &Link) -> Result<Page, Error> {
-    let page = session.page(Method::Get, &link.canonical_url().ok_or(Error::Invalid)?)?;
+    let page = session.page(Method::Get, &player::page_url(link).ok_or(Error::Invalid)?)?;
     if is_challenge(&page) {
         return Err(Error::Captcha);
     }
@@ -599,6 +623,46 @@ fn fetch_page<A: Api + ?Sized>(session: &mut Session<'_, A>, link: &Link) -> Res
     Ok(page)
 }
 
+fn video(
+    session: &mut Session<'_, impl Api + ?Sized>,
+    link: &Link,
+) -> Result<player::Video, Error> {
+    if link.site.player == Player::Api
+        && let Some(id) = link.fuid.as_deref()
+    {
+        return player::api(session, link, id);
+    }
+    let mut page = fetch_page(session, link)?;
+    let mut private = link.site.has_private_videos && is_private(&page.body);
+    let mut variants = if private {
+        Vec::new()
+    } else {
+        extract_variants(link, &page)
+    };
+    if !private
+        && variants.is_empty()
+        && link.kind != UrlKind::Embed
+        && let Some(raw) = first(rx!(r#"<iframe[^>]*\bsrc\s*=\s*["']([^"'<>]+)"#), &page.body)
+        && let Ok(url) = page.url.join(&decode(&raw))
+        && link.site.allows(&url)
+        && let Some(embed) = parse(&url)
+        && embed.kind == UrlKind::Embed
+        && (link.fuid.is_none() || embed.fuid == link.fuid)
+    {
+        page = fetch_page(session, &embed)?;
+        private = is_private(&page.body);
+        if !private {
+            variants = extract_variants(&embed, &page);
+        }
+    }
+    Ok(player::Video {
+        name: file_name(link, &page),
+        referer: page.url,
+        private,
+        variants,
+    })
+}
+
 pub fn check(url: &Url, cancel: &CancelToken) -> Result<Info, Error> {
     check_with(&Net::new(scope())?, url, cancel)
 }
@@ -609,10 +673,11 @@ pub(crate) fn check_with(
     cancel: &CancelToken,
 ) -> Result<Info, Error> {
     let link = parse(url).ok_or(Error::Invalid)?;
-    let mut session = session(api, Some(cancel));
-    let page = fetch_page(&mut session, &link)?;
-    let name = Some(file_name(&link, &page));
-    if is_private(&page.body) {
+    let scoped = Scoped(api, link.site);
+    let mut session = session(&scoped, Some(cancel));
+    let video = video(&mut session, &link)?;
+    let name = Some(video.name);
+    if video.private {
         return Ok(Info {
             available: true,
             name,
@@ -622,12 +687,11 @@ pub(crate) fn check_with(
             restriction: Some(Error::Private),
         });
     }
-    let variants = extract_variants(&link, &page);
+    let variants = video.variants;
     let best = variants.first().cloned();
-    let size = best
-        .as_ref()
-        .filter(|v| !v.hls)
-        .map_or(Ok(None), |v| probe_size(&mut session, &v.url, &page.url));
+    let size = best.as_ref().filter(|v| !v.hls).map_or(Ok(None), |v| {
+        probe_size(&mut session, &v.url, &video.referer)
+    });
     if size == Err(Error::Cancelled) {
         return Err(Error::Cancelled);
     }
@@ -675,13 +739,14 @@ fn resolve_inner(
     link: &Link,
     cancel: &CancelToken,
 ) -> Result<Resolved, Error> {
-    let mut session = session(api, Some(cancel));
-    let page = fetch_page(&mut session, link)?;
-    let name = file_name(link, &page);
-    if is_private(&page.body) {
+    let scoped = Scoped(api, link.site);
+    let mut session = session(&scoped, Some(cancel));
+    let video = video(&mut session, link)?;
+    let name = video.name;
+    if video.private {
         return Err(Error::Private);
     }
-    let variants = extract_variants(link, &page);
+    let variants = video.variants;
     let best = variants.into_iter().next().ok_or(Error::Unsupported)?;
     if best.hls {
         return Err(Error::Unsupported);
@@ -690,7 +755,7 @@ fn resolve_inner(
         media: best.url,
         name,
         variant: Some(best.label),
-        referer: page.url.as_str().to_owned(),
+        referer: video.referer.as_str().to_owned(),
         hls: best.hls,
     })
 }
@@ -745,7 +810,7 @@ impl File {
 
     #[must_use]
     pub fn max_chunks(&self, requested: usize) -> usize {
-        requested.clamp(1, MAX_CHUNKS)
+        requested.clamp(1, self.link.site.max_chunks)
     }
 
     pub fn get(
@@ -779,7 +844,7 @@ impl File {
                 .lock()
                 .map_err(|_| failed(Error::Request))?
                 .clone();
-            let response = media(api, &link, &headers)?;
+            let response = media(api, self.link.site, &link, &headers)?;
             let error = match usable(response) {
                 Ok(response) => return Ok(response),
                 Err(error) => error,
@@ -797,10 +862,15 @@ impl File {
     }
 }
 
-fn media(api: &(impl Api + ?Sized), start: &Url, headers: &HeaderMap) -> io::Result<Response> {
+fn media(
+    api: &(impl Api + ?Sized),
+    site: &Site,
+    start: &Url,
+    headers: &HeaderMap,
+) -> io::Result<Response> {
     let mut url = start.clone();
     for _ in 0..=MEDIA_REDIRECTS {
-        if url.scheme() != "https" || !url.host_str().is_some_and(is_host) {
+        if !site.allows(&url) {
             return Err(io::Error::other(Error::Unsupported));
         }
         let response = api.get(&url, headers, None)?;

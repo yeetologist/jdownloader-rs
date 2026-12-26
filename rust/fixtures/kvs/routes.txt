@@ -1,0 +1,16 @@
+GET /videos/422/sample/ -> 200 text/html standard.html
+GET /get_file/1/26542e1649cab700df3789edb3fac1858888/0/422/422.mp4/ -> 200 video/mp4 media:4096
+GET /embed/23/ -> 200 text/html embed.html
+GET /assets/movie.mp4 -> 200 video/mp4 media:512
+GET /expired -> 403 text/html offline.html
+GET /video/17/ -> 200 text/html private.html
+GET /v/18/ -> 200 text/html offline.html
+GET /movies/sample/ -> 403 text/html captcha.html
+GET /embed/24/ -> 302 text/html redirect:https://boundhub.com/videos/422/sample/
+GET /embed/25/ -> 200 text/html foreign.html
+GET /api/json/video/86400/1000000/1234000/1234567.json -> 200 application/json metadata.json
+GET /api/videofile.php q:video_id=1234567 q:lifetime=8640000 -> 200 application/json renditions.json
+GET /view/1234/ -> 200 text/html custom.html
+GET /whpvid/55/key/1000/1234/1234_1080p.mp4 -> 200 video/mp4 media:2048
+GET /v/23/ -> 200 text/html embed.html
+GET /videos/23/wrapper/ -> 200 text/html wrapper.html

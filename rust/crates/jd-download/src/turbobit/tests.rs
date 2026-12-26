@@ -320,3 +320,38 @@ fn folder_crawl_handles_nested_subfolders_and_partial_failures() {
     assert_eq!(crawl.failures.len(), 1);
     assert_eq!(crawl.failures[0].error, Error::Missing);
 }
+
+#[test]
+fn hitfile_api_and_folder_identity() {
+    let url = u("https://m.hitfile.net/AbCdEf123456");
+    let config = site(&url).unwrap();
+    assert!(is_extra_file(&url));
+    assert!(!is_extra_file(&u("https://hitfile.net/login2")));
+    assert!(!is_extra_file(&u("https://hitfile.net/AbCdEf123456.html")));
+    assert_eq!(site_host(&url), Some("hitfile.net"));
+    assert_eq!(link_id(&url).as_deref(), Some("hitfile.net://AbCdEf123456"));
+    assert_eq!(
+        canonical(&url).unwrap().as_str(),
+        "https://hitfile.net/AbCdEf123456"
+    );
+    assert_eq!(
+        config.v2_url("/").unwrap().host_str(),
+        Some("app.hitfile.net")
+    );
+    assert_eq!(config.min_pre_download_wait_secs, 38);
+    let api = MockApi::new();
+    let cancel = CancelToken::default();
+    api.push_post(StatusCode::OK,r#"{"file":{"id":"AbCdEf123456","name":"demo.bin","size":5},"premiumOnlyDownload":false,"freeDownloadSize":1000}"#);
+    api.push_post(
+        StatusCode::OK,
+        r#"{"downloadUrl":"https://dl1.hitfile.net/tmp/1"}"#,
+    );
+    let file = File::resolve_with(config, &api, &url, &cancel).unwrap();
+    assert_eq!(file.name(), "demo.bin");
+    assert_eq!(file.max_chunks(4), 1);
+    let folder = u("https://hitfile.net/download/folder/100");
+    assert!(is_extra_folder(&folder));
+    api.push_get(StatusCode::OK,r#"{"total":1,"records":1,"userdata":{"path":[{"name":"Root"}]},"rows":[{"id":"AbCdEf123456","cell":["1","f","<a href='/AbCdEf123456'>one.bin</a>","4 KB"]}]}"#);
+    let crawl = collect_with(config, &api, &folder, &cancel).unwrap();
+    assert_eq!(crawl.entries[0].stored, canonical(&url).unwrap());
+}

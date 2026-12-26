@@ -91,6 +91,9 @@ pub(super) fn classify(url: &Url, body: &str) -> Option<Error> {
     {
         return Some(Error::Private);
     }
+    if matches!(path.as_str(),"/upgrade"|"/upgrade.html"|"/account/login") || rx!(r">\s*(?:Premium (?:account|membership) required|This file is only available (?:for|to) premium)").is_match(body) {
+        return Some(Error::Private);
+    }
     if body.contains("Error: Too many concurrent download requests") {
         return Some(Error::RateLimited(180));
     }
@@ -388,18 +391,25 @@ pub(super) fn next_page(html: &str) -> Option<u32> {
 }
 
 pub(super) struct PasswordForm {
+    pub key: &'static str,
     pub action: Option<String>,
     pub fields: Vec<(String, String)>,
 }
 
 pub(super) fn password_form(html: &str, legacy: bool) -> Option<PasswordForm> {
+    password_input(html, legacy, "folderPassword")
+}
+
+pub(super) fn file_password(html: &str) -> Option<PasswordForm> {
+    password_input(html, true, "filePassword")
+}
+
+fn password_input(html: &str, legacy: bool, key: &'static str) -> Option<PasswordForm> {
     let parser = DocumentParser::new().ok()?;
     let forms = parser.forms(html).ok()?;
     let form = forms.into_iter().find(|f| {
         if legacy {
-            f.fields
-                .iter()
-                .any(|p| p.field.key.as_deref() == Some("folderPassword"))
+            f.fields.iter().any(|p| p.field.key.as_deref() == Some(key))
         } else {
             f.properties
                 .iter()
@@ -418,6 +428,7 @@ pub(super) fn password_form(html: &str, legacy: bool) -> Option<PasswordForm> {
         })
         .collect();
     Some(PasswordForm {
+        key,
         action: form.action,
         fields,
     })
@@ -463,4 +474,95 @@ pub(super) fn legacy_rows(html: &str) -> Vec<LegacyRow> {
             size: None,
         })
         .collect()
+}
+
+pub(super) fn continue_form(
+    html: &str,
+    base: &Url,
+    link: Option<&str>,
+) -> Result<Option<(super::net::Method, Url)>, Error> {
+    use super::net::Method;
+    let forms = DocumentParser::new()
+        .map_err(|_| Error::Invalid)?
+        .forms(html)
+        .map_err(|_| Error::Invalid)?;
+    let Some(form) = forms.into_iter().find(|f| {
+        f.action.as_deref().is_some_and(|a| a.contains("pt="))
+            || f.fields
+                .iter()
+                .any(|p| p.field.key.as_deref() == Some("submitted"))
+    }) else {
+        return Ok(None);
+    };
+    let mut target = base
+        .join(link.or(form.action.as_deref()).unwrap_or(""))
+        .map_err(|_| Error::Invalid)?;
+    if target.origin() != base.origin() {
+        return Err(Error::Invalid);
+    }
+    let mut pairs = Vec::new();
+    for p in &form.fields {
+        if !p.field.disabled
+            && let Some(key) = p.field.key.as_deref()
+        {
+            pairs.push((key, p.field.value.as_deref().unwrap_or("")));
+        }
+    }
+    if form.method == jd_form::method::Method::Post {
+        let body = url::form_urlencoded::Serializer::new(String::new())
+            .extend_pairs(pairs)
+            .finish();
+        Ok(Some((Method::Post(body), target)))
+    } else {
+        target.query_pairs_mut().extend_pairs(pairs);
+        Ok(Some((Method::Get, target)))
+    }
+}
+
+pub(super) fn site_info(host: &str, html: &str) -> (Option<String>, Option<u64>) {
+    let (name, bytes) = info(html);
+    if host != "fireload.com" {
+        return (name, bytes);
+    }
+    let name = name.or_else(|| {
+        first(rx!(r"<title>([^<]+) \| Fireload</title>"), html)
+            .or_else(|| first(rx!(r"class='fileApps'>\s*<p>([^<]+)</p><div"), html))
+            .map(|n| decode(n).trim().to_owned())
+    });
+    let bytes = first(rx!(r">\s*File Size:\s*</strong>([^<]+)</p>"), html)
+        .or_else(|| first(rx!(r"class='item-size'[^>]*>([^<]+)<span"), html))
+        .and_then(size)
+        .or(bytes);
+    (name, bytes)
+}
+
+pub(super) fn site_wait(host: &str, html: &str) -> Option<u64> {
+    if host == "fireload.com"
+        && let Some(seconds) = first(rx!(r#""dwait":\s*"?(\d+)"#), html)
+    {
+        return seconds.parse().ok();
+    }
+    wait_seconds(html)
+}
+
+pub(super) fn site_link(host: &str, html: &str) -> Option<String> {
+    if host == "imgporn.to"
+        && let Some(c) = rx!(r"triggerFileDownload\((\d+),\s*'([a-f0-9]{64})").captures(html)
+    {
+        return Some(format!(
+            "/page/direct_download.php?fileId={}&fileHash={}",
+            c.get(1)?.as_str(),
+            c.get(2)?.as_str()
+        ));
+    }
+    let link = continue_link(html)?;
+    if matches!(host, "1filesharing.com" | "rapidshare.io")
+        && let Ok(wrapper) = Url::parse(&link)
+        && let Some((_, inner)) = wrapper
+            .query_pairs()
+            .find(|(k, v)| k == "url" && v.contains("download_token="))
+    {
+        return Some(inner.into_owned());
+    }
+    Some(link)
 }

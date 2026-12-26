@@ -1,0 +1,86 @@
+class	domains	dead	resume	chunks	simultaneous	www	info	folder	overrides
+AflamWatch	fs.aflam.watch		true	0	-1	true	true	false	-
+AndroidhostRu	androidhost.ru		true	1	-1	true	true	false	-
+AnonsharingCom	anonsharing.com		true	0	-1	true	true	false	-
+AnonzipCom	anonzip.com		true	0	-1	false	true	true	requiresWWW
+ArchivosMe	archivos.me,212.162.153.174,95.215.205.103,archivos.club	95.215.205.103,archivos.club	false	1	1	false	true	false	createNewBrowserInstance,isOfflineWebsite,checkErrors,fetchAccountInfoWebsite,supports_https,allowGetProtocolHttpsAutoHandling,requiresWWW,getMainPage
+AsdfilesCom	asdocs.net,asdfiles.com		true	1	-1	true	true	false	-
+BippuploadCom	bippupload.com		false	1	-1	true	true	true	-
+BlazingshareMe	blazingshare.me		false	1	1	false	true	false	requiresWWW
+BowfileCom	bowfile.com		true	1	-1	true	true	true	getContinueLink
+BrfilesCom	brfiles.com		false	1	1	false	false	false	buildAnnotationUrls,getFUIDFromURL,getContentURL,supports_availablecheck_over_info_page,requiresWWW,scanInfo,isLoggedin,requestFileInformationWebsite,handlePremium,fetchAccountInfoWebsite,parseExpireTimeStamp,canHandle
+CloudcapcityCom	cloudcapcity.com		true	0	-1	true	true	false	-
+CnubisCom	cnubis.com		true	0	-1	false	true	false	requiresWWW,prepBrowserWebsite
+CovynNet	covyn.net		true	0	-1	true	true	false	-
+CyberfileSu	cyberfile.me,cyberfile.su		true	1	-1	true	true	true	-
+CyphershareNet	cyphershare.net		true	0	-1	false	true	false	requiresWWW
+DasanCo	dasan.co		true	0	-1	false	true	false	requiresWWW
+DevdriveCloud	devdrive.cloud		true	0	-1	true	true	true	-
+DosyauploadCom	dosyaupload.com		true	0	-1	true	true	false	-
+DosyayukleClub	dosyayukle.club		true	0	-1	true	true	false	-
+DrFarfarNet	dr-farfar.net		true	1	-1	true	true	false	-
+DriveSgpediaCom	drive.sgpedia.com		true	0	-1	true	true	true	-
+Dz4upCom	dz4up1.com,dz4up.com,speed4up.net,speed4up.com		false	1	1	true	true	false	-
+EgofilesNet	egofiles.net		true	1	-1	false	true	false	requiresWWW,isOfflineWebsiteInfoPage,scanInfo,fetchAccountInfoWebsite,isPremiumAccount,checkErrors
+FastuploadIo	fastupload.io		true	0	-1	true	true	false	scanInfo
+FhscriptCom	fhscript.com		true	0	-1	false	true	true	requiresWWW,supportsAPIDownloads,supportsAPISingleAvailablecheck
+FileknotIo	fileknot.io		true	1	1	true	true	true	-
+FilestankCom	filestank.com		true	0	-1	true	true	true	-
+FilexCx	filex.cx		true	0	-1	false	true	false	getContentURL,getFUIDFromURL,requiresWWW
+FilezogCom	filezog.com		false	1	-1	true	true	false	-
+FireloadCom	fireload.com		true	0	-1	true	false	true	scanInfo,supports_availablecheck_over_info_page,regexWaittime
+GamesDatabaseCom	games-database.com,gamesdatabase.net		true	0	-1	true	true	false	waitTime,scanInfo
+GfxfileCom	gfxfile.com		true	1	6	true	true	false	-
+GogodlCom	gogodl.com		true	1	1	true	true	false	-
+HerouploadCom	heroupload.com,heroupload.us		true	1	1	true	true	false	-
+HostmyDe	hostmy.de		true	-5	-1	true	true	false	-
+IceyfileCom	iceyfile.com,iceyfile.net	iceyfile.net	true	0	-1	true	true	true	-
+ImgcubbyCom	imgcubby.com		true	0	-1	true	true	false	-
+ImgpornTo	imgporn.to,thotdrive.com	thotdrive.com	true	0	-1	true	false	false	supports_availablecheck_over_info_page,requestFileDetailsNewYetiShare,getContinueLink
+IosddlNet	iosddl.net		true	-2	-1	false	true	false	getHostsPatternPart,getHostsPattern,requiresWWW
+IwaraZip	iwara.zip		true	1	-1	true	true	true	-
+KoramaupCom	koramaup.com		true	0	-1	true	true	false	-
+LetsuploadCo	letsupload.io,letsupload.org,letsupload.to,letsupload.co		true	0	-1	false	false	false	requiresWWW,getFUID,getDefaultAnnotationPatternPartLetsupload,buildAnnotationUrls,hookBeforeV2DirectDownload,handlePasswordProtection,allowDirectDownloadAlsoWhenOnlyStoredInternalFileIDIsAvailable,supports_availablecheck_over_info_page
+LoadedfilesOrg	loadedfiles.net,loadedfiles.st,loadedfiles.org	loadedfiles.org	true	1	5	false	true	true	requiresWWW,runPostRequestTask
+MediafilesCc	mediafile.cc,mediafiles.cc,mediafile.cloud,mediafiles.club	mediafiles.cc,mediafile.cloud,mediafiles.club	true	1	1	false	true	false	requiresWWW,allowDirectDownloadAlsoWhenOnlyStoredInternalFileIDIsAvailable,hookBeforeCaptchaFormSubmit
+MundofileCom	mundofile.com		true	1	1	false	true	false	supports_https,requiresWWW
+MundofileInfo	mundofile.info		true	1	1	false	true	false	supports_https,requiresWWW
+NetnaijafilesXyz	netnaijafiles.xyz		true	0	-1	false	true	true	requiresWWW
+OneCloudfileCom	1cloudfile.com		true	0	-1	true	true	true	getContinueLink,decodeSingleByteXORHex,isOfflineWebsite
+OneFilesharingCom	1filesharing.com		true	1	1	true	true	false	getContinueLink
+OydiskCom	oydisk.com		true	0	-1	true	true	false	-
+PobierajNet	pobieraj.net,pobieraj.to,pobieraj.io,rapidu.vip	rapidu.vip	true	1	1	true	true	false	getPobierajNetDefaultAnnotationPatternPart,buildAnnotationUrls,runPostRequestTask,getContinueForm,dirtyHack,hasCaptcha,getFUIDFromURL
+PrzeslijCom	przeslij.com		true	1	1	true	true	false	-
+QquploadCom	qqupload.com		true	1	1	true	true	false	-
+RapidshareIo	rapidshare.io		true	0	-1	true	true	true	getContinueLink
+RapidstoneCom	rapidstone.com		false	1	1	true	true	false	-
+RapiduVip	pobieraj.net,rapidu.vip	rapidu.vip	true	1	1	true	true	false	runPostRequestTask,getContinueForm,dirtyHack,hasCaptcha
+SaikoanimesNet	drive.saikoanimes.net,direct.saikoanimes.net		true	0	-1	false	true	false	requiresWWW
+SbuploadCom	sbupload.com,usersdownload.com		true	0	-1	true	true	false	getContinueLink
+ShareplaceOrg	shareplace.org,shareplace.com	shareplace.com	true	1	1	false	true	true	getContentURL,getLinkID,getFID,requiresWWW,isOldURL,requestFileInformation,checkErrors,requestFileInformationOLD,handleFree,handlePremium,handleFreeOLD,reset,resetDownloadlink,resetPluginGlobals,rhinoOLD,correctHTML_OLD
+SharewithClick	sharewith.click		true	1	-1	true	true	false	-
+SharingWtf	sharing.wtf,dirrtyshar.es,filesharing.io	dirrtyshar.es	false	1	1	true	false	false	scanInfo,getContinueLink,checkErrors,handleDownloadWebsite,handlePremium,getCorrectHost,supports_availablecheck_over_info_page
+SoliddriveCo	soliddrive.co		true	0	-1	true	true	false	-
+SqzfileCom	sqzfile.com		true	1	-1	true	true	true	-
+SundryfilesCom	sundryfiles.com		true	0	-1	false	true	false	requiresWWW
+SundryshareCom	sundryshare.com		false	1	-1	true	true	false	-
+SyncsOnline	syncs.online		true	1	1	true	true	false	-
+ThotdriveCom	thotdrive.com		true	0	-1	true	true	false	-
+TransferioPl	transferio.pl		true	0	-1	true	true	false	-
+TruefileCc	truefile.cc		true	0	-1	true	true	true	-
+UdropCom	udrop.com		true	0	-1	true	true	true	-
+UltimboxOrg	ultimbox.org,ultimbox.com	ultimbox.com	true	0	-1	false	true	false	requiresWWW,allowToAttemptAPIUsageInWebsiteModeDuringAccountCheck,allowToGenerateAPIKeyInWebsiteModeDuringAccountCheck
+UploadcornerCom	uploadcorner.com		true	0	-1	true	true	false	-
+UploadgoodOnline	uploadgood.online		true	-2	-1	true	true	true	-
+UploadifyNet	uploadify.net		false	1	1	true	true	false	-
+UplyMe	uply.me		true	0	-1	true	true	false	-
+UsafilesNet	usafiles.net		true	0	-1	true	true	false	-
+VeeosyncCom	veeosync.com		true	1	1	false	true	false	requiresWWW
+VidpirateCom	vidpirate.com		true	0	-1	true	true	false	-
+Way4shareCom	way4share.com		true	0	-1	false	true	false	requiresWWW,checkErrors
+WdfilesRu	wdfiles.ru		true	0	-1	false	true	false	requiresWWW
+WdhoRu	wdho.ru		true	0	-1	true	true	false	-
+WrzucajPl	wrzucaj.pl		true	0	-1	false	true	true	fetchAccountInfoWebsite,requiresWWW
+XenuploadCom	xenupload.com		true	0	-1	true	true	false	-
+YetifileCom	yetifile.com,ninefile.com	ninefile.com	true	0	-1	false	true	false	requiresWWW
+ZapiszTo	zapisz.to		true	0	-1	true	true	false	-

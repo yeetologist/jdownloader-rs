@@ -2,6 +2,8 @@ mod crawl;
 mod file;
 mod net;
 mod page;
+mod sites;
+pub use sites::{ALL_SITES, Site};
 
 pub use crawl::{Crawl, Entry, Failure, collect};
 pub use file::{File, Info, check};
@@ -172,21 +174,36 @@ pub enum Resource {
     },
 }
 
-fn known_host(host: &str) -> bool {
-    let lower = host.to_ascii_lowercase();
-    let bare = lower.strip_prefix("www.").unwrap_or(&lower);
-    DOMAINS.contains(&bare)
+#[must_use]
+pub fn site(url: &Url) -> Option<&'static Site> {
+    let host = url.host_str()?;
+    if !origin_ok(url) {
+        return None;
+    }
+    let bare = host.strip_prefix("www.").unwrap_or(host);
+    ALL_SITES
+        .iter()
+        .find(|site| (site.pages)(host) || site.dead_domains.contains(&bare))
+}
+
+#[must_use]
+pub fn site_host(url: &Url) -> Option<&'static str> {
+    site(url).map(|s| s.host)
+}
+
+#[must_use]
+pub fn is_extra_file(url: &Url) -> bool {
+    site_host(url).is_some_and(|host| host != HOST) && is_file(url)
+}
+
+#[must_use]
+pub fn is_extra_collection(url: &Url) -> bool {
+    site_host(url).is_some_and(|host| host != HOST) && is_collection(url)
 }
 
 #[must_use]
 pub fn media_host(host: &str) -> bool {
-    let lower = host.to_ascii_lowercase();
-    DOMAINS.iter().any(|d| {
-        lower == *d
-            || lower
-                .strip_suffix(d)
-                .is_some_and(|p| p.ends_with('.') && p.len() > 1)
-    })
+    ALL_SITES.iter().any(|site| site.matches_media(host))
 }
 
 fn alnum(s: &str) -> bool {
@@ -209,17 +226,51 @@ fn origin_ok(url: &Url) -> bool {
         && url.username().is_empty()
         && url.password().is_none()
         && url.port().is_none()
-        && url.host_str().is_some_and(known_host)
 }
 
 #[must_use]
 pub fn parse(url: &Url) -> Option<Resource> {
-    if !origin_ok(url) {
-        return None;
-    }
+    let host = site_host(url)?;
     let segments: Vec<&str> = url.path().strip_prefix('/')?.split('/').collect();
     let plain = url.query().is_none() && url.fragment().is_none();
-    match segments.as_slice() {
+    let file_id = |id: &str| {
+        (alnum(id)
+            || (host == "pobieraj.net"
+                && !id.is_empty()
+                && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')))
+            && !reserved(id)
+    };
+    let parts = match (host, segments.as_slice()) {
+        ("letsupload.io", ["plugins", "mediaplayer", "site", "_embed.php"]) => {
+            let (_, id) = url.query_pairs().find(|(k, v)| k == "u" && alnum(v))?;
+            return Some(Resource::File {
+                id: id.into_owned(),
+                name: None,
+            });
+        }
+        ("brfiles.com", ["f", rest @ ..]) => rest,
+        ("filex.cx", ["video", "embed", id]) if plain && alnum(id) => {
+            return Some(Resource::File {
+                id: (*id).to_owned(),
+                name: None,
+            });
+        }
+        ("filex.cx", ["video", "embed", id, size, name])
+            if alnum(id)
+                && size.split_once('x').is_some_and(|(w, h)| {
+                    [w, h]
+                        .iter()
+                        .all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+                }) =>
+        {
+            return Some(Resource::File {
+                id: (*id).to_owned(),
+                name: page::url_name(name),
+            });
+        }
+        _ => segments.as_slice(),
+    };
+    match parts {
         ["folder", id] if plain && id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()) => {
             if id.bytes().all(|b| b.is_ascii_digit()) {
                 legacy(url, id, &[])
@@ -231,11 +282,11 @@ pub fn parse(url: &Url) -> Option<Resource> {
             legacy(url, id, rest)
         }
         ["shared", id] if plain && token(id) => Some(Resource::Shared((*id).to_owned())),
-        [id] if plain && alnum(id) && !reserved(id) => Some(Resource::File {
+        [id] if plain && file_id(id) => Some(Resource::File {
             id: (*id).to_owned(),
             name: None,
         }),
-        [id, name] if alnum(id) && !reserved(id) && !name.is_empty() => Some(Resource::File {
+        [id, name] if file_id(id) && !name.is_empty() => Some(Resource::File {
             id: (*id).to_owned(),
             name: page::url_name(name),
         }),
@@ -278,21 +329,30 @@ pub fn is_supported(url: &Url) -> bool {
 
 #[must_use]
 pub fn canonical(url: &Url) -> Option<Url> {
+    let host = site_host(url)?;
     let text = match parse(url)? {
         Resource::File { id, .. } => {
-            let mut out = Url::parse(&format!("https://{HOST}/")).ok()?;
-            let mut segments = url.path_segments()?;
-            let _ = segments.next();
-            match segments.next() {
-                Some(name) => out.set_path(&format!("/{id}/{name}")),
-                None => out.set_path(&format!("/{id}")),
+            let prefix = if host == "brfiles.com" { "/f" } else { "" };
+            let mut path = format!("{prefix}/{id}");
+            let parts: Vec<_> = url.path_segments()?.collect();
+            let name = match (host, parts.as_slice()) {
+                ("filex.cx", ["video", "embed", _, _, name]) | ("brfiles.com", ["f", _, name]) => {
+                    Some(name)
+                }
+                ("brfiles.com", ["f", _]) => None,
+                (_, [_, name]) => Some(name),
+                _ => None,
+            };
+            if let Some(name) = name {
+                path.push('/');
+                path.push_str(name);
             }
-            return Some(out);
+            format!("https://{host}{path}")
         }
-        Resource::Folder(hash) => format!("https://{HOST}/folder/{hash}"),
-        Resource::Shared(id) => format!("https://{HOST}/shared/{id}"),
+        Resource::Folder(hash) => format!("https://{host}/folder/{hash}"),
+        Resource::Shared(id) => format!("https://{host}/shared/{id}"),
         Resource::Legacy { id, slug, sharekey } => {
-            let mut s = format!("https://{HOST}/folder/{id}");
+            let mut s = format!("https://{host}/folder/{id}");
             if let Some(slug) = slug {
                 s.push('/');
                 s.push_str(&slug);
@@ -313,20 +373,22 @@ pub fn link_id(url: &Url) -> Option<String> {
 }
 
 fn scope(url: &Url) -> Option<String> {
+    let host = site_host(url)?;
     Some(match parse(url)? {
-        Resource::File { id, .. } => format!("{HOST}://{id}"),
-        Resource::Folder(hash) => format!("{HOST}://folder/{}", hash.to_ascii_lowercase()),
-        Resource::Shared(id) => format!("{HOST}://shared/{id}"),
-        Resource::Legacy { id, .. } => format!("{HOST}://folder/{id}"),
+        Resource::File { id, .. } => format!("{host}://{id}"),
+        Resource::Folder(hash) => format!("{host}://folder/{}", hash.to_ascii_lowercase()),
+        Resource::Shared(id) => format!("{host}://shared/{id}"),
+        Resource::Legacy { id, .. } => format!("{host}://folder/{id}"),
     })
 }
 
 #[must_use]
 pub fn redact(url: &Url) -> String {
+    let host = site_host(url).unwrap_or(HOST);
     match parse(url) {
-        Some(Resource::File { id, .. }) => format!("{HOST}/{id}"),
-        Some(Resource::Folder(_) | Resource::Legacy { .. }) => format!("{HOST}/folder/…"),
-        Some(Resource::Shared(_)) => format!("{HOST}/shared/…"),
+        Some(Resource::File { id, .. }) => format!("{host}/{id}"),
+        Some(Resource::Folder(_) | Resource::Legacy { .. }) => format!("{host}/folder/…"),
+        Some(Resource::Shared(_)) => format!("{host}/shared/…"),
         None => "cyberfile link".to_owned(),
     }
 }

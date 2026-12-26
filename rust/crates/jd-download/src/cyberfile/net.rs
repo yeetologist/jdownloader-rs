@@ -1,4 +1,4 @@
-use super::{Error, known_host, media_host};
+use super::{Error, Site, media_host};
 use crate::hostweb::{self, Fault, Scope};
 use jd_form::cancel::CancelToken;
 
@@ -37,10 +37,11 @@ impl Net {
 }
 
 pub(super) fn session<'a, A: Api + ?Sized>(
+    site: &Site,
     api: &'a A,
     cancel: Option<&'a CancelToken>,
 ) -> Session<'a, A> {
-    hostweb::Session::new(api, cancel, known_host)
+    hostweb::Session::new(api, cancel, site.pages)
 }
 
 pub(super) fn redirect(

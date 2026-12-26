@@ -1,0 +1,54 @@
+JDownloader hoster URL recognition, synthetic offline inputs
+Copyright (C) 2009, 2013 JD-Team support@jdownloader.org
+Java sources under svn_trunk/src/jd/plugins/hoster/ are GPL-3.0-or-later.
+ImageVenueCom and AudioMackComHoster carry the 2013 notice.
+
+The custom check compiled the original classes named below and matched
+https:// plus each input against HostPlugin.urls or getAnnotationUrls()
+with java.util.regex.Pattern.CASE_INSENSITIVE and Matcher.matches().
+BooruOrg.getPluginDomains delegates to decrypter/BooruOrgCrawler.
+All 29 matched. The first 15 inputs correspond to CASES in
+crates/jd-download/src/hosts_image_audio/tests.rs. The others cover
+aliases and alternate paths in aliases_and_canonical_forms, including
+canonical HTTPS output for HTTP inputs in links::parse.
+
+Java requestFileInformation and handleFree informed extract::resolve,
+audio and File::download. The mock responses exercise Rust only.
+The shared API uses a one-byte range GET for checks. Account login,
+custom filename settings, ArtStation's opt-in 4K override and crawlers
+are outside this anonymous hoster module. Audiomack signing reads
+JD_AUDIOMACK_CONSUMER_SECRET and optional JD_AUDIOMACK_CONSUMER_KEY.
+A custom loopback check used artist/song/track, ID 42, album 99 and
+a synthetic secret. Both API signatures matched Python HMAC-SHA1.
+check reported four bytes and File::get returned the exact body data.
+No live service requests or Java transfer replay were performed.
+
+MATCH ImgbbCo:ibb.co/Xy
+MATCH ImageVenueCom:www.imagevenue.com/I23
+MATCH ArtstationCom:cdna.artstation.com/p/assets/images/large/a.jpg
+MATCH DanbooruDonmaiUs:danbooru.donmai.us/posts/42
+MATCH GelbooruCom:gelbooru.com/index.php?page=post&s=view&id=5
+MATCH Rule34Us:rule34.us/index.php?r=posts/view&id=6
+MATCH YandeRe:yande.re/post/show/7
+MATCH BooruOrg:test.booru.org/index.php?page=post&s=view&id=8
+MATCH VocarooCom:vocaroo.com/Hi
+MATCH ClypIt:clyp.it/aa
+MATCH BandCampCom:band.bandcamp.com/track/one
+MATCH AudioMackComHoster:audiomack.com/api/music/url/song/test/two
+MATCH MixCloudCom:stream7.mixcloud.com/test/mix.m4a
+MATCH NewgroundsCom:www.newgrounds.com/audio/listen/14
+MATCH NewgroundsCom:www.newgrounds.com/portal/view/15
+MATCH ImgbbCo:i.ibb.co/Ab
+MATCH ImgbbCo:imgbb.com/ABC
+MATCH ImageVenueCom:cdn-thumbs.imagevenue.com/a/b/c/X12_t.jpg
+MATCH ImageVenueCom:cdn-images.imagevenue.com/a/b/c/X12_o.jpg
+MATCH ImageVenueCom:img3.imagevenue.com/loc1/th_123.jpg
+MATCH ImageVenueCom:cdno-data.imagevenue.com/html.img1/upload2/loc3/a.png
+MATCH ImageVenueCom:img1.imagevenue.com/img.php?loc=1&image=a.jpg
+MATCH BooruOrg:tbib.org/index.php?page=post&s=view&id=1
+MATCH BooruOrg:safebooru.org/index.php?page=post&s=view&id=1
+MATCH MixCloudCom:thumbnailer.mixcloud.com/unsafe/a.jpg
+MATCH AudioMackComHoster:audiomack.com/song/a/b
+MATCH AudioMackComHoster:audiomack.com/a/song/b
+MATCH AudioMackComHoster:audiomack.com/embed1-large/a/b
+MATCH AudioMackComHoster:audiomack.com/api/music/url/album/a/b/1

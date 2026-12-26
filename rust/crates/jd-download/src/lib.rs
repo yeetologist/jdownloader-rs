@@ -25,6 +25,7 @@ pub mod folderwatch;
 pub mod gofile;
 pub mod googledrive;
 pub mod grab;
+pub mod hosts_classic;
 pub mod hosts_file;
 pub(crate) mod hostweb;
 pub mod insights;

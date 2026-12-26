@@ -245,7 +245,7 @@ impl File {
             let response = api
                 .get(&url, headers, jar.header_for(&url))
                 .map_err(|_| Error::Request)?;
-            jar.absorb(url.host_str().ok_or(Error::Invalid)?, response.headers());
+            jar.absorb(&url, response.headers());
             if let Some(wait) = crate::retry::response_delay(&response) {
                 return Err(Error::Unavailable(wait));
             }

@@ -20,6 +20,7 @@ pub mod dec_booru_manga;
 pub mod dec_cloud_folders;
 pub mod dec_engines;
 pub mod dec_folders_cloud_more;
+pub mod dec_folders_more_b;
 pub mod dec_galleries_more;
 pub mod dec_galleries_top;
 pub mod dec_hoster_folders;

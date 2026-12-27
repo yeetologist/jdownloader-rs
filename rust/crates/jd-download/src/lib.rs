@@ -29,6 +29,7 @@ pub mod dec_manga_comics_more;
 pub mod dec_mediathek_dach;
 pub mod dec_pack_01;
 pub mod dec_pack_02;
+pub mod dec_pack_03;
 pub mod dec_pack_04;
 pub mod dec_pack_05;
 pub mod dec_pack_06;

@@ -14,6 +14,7 @@ pub mod conflicts;
 pub mod contentrange;
 pub mod crawl;
 pub mod cyberfile;
+pub mod dec_archive_social;
 pub mod destination;
 pub mod direct;
 pub mod engine;

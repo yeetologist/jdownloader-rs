@@ -35,6 +35,7 @@ pub mod hosts_galleries;
 pub mod hosts_image_audio;
 pub mod hosts_transfer;
 pub mod hosts_video;
+pub mod hosts_wave4_d;
 pub(crate) mod hostweb;
 pub mod insights;
 pub mod integrity;

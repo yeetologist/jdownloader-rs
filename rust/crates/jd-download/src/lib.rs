@@ -38,6 +38,7 @@ pub mod dec_pack_08;
 pub mod dec_pack_09;
 pub mod dec_pack_12;
 pub mod dec_pack_13;
+pub mod dec_pack_17;
 pub mod dec_porn_embed;
 pub mod dec_protectors;
 pub mod dec_shorteners;

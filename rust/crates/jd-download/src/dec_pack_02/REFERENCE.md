@@ -1,0 +1,19 @@
+# B–C Java reference
+
+Read before implementation from svn_trunk/src/jd/plugins/decrypter, JD-Team © 2008–2009 support@jdownloader.org, GPL-3.0-or-later. Each route uses the active DecrypterPlugin annotation or buildAnnotationUrls and getPluginDomains. ChipDe and CivitaiCom inherit hoster groups.
+
+* Brds4Chnrg.crawlBoardThreadsAPI defaults to one page. crawlSingleThreadAPI looks up boards.json and emits posts with md5, original filenames and fsize. FourChanConfig defaults to original names.
+* CivitaiComCrawler.decryptIt selects a matching modelVersionId or all versions, files then previews. crawlImages uses limit 50, nsfw=X and metadata.nextPage. CivitaiComConfig defaults to URL filenames and model data.
+* BloggerCom.decryptIt handles video.g VIDEO_CONFIG streams only. BiqleRuCrawler uses VKontakteRu.generateContentURLVideo and handleNoodleMagazin. CdVsCom requests get-video with a referer. CeskaTelevize selects 1080/720 by bandwidth with best fallback. ComunidadmontepinarEs checks nuevo before index.
+* CNL.decryptIt decodes Base64 fields and decrypt uses AES/CBC/NoPadding with the key as IV. ContainerCool reads download1 without submitting it. BlueMediaFilesCom reads alternating positions around the midpoint. BesargajiCom posts session, verify, session and go.
+* ChipDeDecrypter reads NewsArticle image maps and arrays, removes duplicate query variants and numbers from 001. CadoozVoucherCrawler normalizes barcode IDs and numbers voucher PDFs. ChThnhInfoCrawler inserts /eri/ and pairs sizes by position.
+* BlogJav4YouCom resolves l/r redirects. BsTo rewrites dead hosts and groups episode mirrors. CamhubCc uses the embed or original hoster link. CamshowdownloadCom returns dl/download targets. CamvaultXyzCrawler uses CamvaultXyz.parseFileInfo and videoToken. ClassicCinemaOnline extracts the first iframe and download button.
+* BtcutIo follows refresh, validator and go-link steps. BteTo maps widget hashes to go.php. CatcutNet handles nested Base64 and noCaptchaBlock. ClickaCc returns Location. ClictuneCom extracts redirect/?url. CnnT normalizes popup parameters and checks download_form.
+
+## Offline checks and limits
+
+The local tests in dec_pack_02/tests.rs exercise run with hostweb fixtures and crawl with a Java AES vector. These are custom checks. No live traffic, registry integration or full application replay. Each request counts toward max_pages. A one-request thread uses the board slug. The API path also recognizes HTML media links. Model versions use their package as a subdirectory. Entry cannot store Java hash metadata, package keys, content URLs or direct URL hints.
+
+The declared BloggerCom route excludes blog feeds and posts. CNL accepts literal hex returns without executing scripts. Captcha and login gates return typed errors. Network requests stay within each site and explicit API hosts. Unlisted advertising or player hops can stop BtcutIo and BiqleRuCrawler. Noodle sites use their playlist path without probing VK. External ČT and legacy Montepinar HLS masters are emitted for downstream handling. The Cadooz local HTML pseudo-file has no Entry representation. Camhub and Camvault self-links require downstream hoster routing.
+
+A temporary Java harness compiled all 26 original classes and matched the 55 java_routes samples against DecrypterPlugin.urls or getAnnotationUrls. CNL.decrypt(byte[], byte[]) returned the same files.test/one and files.test/two as java_cnl_vector. Loopback decryptIt replays reproduced Blogger clip_18/22, ContainerCool abc123456789, Chip A & B_001.png and _002.jpg, Clictune /x, Byte hash abc=, BlogJav /item, Camhub /embed/23, CdVs /a.m3u8 and /b, and ČT /porady/clip/123456789012/. ClassicCinemaOnline resolved //files.test/a against the HTTP loopback request while Rust used the HTTPS page scheme. Rust omits Java's directhttp wrapper. Other extraction paths have source comparison and synthetic Rust checks only.

@@ -36,6 +36,7 @@ pub mod dec_pack_06;
 pub mod dec_pack_07;
 pub mod dec_pack_08;
 pub mod dec_pack_09;
+pub mod dec_pack_10;
 pub mod dec_pack_12;
 pub mod dec_pack_13;
 pub mod dec_porn_embed;

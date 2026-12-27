@@ -19,6 +19,7 @@ pub mod dec_audio_video;
 pub mod dec_booru_manga;
 pub mod dec_cloud_folders;
 pub mod dec_engines;
+pub mod dec_galleries_more;
 pub mod dec_galleries_top;
 pub mod dec_hoster_folders;
 pub mod dec_manga_comics_more;

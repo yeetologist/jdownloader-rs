@@ -106,10 +106,9 @@ fn domains_and_routing() {
         assert!(unique.insert(domain));
         assert_eq!(domain, domain.to_lowercase());
         assert!(!crate::providers::MEDIA_SITES.contains(&domain));
-        assert!(
-            !crate::providers::NATIVE
-                .iter()
-                .any(|s| s.domains.contains(&domain))
+        assert_eq!(
+            crate::providers::host_provider(domain),
+            Some(crate::collection::ProviderKind::Hosts)
         );
     }
     for raw in [

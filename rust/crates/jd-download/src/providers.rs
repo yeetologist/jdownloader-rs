@@ -1,12 +1,13 @@
 pub(crate) mod api_response;
 pub(crate) mod api_tree;
 pub mod detection;
+mod family_domains;
 
 pub use detection::{Detection, DetectionKind};
 
 use crate::{
-    collection::ProviderKind, cyberfile, filester, gofile, googledrive, grab, k2s, kvs, mediafire,
-    pixeldrain, rapidgator, streamcash, turbobit, xfs,
+    collection::ProviderKind, cyberfile, filester, gofile, googledrive, grab, hosts, k2s, kvs,
+    mediafire, pixeldrain, rapidgator, streamcash, templates, turbobit, xfs,
 };
 use serde::{Deserialize, Serialize, Serializer, ser::SerializeStruct};
 use std::fmt;
@@ -86,6 +87,7 @@ pub struct Spec {
     pub container: fn(&Url) -> bool,
     pub link_id: fn(&Url) -> Option<String>,
     pub passive_host: fn(&str) -> bool,
+    pub site_host: fn(&Url) -> Option<&'static str>,
 }
 
 impl fmt::Debug for Spec {
@@ -119,6 +121,7 @@ pub const GOFILE: Spec = Spec {
     container: gofile::is_share,
     link_id: gofile_id,
     passive_host: gofile_host,
+    site_host: no_site_host,
 };
 
 pub const BUNKR: Spec = Spec {
@@ -133,6 +136,7 @@ pub const BUNKR: Spec = Spec {
     container: grab::is_album,
     link_id: bunkr_id,
     passive_host: bunkr_host,
+    site_host: no_site_host,
 };
 
 pub const PIXELDRAIN: Spec = Spec {
@@ -152,6 +156,7 @@ pub const PIXELDRAIN: Spec = Spec {
     container: pixeldrain::is_expandable,
     link_id: pixeldrain::link_id,
     passive_host: no_hint,
+    site_host: no_site_host,
 };
 
 pub const FILESTER: Spec = Spec {
@@ -172,6 +177,7 @@ pub const FILESTER: Spec = Spec {
     container: filester::is_folder,
     link_id: filester_id,
     passive_host: no_hint,
+    site_host: no_site_host,
 };
 
 pub const CYBERFILE: Spec = Spec {
@@ -187,10 +193,11 @@ pub const CYBERFILE: Spec = Spec {
         Feature::Password,
         Feature::CaptchaSurfaced,
     ],
-    file: cyberfile::is_file,
-    container: cyberfile::is_collection,
+    file: cyberfile_site_file,
+    container: cyberfile_site_collection,
     link_id: cyberfile::link_id,
     passive_host: cyberfile::media_host,
+    site_host: no_site_host,
 };
 
 const fn xfs_spec(
@@ -212,6 +219,7 @@ const fn xfs_spec(
         container,
         link_id: xfs::link_id,
         passive_host: no_hint,
+        site_host: no_site_host,
     }
 }
 
@@ -261,10 +269,11 @@ pub const KVS_DEMO: Spec = Spec {
     max_chunks: kvs::MAX_CHUNKS,
     max_simultaneous: None,
     features: &[Feature::SignedRenewal, Feature::CaptchaSurfaced],
-    file: kvs::is_file,
+    file: kvs_demo_file,
     container: never,
     link_id: kvs::link_id,
     passive_host: no_hint,
+    site_host: no_site_host,
 };
 
 pub const STREAMCASH: Spec = Spec {
@@ -279,6 +288,7 @@ pub const STREAMCASH: Spec = Spec {
     container: never,
     link_id: streamcash::link_id,
     passive_host: no_hint,
+    site_host: no_site_host,
 };
 
 pub const MY3CLOUD: Spec = xfs_spec(
@@ -309,6 +319,7 @@ pub const GOOGLE_DRIVE: Spec = Spec {
     container: googledrive::is_folder,
     link_id: googledrive::link_id,
     passive_host: googledrive::media_host,
+    site_host: no_site_host,
 };
 
 pub const MEDIAFIRE: Spec = Spec {
@@ -332,6 +343,7 @@ pub const MEDIAFIRE: Spec = Spec {
     container: mediafire::is_folder,
     link_id: mediafire::link_id,
     passive_host: mediafire::media_host,
+    site_host: no_site_host,
 };
 
 pub const KEEP2SHARE: Spec = Spec {
@@ -353,6 +365,7 @@ pub const KEEP2SHARE: Spec = Spec {
     container: k2s::is_folder,
     link_id: k2s::link_id,
     passive_host: k2s::media_host,
+    site_host: no_site_host,
 };
 
 pub const TURBOBIT: Spec = Spec {
@@ -374,6 +387,7 @@ pub const TURBOBIT: Spec = Spec {
     container: turbobit::is_folder,
     link_id: turbobit::link_id,
     passive_host: turbobit::media_host,
+    site_host: no_site_host,
 };
 
 pub const RAPIDGATOR: Spec = Spec {
@@ -393,9 +407,105 @@ pub const RAPIDGATOR: Spec = Spec {
     container: rapidgator::is_container,
     link_id: rapidgator::link_id,
     passive_host: rapidgator::media_host,
+    site_host: no_site_host,
 };
 
-pub const NATIVE: [&Spec; 16] = [
+pub const XFS: Spec = Spec {
+    id: ProviderKind::Xfs,
+    name: "XFileSharingPro",
+    java: &["XFileSharingProBasic", "GenericXFileShareProFolder"],
+    domains: family_domains::XFS_DOMAINS,
+    max_chunks: DIRECT_MAX_CHUNKS,
+    max_simultaneous: None,
+    features: &[
+        Feature::Folders,
+        Feature::NestedFolders,
+        Feature::Password,
+        Feature::RetryAfter,
+        Feature::CaptchaSurfaced,
+        Feature::SignedRenewal,
+    ],
+    file: xfs::is_extra_file,
+    container: xfs::is_extra_folder,
+    link_id: xfs::link_id,
+    passive_host: no_hint,
+    site_host: xfs::site_host,
+};
+
+pub const KVS: Spec = Spec {
+    id: ProviderKind::Kvs,
+    name: "KernelVideoSharing",
+    java: &["KernelVideoSharingComV2"],
+    domains: family_domains::KVS_DOMAINS,
+    max_chunks: kvs::MAX_CHUNKS,
+    max_simultaneous: None,
+    features: &[Feature::SignedRenewal, Feature::CaptchaSurfaced],
+    file: kvs::is_extra_file,
+    container: never,
+    link_id: kvs::link_id,
+    passive_host: no_hint,
+    site_host: kvs::site_host,
+};
+
+pub const YETISHARE: Spec = Spec {
+    id: ProviderKind::YetiShare,
+    name: "YetiShare",
+    java: &["YetiShareCore", "GenericYetiShareFolder"],
+    domains: family_domains::YETISHARE_DOMAINS,
+    max_chunks: cyberfile::MAX_CHUNKS,
+    max_simultaneous: None,
+    features: &[
+        Feature::Folders,
+        Feature::NestedFolders,
+        Feature::Password,
+        Feature::CaptchaSurfaced,
+    ],
+    file: cyberfile::is_extra_file,
+    container: cyberfile::is_extra_collection,
+    link_id: cyberfile::link_id,
+    passive_host: no_hint,
+    site_host: cyberfile::site_host,
+};
+
+pub const TEMPLATES: Spec = Spec {
+    id: ProviderKind::Templates,
+    name: "Template Hosters",
+    java: &["GenericPastebin", "XvideosCore", "Fc2Com", "GenericImgShot"],
+    domains: templates::ALL_DOMAINS,
+    max_chunks: templates::MAX_CHUNKS,
+    max_simultaneous: None,
+    features: &[
+        Feature::SignedRenewal,
+        Feature::RetryAfter,
+        Feature::CaptchaSurfaced,
+    ],
+    file: templates::is_file,
+    container: never,
+    link_id: templates::link_id,
+    passive_host: no_hint,
+    site_host: templates::site_host,
+};
+
+pub const HOSTS: Spec = Spec {
+    id: ProviderKind::Hosts,
+    name: "Standalone Hosters",
+    java: &["PluginForHost"],
+    domains: hosts::ALL_DOMAINS,
+    max_chunks: hosts::MAX_CHUNKS,
+    max_simultaneous: None,
+    features: &[
+        Feature::SignedRenewal,
+        Feature::RetryAfter,
+        Feature::CaptchaSurfaced,
+    ],
+    file: hosts::is_file,
+    container: never,
+    link_id: hosts::link_id,
+    passive_host: no_hint,
+    site_host: hosts::site_host,
+};
+
+pub const NATIVE: [&Spec; 21] = [
     &GOFILE,
     &BUNKR,
     &PIXELDRAIN,
@@ -412,6 +522,11 @@ pub const NATIVE: [&Spec; 16] = [
     &KEEP2SHARE,
     &TURBOBIT,
     &RAPIDGATOR,
+    &XFS,
+    &KVS,
+    &YETISHARE,
+    &TEMPLATES,
+    &HOSTS,
 ];
 
 pub const PASSIVE_MEDIA_HOSTS: [&str; 8] = [
@@ -519,7 +634,7 @@ pub fn scheduling_host(url: &Url) -> Option<&str> {
     Some(
         classify(url)
             .spec()
-            .and_then(|s| s.domains.first().copied())
+            .and_then(|s| (s.site_host)(url).or_else(|| s.domains.first().copied()))
             .unwrap_or(host),
     )
 }
@@ -527,8 +642,8 @@ pub fn scheduling_host(url: &Url) -> Option<&str> {
 #[must_use]
 pub fn unsupported_page(url: &Url) -> bool {
     use ProviderKind::{
-        GoogleDrive, Katfile, Keep2Share, KvsDemo, Lulustream, Mediafire, My3cloud, Rapidgator,
-        Streamcash, Turbobit, Uploadrar,
+        GoogleDrive, Katfile, Keep2Share, Kvs, KvsDemo, Lulustream, Mediafire, My3cloud,
+        Rapidgator, Streamcash, Turbobit, Uploadrar, Xfs, YetiShare,
     };
     matches!(
         url.host_str().and_then(host_provider),
@@ -544,6 +659,9 @@ pub fn unsupported_page(url: &Url) -> bool {
                 | Keep2Share
                 | Turbobit
                 | Rapidgator
+                | Xfs
+                | Kvs
+                | YetiShare
         )
     ) && classify(url).backend != Backend::Native
 }
@@ -691,4 +809,26 @@ fn lulustream_file(url: &Url) -> bool {
 
 fn my3cloud_file(url: &Url) -> bool {
     xfs::is_site_file(&xfs::MY3CLOUD, url)
+}
+
+fn no_site_host(_: &Url) -> Option<&'static str> {
+    None
+}
+
+fn cyberfile_site_file(url: &Url) -> bool {
+    url.host_str()
+        .is_some_and(|h| cyberfile::DOMAINS.iter().any(|d| on_domain(h, d)))
+        && cyberfile::is_file(url)
+}
+
+fn cyberfile_site_collection(url: &Url) -> bool {
+    url.host_str()
+        .is_some_and(|h| cyberfile::DOMAINS.iter().any(|d| on_domain(h, d)))
+        && cyberfile::is_collection(url)
+}
+
+fn kvs_demo_file(url: &Url) -> bool {
+    url.host_str()
+        .is_some_and(|h| kvs::DOMAINS.iter().any(|d| on_domain(h, d)))
+        && kvs::is_file(url)
 }

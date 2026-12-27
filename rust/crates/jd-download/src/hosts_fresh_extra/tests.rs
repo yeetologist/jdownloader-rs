@@ -114,10 +114,9 @@ fn domains_are_distinct_and_inputs_are_scoped() {
         let clean = canonical(&input).unwrap();
         assert_eq!(canonical(&clean).as_ref(), Some(&clean));
         assert_eq!(link_id(&input), link_id(&clean));
-        assert!(
-            !crate::providers::NATIVE
-                .iter()
-                .any(|p| p.domains.contains(site))
+        assert_eq!(
+            crate::providers::host_provider(site),
+            Some(crate::collection::ProviderKind::Hosts)
         );
         assert!(!crate::providers::MEDIA_SITES.contains(site));
         let (h, p) = s.split_once('/').unwrap();

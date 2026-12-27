@@ -304,7 +304,10 @@ async fn remote_page(root: &Path, url: Url) -> Result {
     if let Some(res) = remote_cloud_page(root, &url).await {
         return res;
     }
-    if let Some(canon) = jd_download::rapidgator::canonical(&url) {
+    if let Some(canon) = jd_download::rapidgator::canonical(&url)
+        .or_else(|| jd_download::templates::canonical(&url))
+        .or_else(|| jd_download::hosts::canonical(&url))
+    {
         return collect(root, vec![canon.into()], batch).await;
     }
     if grab::is_file_page(&url) {
@@ -1500,6 +1503,24 @@ fn resolve_host(url: &Url) -> Result<Resolved> {
             digest: None,
         });
     }
+    if jd_download::templates::is_file(url) {
+        let file = jd_download::templates::File::resolve(url, &CancelToken::default())?;
+        return Ok(Resolved {
+            stored: jd_download::templates::canonical(url).unwrap_or_else(|| url.clone()),
+            dynamic: None,
+            filename: Some(file.name().to_owned()),
+            digest: None,
+        });
+    }
+    if jd_download::hosts::is_file(url) {
+        let file = jd_download::hosts::File::resolve(url, &CancelToken::default())?;
+        return Ok(Resolved {
+            stored: jd_download::hosts::canonical(url).unwrap_or_else(|| url.clone()),
+            dynamic: None,
+            filename: file.name().map(str::to_owned),
+            digest: None,
+        });
+    }
     let info = if jd_download::xfs::is_file(url) {
         jd_download::metadata::check_xfs(url)?
     } else if jd_download::kvs::is_file(url) {
@@ -1518,12 +1539,14 @@ fn resolve_host(url: &Url) -> Result<Resolved> {
     })
 }
 fn canonical_file(url: &Url) -> Option<Url> {
-    use jd_download::{googledrive, k2s, mediafire, rapidgator, turbobit};
+    use jd_download::{googledrive, hosts, k2s, mediafire, rapidgator, templates, turbobit};
     googledrive::canonical(url)
         .or_else(|| mediafire::canonical(url))
         .or_else(|| k2s::canonical(url))
         .or_else(|| turbobit::canonical(url))
         .or_else(|| rapidgator::canonical(url))
+        .or_else(|| templates::canonical(url))
+        .or_else(|| hosts::canonical(url))
         .or_else(|| canonical_video(url))
 }
 pub fn resolve_page(url: Url) -> Result<Resolved> {
@@ -1633,6 +1656,8 @@ fn header_name(url: &Url) -> Option<PathBuf> {
         || jd_download::k2s::is_supported(url)
         || jd_download::turbobit::is_supported(url)
         || jd_download::rapidgator::is_file(url)
+        || jd_download::templates::is_file(url)
+        || jd_download::hosts::is_file(url)
     {
         return None;
     }
@@ -1778,7 +1803,7 @@ async fn expand_online(
     let mut items = gathered.urls;
     for item in &mut items {
         if let Some(err) = providers::enrich(item, &mut batch)
-            && !matches!(err, Error::Kvs(_) | Error::Streamcash(_) | Error::Xfs(_))
+            && !is_soft_enrich_error(&err)
         {
             partial.get_or_insert(err);
         }
@@ -1790,6 +1815,17 @@ async fn expand_online(
         batch.emit()?;
     }
     gathered.failure.or(partial).map_or(Ok(()), Err)
+}
+
+fn is_soft_enrich_error(err: &Error) -> bool {
+    matches!(
+        err,
+        Error::Kvs(_)
+            | Error::Streamcash(_)
+            | Error::Xfs(_)
+            | Error::Templates(_)
+            | Error::Hosts(_)
+    )
 }
 
 fn failed_folder(

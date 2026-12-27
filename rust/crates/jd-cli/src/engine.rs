@@ -86,6 +86,11 @@ fn provider_wait(error: &Error) -> Option<Deferral> {
             cause: waits::Cause::FileUnavailable,
             wait,
         }),
+        Error::Templates(e) => e.wait().map(|wait| Deferral {
+            cause: waits::Cause::FileUnavailable,
+            wait,
+        }),
+        Error::Hosts(e) => hosts_wait(*e),
         Error::Io(e) | Error::PageRequest(e) if !bunkr_page(error) => {
             crate::diagnostics::provider_error(e)
                 .as_ref()
@@ -101,6 +106,16 @@ fn cyberfile_wait(error: jd_download::cyberfile::Error) -> Option<Deferral> {
     let cause = match error {
         Cyberfile::RateLimited(_) => waits::Cause::HostUnavailable,
         Cyberfile::Unavailable(_) => waits::Cause::FileUnavailable,
+        _ => return None,
+    };
+    error.wait().map(|wait| Deferral { cause, wait })
+}
+
+fn hosts_wait(error: jd_download::hosts::Error) -> Option<Deferral> {
+    use jd_download::hosts::Error as Ho;
+    let cause = match error {
+        Ho::RateLimited(_) => waits::Cause::HostUnavailable,
+        Ho::Unavailable(_) => waits::Cause::FileUnavailable,
         _ => return None,
     };
     error.wait().map(|wait| Deferral { cause, wait })
@@ -241,6 +256,8 @@ pub fn server_wait(error: &Error, retry_after: Option<Duration>) -> Option<Durat
         Error::Xfs(_)
         | Error::Kvs(_)
         | Error::Streamcash(_)
+        | Error::Templates(_)
+        | Error::Hosts(_)
         | Error::Rapidgator(_)
         | Error::K2s(_)
         | Error::Turbobit(_)

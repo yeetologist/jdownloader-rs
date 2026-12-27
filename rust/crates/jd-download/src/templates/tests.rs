@@ -228,7 +228,11 @@ fn invalid_authorities_restrictions_and_streams() {
 #[test]
 fn domain_registry_and_canonical_forms() {
     for domain in ALL_DOMAINS {
-        assert_eq!(crate::providers::host_provider(domain), None, "{domain}");
+        assert_eq!(
+            crate::providers::host_provider(domain),
+            Some(crate::collection::ProviderKind::Templates),
+            "{domain}"
+        );
     }
     for (raw, id, expected) in [
         (

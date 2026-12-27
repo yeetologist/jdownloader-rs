@@ -198,7 +198,11 @@ fn domains_and_aliases() {
         assert!(seen.insert(d));
         assert_eq!(d, d.to_ascii_lowercase());
         assert!(!crate::providers::is_media_site(d), "{d}");
-        assert!(crate::providers::host_provider(d).is_none(), "{d}");
+        assert_eq!(
+            crate::providers::host_provider(d),
+            Some(crate::collection::ProviderKind::Hosts),
+            "{d}"
+        );
         assert!(crate::xfs::site_of_host(d).is_none(), "{d}");
     }
     for &s in URLS {

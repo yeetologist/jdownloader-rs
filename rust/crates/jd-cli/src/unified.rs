@@ -1,6 +1,6 @@
 use jd_download::{
-    cyberfile, filester, gofile, googledrive, grab, k2s, kvs, mediafire, pixeldrain, rapidgator,
-    streamcash, turbobit, xfs,
+    cyberfile, filester, gofile, googledrive, grab, hosts, k2s, kvs, mediafire, pixeldrain,
+    rapidgator, streamcash, templates, turbobit, xfs,
 };
 use std::{collections::BTreeSet, fmt};
 use url::Url;
@@ -34,6 +34,8 @@ pub enum Kind {
     TurbobitFile,
     TurbobitFolder,
     RapidgatorFile,
+    TemplateFile,
+    HostFile,
 }
 
 #[must_use]
@@ -88,6 +90,10 @@ pub fn kind(url: &Url) -> Kind {
         Kind::TurbobitFile
     } else if rapidgator::is_file(url) {
         Kind::RapidgatorFile
+    } else if templates::is_file(url) {
+        Kind::TemplateFile
+    } else if hosts::is_file(url) {
+        Kind::HostFile
     } else {
         Kind::Direct
     }
@@ -120,6 +126,12 @@ pub(crate) fn key(url: &Url) -> String {
         return id;
     }
     if let Some(id) = rapidgator::link_id(url) {
+        return id;
+    }
+    if let Some(id) = templates::link_id(url) {
+        return id;
+    }
+    if let Some(id) = hosts::link_id(url) {
         return id;
     }
     let raw = url.as_str();
@@ -170,7 +182,12 @@ impl Summary {
             | Kind::PixeldrainFsFile => self.pixeldrain += 1,
             Kind::FilesterFile | Kind::FilesterFolder => self.filester += 1,
             Kind::CyberfileFile | Kind::CyberfileCollection => self.cyberfile += 1,
-            Kind::XfsFile | Kind::XfsFolder | Kind::KvsFile | Kind::StreamcashFile => self.xfs += 1,
+            Kind::XfsFile
+            | Kind::XfsFolder
+            | Kind::KvsFile
+            | Kind::StreamcashFile
+            | Kind::TemplateFile
+            | Kind::HostFile => self.xfs += 1,
             Kind::GoogleDriveFile | Kind::GoogleDriveFolder => self.googledrive += 1,
             Kind::MediafireFile | Kind::MediafireFolder => self.mediafire += 1,
             Kind::K2sFile | Kind::K2sFolder => self.keep2share += 1,

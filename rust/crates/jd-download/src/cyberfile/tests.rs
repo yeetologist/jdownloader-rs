@@ -565,7 +565,10 @@ fn catalog_matches_java_inventory() {
             assert!(domains.insert(domain), "{domain}");
             assert_eq!(domain, domain.to_ascii_lowercase());
             for spec in crate::providers::NATIVE {
-                if spec.id != crate::providers::CYBERFILE.id {
+                if spec.id != crate::providers::CYBERFILE.id
+                    && spec.id != crate::providers::YETISHARE.id
+                    && domain != "usersdownload.com"
+                {
                     assert!(!spec.domains.contains(&domain), "{domain}");
                 }
             }

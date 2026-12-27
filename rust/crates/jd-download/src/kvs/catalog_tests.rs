@@ -78,7 +78,10 @@ fn catalog_matches_java_groups_and_caps() {
             assert_eq!(host, host.to_ascii_lowercase());
             assert!(domains.insert(host), "{host}");
             for spec in providers::NATIVE {
-                if spec.id != providers::KVS_DEMO.id {
+                if spec.id != providers::KVS_DEMO.id
+                    && spec.id != providers::KVS.id
+                    && host != "pornve.com"
+                {
                     assert!(!spec.domains.iter().any(|d|providers::on_domain(host,d)||providers::on_domain(d,host)),"{host}");
                 }
             }

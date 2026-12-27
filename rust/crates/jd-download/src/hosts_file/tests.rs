@@ -206,7 +206,10 @@ fn domains_and_controls() -> Result {
     for domain in ALL_DOMAINS {
         assert!(set.insert(domain));
         assert_eq!(domain.to_ascii_lowercase(), *domain);
-        assert!(crate::providers::host_provider(domain).is_none());
+        assert_eq!(
+            crate::providers::host_provider(domain),
+            Some(crate::collection::ProviderKind::Hosts)
+        );
     }
     for bad in [
         "http://user@filebin.net/abcdefghijkl",

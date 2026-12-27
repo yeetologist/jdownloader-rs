@@ -501,8 +501,10 @@ fn validate_url(input: &str) -> Result<()> {
         return Err(Error::InvalidUrl);
     }
     if input.contains('?') || url.query().is_some() {
-        let allowed =
-            crate::googledrive::canonical(&url).is_some_and(|canon| canon.as_str() == input);
+        let allowed = crate::googledrive::canonical(&url)
+            .or_else(|| crate::templates::canonical(&url))
+            .or_else(|| crate::hosts::canonical(&url))
+            .is_some_and(|canon| canon.as_str() == input);
         if !allowed {
             return Err(Error::InvalidUrl);
         }

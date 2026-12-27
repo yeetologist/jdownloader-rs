@@ -607,6 +607,169 @@ pub const CASES: &[Case] = &[
             "https://rapidgator.net:8443/file/0123456789abcdef0123456789abcdef",
         ],
     },
+    Case {
+        provider: "xfs",
+        java: "XFileSharingProBasic",
+        max_chunks: 20,
+        files: &[
+            (
+                "https://clicknupload.click/ddtest000001/archive.zip",
+                "clicknupload.click://ddtest000001",
+            ),
+            (
+                "https://clicknupload.link/ddtest000002",
+                "clicknupload.click://ddtest000002",
+            ),
+        ],
+        containers: &[(
+            "https://clicknupload.org/users/synthetic",
+            "clicknupload.click://users/synthetic",
+        )],
+        aliases: &[
+            (
+                "https://clicknupload.click/ddtest000001/one.zip",
+                "https://clicknupload.link/ddtest000001/two.zip",
+            ),
+            (
+                "https://ddownload.com/ddtest000003/a.zip",
+                "https://ddl.to/ddtest000003",
+            ),
+        ],
+        distinct: &[(
+            "https://ddownload.com/ddtest000001",
+            "https://ddownload.com/ddtest000002",
+        )],
+        invalid: &[
+            "https://ddownload.com/login.html",
+            "https://ddownload.com.evil.test/ddtest000001",
+            "https://user@ddownload.com/ddtest000001",
+        ],
+    },
+    Case {
+        provider: "kvs",
+        java: "KernelVideoSharingComV2",
+        max_chunks: 2,
+        files: &[
+            (
+                "https://www.porntrex.com/video/12345/sample-clip/",
+                "porntrex.com://12345",
+            ),
+            (
+                "https://www.porntrex.com/embed/67890",
+                "porntrex.com://67890",
+            ),
+        ],
+        containers: &[],
+        aliases: &[
+            (
+                "https://porntrex.com/video/12345/first-title/",
+                "https://www.porntrex.com/embed/12345",
+            ),
+            (
+                "http://porntrex.com/video/67890/a/",
+                "https://www.porntrex.com/video/67890/b/",
+            ),
+        ],
+        distinct: &[(
+            "https://www.porntrex.com/video/11111/one/",
+            "https://www.porntrex.com/video/22222/two/",
+        )],
+        invalid: &[
+            "https://www.porntrex.com/categories/",
+            "https://www.porntrex.com.evil.test/video/12345/sample/",
+            "https://user@www.porntrex.com/video/12345/sample/",
+        ],
+    },
+    Case {
+        provider: "yetishare",
+        java: "YetiShareCore",
+        max_chunks: 1,
+        files: &[
+            (
+                "https://asdocs.net/AbCd1234/sample.bin",
+                "asdocs.net://AbCd1234",
+            ),
+            ("https://asdfiles.com/EfGh5678", "asdocs.net://EfGh5678"),
+        ],
+        containers: &[(
+            "https://asdocs.net/folder/0123456789abcdef0123456789abcdef",
+            "asdocs.net://folder/0123456789abcdef0123456789abcdef",
+        )],
+        aliases: &[
+            (
+                "https://asdocs.net/AbCd1234/a.bin",
+                "https://www.asdfiles.com/AbCd1234/b.bin",
+            ),
+            (
+                "https://asdocs.net/EfGh5678/first.bin",
+                "https://www.asdocs.net/EfGh5678/second.bin",
+            ),
+        ],
+        distinct: &[("https://asdocs.net/IjKl9012", "https://asdocs.net/MnOp3456")],
+        invalid: &[
+            "https://asdocs.net/account",
+            "https://asdocs.net.evil.test/AbCd1234",
+            "https://user@asdocs.net/AbCd1234",
+        ],
+    },
+    Case {
+        provider: "templates",
+        java: "GenericPastebin",
+        max_chunks: 20,
+        files: &[
+            ("https://pastebin.com/AbCd12", "pastebin.com://AbCd12"),
+            (
+                "https://www.xvideos.com/video.abc/title",
+                "xvideos.com://abc",
+            ),
+        ],
+        containers: &[],
+        aliases: &[
+            (
+                "https://pastebin.com/AbCd12",
+                "https://www.pastebin.com/download.php?i=AbCd12",
+            ),
+            (
+                "https://www.xvideos.com/video.abc/first",
+                "https://www.xvideos.com/video.abc/second",
+            ),
+        ],
+        distinct: &[("https://pastebin.com/IjKl56", "https://pastebin.com/MnOp78")],
+        invalid: &[
+            "https://pastebin.com/",
+            "https://pastebin.com.evil.test/AbCd12",
+            "https://user@pastebin.com/AbCd12",
+        ],
+    },
+    Case {
+        provider: "hosts",
+        java: "PluginForHost",
+        max_chunks: 20,
+        files: &[
+            ("https://1fichier.com/?abc123", "1fichier.com://abc123"),
+            ("https://alterupload.com/?def456", "1fichier.com://def456"),
+        ],
+        containers: &[],
+        aliases: &[
+            (
+                "https://1fichier.com/?abc123",
+                "https://alterupload.com/?abc123",
+            ),
+            (
+                "http://www.1fichier.com/?def456&lg=fr",
+                "https://1fichier.com/?def456",
+            ),
+        ],
+        distinct: &[(
+            "https://1fichier.com/?ghi789",
+            "https://1fichier.com/?jkl012",
+        )],
+        invalid: &[
+            "https://1fichier.com/console/index.pl",
+            "https://1fichier.com.evil.test/?abc123",
+            "https://user@1fichier.com/?abc123",
+        ],
+    },
 ];
 
 pub const UNKNOWN: &[&str] = &[

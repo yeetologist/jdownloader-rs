@@ -76,6 +76,11 @@ pub enum ProviderKind {
     Keep2Share,
     Turbobit,
     Rapidgator,
+    Xfs,
+    Kvs,
+    YetiShare,
+    Templates,
+    Hosts,
     Media,
 }
 
@@ -100,6 +105,11 @@ impl ProviderKind {
             Self::Keep2Share => "keep2share",
             Self::Turbobit => "turbobit",
             Self::Rapidgator => "rapidgator",
+            Self::Xfs => "xfs",
+            Self::Kvs => "kvs",
+            Self::YetiShare => "yetishare",
+            Self::Templates => "templates",
+            Self::Hosts => "hosts",
             Self::Media => "media",
         }
     }
@@ -468,8 +478,10 @@ pub fn sanitize_url(url: &Url) -> Result<Url, CollectionError> {
     }
     let mut cleaned = url.clone();
     cleaned.set_fragment(None);
-    if let Some(canon) =
-        crate::googledrive::canonical(&cleaned).or_else(|| crate::mediafire::canonical(&cleaned))
+    if let Some(canon) = crate::googledrive::canonical(&cleaned)
+        .or_else(|| crate::mediafire::canonical(&cleaned))
+        .or_else(|| crate::templates::canonical(&cleaned))
+        .or_else(|| crate::hosts::canonical(&cleaned))
     {
         cleaned = canon;
     } else if !is_media_handoff_url(&cleaned) {

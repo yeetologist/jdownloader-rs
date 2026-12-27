@@ -136,6 +136,22 @@ impl Session {
         file.get(&self.client, headers)
     }
 
+    pub fn get_templates(
+        &self,
+        file: &crate::templates::File,
+        headers: &HeaderMap,
+    ) -> io::Result<crate::probe::Response> {
+        file.get(&self.client, headers)
+    }
+
+    pub fn get_hosts(
+        &self,
+        file: &crate::hosts::File,
+        headers: &HeaderMap,
+    ) -> io::Result<crate::probe::Response> {
+        file.get(&self.client, headers)
+    }
+
     pub fn get_googledrive(
         &self,
         file: &crate::googledrive::File,

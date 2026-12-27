@@ -178,8 +178,9 @@ fn registry_and_cancellation() -> Test {
     for &domain in ALL_DOMAINS {
         assert_eq!(domain, domain.to_ascii_lowercase());
         assert!(seen.insert(domain));
-        assert!(
-            crate::providers::host_provider(domain).is_none(),
+        assert_eq!(
+            crate::providers::host_provider(domain),
+            Some(crate::collection::ProviderKind::Hosts),
             "{domain}"
         );
         assert!(!crate::providers::is_media_site(domain));

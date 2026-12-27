@@ -41,6 +41,16 @@ pub enum Error {
     #[error("Stream requires a media downloader")]
     Unsupported,
 }
+impl Error {
+    #[must_use]
+    pub const fn wait(self) -> Option<std::time::Duration> {
+        match self {
+            Self::Unavailable(s) => Some(std::time::Duration::from_secs(s)),
+            _ => None,
+        }
+    }
+}
+
 impl From<Fault> for Error {
     fn from(value: Fault) -> Self {
         match value {

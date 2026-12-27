@@ -103,6 +103,8 @@ struct Target {
     k2s: Option<jd_download::k2s::File>,
     turbobit: Option<jd_download::turbobit::File>,
     rapidgator: Option<jd_download::rapidgator::File>,
+    templates: Option<jd_download::templates::File>,
+    hosts: Option<jd_download::hosts::File>,
 }
 
 pub(crate) struct Single {
@@ -161,6 +163,8 @@ impl Target {
                 k2s: None,
                 turbobit: None,
                 rapidgator: None,
+                templates: None,
+                hosts: None,
             })
         } else {
             Ok(Self {
@@ -223,6 +227,16 @@ impl Target {
                 } else {
                     None
                 },
+                templates: if jd_download::templates::is_file(&page) {
+                    Some(jd_download::templates::File::resolve(&page, token)?)
+                } else {
+                    None
+                },
+                hosts: if jd_download::hosts::is_file(&page) {
+                    Some(jd_download::hosts::File::resolve(&page, token)?)
+                } else {
+                    None
+                },
                 url: page,
                 page: None,
             })
@@ -272,6 +286,12 @@ impl Target {
         }
         if let Some(file) = &self.rapidgator {
             return session.get_rapidgator(file, headers);
+        }
+        if let Some(file) = &self.templates {
+            return session.get_templates(file, headers);
+        }
+        if let Some(file) = &self.hosts {
+            return session.get_hosts(file, headers);
         }
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -1027,6 +1047,8 @@ mod tests {
             k2s: None,
             turbobit: None,
             rapidgator: None,
+            templates: None,
+            hosts: None,
             url: Url::parse(&url).unwrap(),
         }
     }
@@ -1140,6 +1162,8 @@ mod tests {
             k2s: None,
             turbobit: None,
             rapidgator: None,
+            templates: None,
+            hosts: None,
             url: Url::parse("https://example.test/a.html").unwrap(),
         };
         let response = direct
@@ -1334,6 +1358,8 @@ mod tests {
                 k2s: None,
                 turbobit: None,
                 rapidgator: None,
+                templates: None,
+                hosts: None,
             },
             checks,
             expected_size,

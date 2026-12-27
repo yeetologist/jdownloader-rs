@@ -23,8 +23,9 @@ fn domains_and_identities() -> Test {
         assert!(seen.insert(domain));
         assert_eq!(domain, domain.to_ascii_lowercase());
         assert!(!crate::providers::is_media_site(domain));
-        assert!(
-            crate::providers::host_provider(domain).is_none(),
+        assert_eq!(
+            crate::providers::host_provider(domain),
+            Some(crate::collection::ProviderKind::Hosts),
             "{domain}"
         );
     }

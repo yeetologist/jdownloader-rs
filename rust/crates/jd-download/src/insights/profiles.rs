@@ -128,6 +128,11 @@ impl ProviderCaps {
             Provider::Keep2Share => Self::from_spec(provider, &providers::KEEP2SHARE),
             Provider::Turbobit => Self::from_spec(provider, &providers::TURBOBIT),
             Provider::Rapidgator => Self::from_spec(provider, &providers::RAPIDGATOR),
+            Provider::Xfs => Self::from_spec(provider, &providers::XFS),
+            Provider::Kvs => Self::from_spec(provider, &providers::KVS),
+            Provider::YetiShare => Self::from_spec(provider, &providers::YETISHARE),
+            Provider::Templates => Self::from_spec(provider, &providers::TEMPLATES),
+            Provider::Hosts => Self::from_spec(provider, &providers::HOSTS),
             Provider::Direct | Provider::Media => Self {
                 provider,
                 max_connections: HARD_MAX_CHUNKS_DIRECT,

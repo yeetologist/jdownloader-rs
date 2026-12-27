@@ -535,7 +535,9 @@ fn remote_page(raw: &str) -> Result<Command, Error> {
             || jd_download::xfs::is_supported(&parsed)
             || jd_download::kvs::is_file(&parsed)
             || jd_download::streamcash::is_file(&parsed)
-            || jd_download::rapidgator::is_file(&parsed))
+            || jd_download::rapidgator::is_file(&parsed)
+            || jd_download::templates::is_file(&parsed)
+            || jd_download::hosts::is_file(&parsed))
     {
         return Ok(Command::RemotePage(parsed));
     }
@@ -582,6 +584,12 @@ fn queued_url(raw: &str) -> Result<Url, Error> {
             return Ok(canon);
         }
         if let Some(canon) = jd_download::mediafire::canonical(&url) {
+            return Ok(canon);
+        }
+        if let Some(canon) = jd_download::templates::canonical(&url) {
+            return Ok(canon);
+        }
+        if let Some(canon) = jd_download::hosts::canonical(&url) {
             return Ok(canon);
         }
         return Err(Error::Url);

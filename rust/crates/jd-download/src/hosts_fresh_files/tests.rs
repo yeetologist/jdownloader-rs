@@ -146,7 +146,10 @@ fn identities_and_domains() {
     for &d in ALL_DOMAINS {
         assert_eq!(d, d.to_ascii_lowercase());
         assert!(!crate::providers::is_media_site(d));
-        assert!(crate::providers::host_provider(d).is_none());
+        assert_eq!(
+            crate::providers::host_provider(d),
+            Some(crate::collection::ProviderKind::Hosts)
+        );
     }
     for (i, row) in CASES.lines().enumerate() {
         let cols: Vec<_> = row.split('\t').collect();

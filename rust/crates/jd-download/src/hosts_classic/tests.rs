@@ -426,7 +426,10 @@ fn domains_and_links() -> Test {
     for &d in ALL_DOMAINS {
         assert!(seen.insert(d));
         assert_eq!(d, d.to_ascii_lowercase());
-        assert!(crate::providers::host_provider(d).is_none());
+        assert_eq!(
+            crate::providers::host_provider(d),
+            Some(crate::collection::ProviderKind::Hosts)
+        );
         assert!(!crate::providers::is_media_site(d));
     }
     for case in cases() {

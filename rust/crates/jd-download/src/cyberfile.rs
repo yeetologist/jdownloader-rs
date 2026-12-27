@@ -3,7 +3,7 @@ mod file;
 mod net;
 mod page;
 mod sites;
-pub use sites::{ALL_SITES, Site};
+pub use sites::{ALL_SITES, EXTRA_DOMAINS, Site};
 
 pub use crawl::{Crawl, Entry, Failure, collect};
 pub use file::{File, Info, check};

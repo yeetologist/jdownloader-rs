@@ -3,11 +3,11 @@ use crate::{diagnostics, grabber::Batch};
 use jd_download::{
     collection::ProviderKind as Kind,
     googledrive::{self, FileStatus},
-    k2s, kvs,
+    hosts, k2s, kvs,
     linkmeta::{Availability, Meta},
     mediafire,
     providers::{self, Restriction},
-    rapidgator, streamcash, turbobit, xfs,
+    rapidgator, streamcash, templates, turbobit, xfs,
 };
 use jd_form::cancel::CancelToken;
 use url::Url;
@@ -16,8 +16,8 @@ type Listing = (Meta, Option<Error>);
 
 pub(crate) fn supported(url: &Url) -> bool {
     use Kind::{
-        GoogleDrive, Katfile, Keep2Share, KvsDemo, Lulustream, Mediafire, My3cloud, Rapidgator,
-        Streamcash, Turbobit, Uploadrar,
+        GoogleDrive, Hosts, Katfile, Keep2Share, Kvs, KvsDemo, Lulustream, Mediafire, My3cloud,
+        Rapidgator, Streamcash, Templates, Turbobit, Uploadrar, Xfs,
     };
     let route = providers::classify(url);
     route.kind == providers::LinkKind::File
@@ -34,6 +34,10 @@ pub(crate) fn supported(url: &Url) -> bool {
                 | Keep2Share
                 | Turbobit
                 | Rapidgator
+                | Xfs
+                | Kvs
+                | Templates
+                | Hosts
         )
 }
 
@@ -110,7 +114,7 @@ fn inspect(url: &Url, cancel: &CancelToken) -> Result<Listing> {
             meta.estimated = meta.size.is_some() && !info.size_exact;
             Ok((meta, info.restriction.map(Error::from)))
         }
-        Kind::KvsDemo => {
+        Kind::KvsDemo | Kind::Kvs => {
             let info = kvs::check(url, cancel)?;
             let mut meta = Meta::listed(label, info.name, info.size);
             meta.variant = info.variant;
@@ -128,7 +132,7 @@ fn inspect(url: &Url, cancel: &CancelToken) -> Result<Listing> {
             meta.variant = info.variant;
             Ok((meta, info.restriction.map(Error::from)))
         }
-        Kind::Uploadrar | Kind::Katfile | Kind::Lulustream | Kind::My3cloud => {
+        Kind::Uploadrar | Kind::Katfile | Kind::Lulustream | Kind::My3cloud | Kind::Xfs => {
             let info = xfs::check(url, cancel)?;
             let variant = info.variant();
             let size = info.size.or_else(|| info.variant_size());
@@ -141,6 +145,20 @@ fn inspect(url: &Url, cancel: &CancelToken) -> Result<Listing> {
                 (provider == Kind::Lulustream && info.variants.is_empty())
                     .then_some(xfs::Error::Unsupported)
             });
+            Ok((meta, issue.map(Error::from)))
+        }
+        Kind::Templates => {
+            let info = templates::check(url, cancel)?;
+            let meta = Meta::listed(label, Some(info.name), info.size);
+            let issue = (!info.available).then_some(templates::Error::Missing);
+            Ok((meta, issue.map(Error::from)))
+        }
+        Kind::Hosts => {
+            let info = hosts::check(url, cancel)?;
+            let meta = Meta::listed(label, info.name, info.size);
+            let issue = info
+                .restriction
+                .or_else(|| (!info.available).then_some(hosts::Error::Missing));
             Ok((meta, issue.map(Error::from)))
         }
         _ => Err(xfs::Error::Unsupported.into()),

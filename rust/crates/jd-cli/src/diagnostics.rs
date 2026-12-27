@@ -41,6 +41,12 @@ pub(crate) fn provider_error(error: &io::Error) -> Option<Error> {
     if let Some(e) = inner.downcast_ref::<jd_download::rapidgator::Error>() {
         return Some((*e).into());
     }
+    if let Some(e) = inner.downcast_ref::<jd_download::templates::Error>() {
+        return Some((*e).into());
+    }
+    if let Some(e) = inner.downcast_ref::<jd_download::hosts::Error>() {
+        return Some((*e).into());
+    }
     None
 }
 
@@ -291,6 +297,33 @@ impl Failure {
         }
     }
 
+    fn templates(error: jd_download::templates::Error) -> Self {
+        use jd_download::templates::Error as Tm;
+        match error {
+            Tm::Missing => Self::new(Category::NotFound, "removed"),
+            Tm::Private => Self::new(Category::Denied, "-"),
+            Tm::Captcha => Self::new(Category::Captcha, "-"),
+            Tm::Request | Tm::Unavailable(_) => Self::new(Category::Network, "-"),
+            Tm::Cancelled => Self::new(Category::Cancelled, "-"),
+            Tm::Invalid | Tm::Unsupported => Self::new(Category::Link, "-"),
+        }
+    }
+
+    fn hosts(error: jd_download::hosts::Error) -> Self {
+        use jd_download::hosts::Error as Ho;
+        match error {
+            Ho::Missing => Self::new(Category::NotFound, "removed"),
+            Ho::Password => Self::new(Category::Password, "-"),
+            Ho::Private => Self::new(Category::Denied, "-"),
+            Ho::Account | Ho::Premium => Self::new(Category::Account, "-"),
+            Ho::Captcha => Self::new(Category::Captcha, "-"),
+            Ho::RateLimited(_) => Self::new(Category::RateLimited, "-"),
+            Ho::Request | Ho::Unavailable(_) => Self::new(Category::Network, "-"),
+            Ho::Cancelled => Self::new(Category::Cancelled, "-"),
+            Ho::Invalid | Ho::Unsupported => Self::new(Category::Link, "-"),
+        }
+    }
+
     fn streamcash(error: jd_download::streamcash::Error) -> Self {
         use jd_download::streamcash::Error as Sc;
         match error {
@@ -437,6 +470,8 @@ impl Failure {
             Error::Xfs(e) => Self::xfs(*e),
             Error::Kvs(e) => Self::kvs(*e),
             Error::Streamcash(e) => Self::streamcash(*e),
+            Error::Templates(e) => Self::templates(*e),
+            Error::Hosts(e) => Self::hosts(*e),
             Error::GoogleDrive(e) => Self::googledrive(*e),
             Error::Mediafire(e) => Self::mediafire(*e),
             Error::K2s(e) => Self::k2s(*e),
@@ -572,7 +607,8 @@ pub fn detection(error: &Error) -> Option<jd_download::providers::Detection> {
         | Error::Cyberfile(jd_download::cyberfile::Error::RateLimited(secs))
         | Error::Xfs(jd_download::xfs::Error::RateLimited(secs))
         | Error::K2s(jd_download::k2s::Error::RateLimited(secs))
-        | Error::Turbobit(jd_download::turbobit::Error::RateLimited(secs)) => {
+        | Error::Turbobit(jd_download::turbobit::Error::RateLimited(secs))
+        | Error::Hosts(jd_download::hosts::Error::RateLimited(secs)) => {
             return Some(
                 Detection::new(DetectionKind::RateLimited, error.to_string())
                     .with_retry_after(Some(*secs)),
@@ -585,7 +621,9 @@ pub fn detection(error: &Error) -> Option<jd_download::providers::Detection> {
         | Error::Mediafire(jd_download::mediafire::Error::Captcha)
         | Error::Cyberfile(jd_download::cyberfile::Error::Captcha)
         | Error::K2s(jd_download::k2s::Error::Captcha)
-        | Error::Turbobit(jd_download::turbobit::Error::Captcha) => DetectionKind::PageChallenge,
+        | Error::Turbobit(jd_download::turbobit::Error::Captcha)
+        | Error::Templates(jd_download::templates::Error::Captcha)
+        | Error::Hosts(jd_download::hosts::Error::Captcha) => DetectionKind::PageChallenge,
         _ => DetectionKind::from_restriction(restriction(error)?),
     };
     Some(Detection::new(kind, error.to_string()))
@@ -593,8 +631,8 @@ pub fn detection(error: &Error) -> Option<jd_download::providers::Detection> {
 
 pub fn restriction(error: &Error) -> Option<Restriction> {
     use jd_download::{
-        cyberfile, filester, gofile, googledrive, k2s, kvs, mediafire, pixeldrain, rapidgator,
-        streamcash, turbobit, xfs,
+        cyberfile, filester, gofile, googledrive, hosts, k2s, kvs, mediafire, pixeldrain,
+        rapidgator, streamcash, templates, turbobit, xfs,
     };
     let typed = match error {
         Error::GoFile(gofile::Error::RateLimited | gofile::Error::Throttled(_))
@@ -602,13 +640,16 @@ pub fn restriction(error: &Error) -> Option<Restriction> {
         | Error::Filester(filester::Error::RateLimited)
         | Error::GoogleDrive(googledrive::Error::Quota(_) | googledrive::Error::RateLimited(_))
         | Error::Mediafire(mediafire::Error::RateLimited(_))
-        | Error::Rapidgator(rapidgator::Error::RateLimited(_)) => Some(Restriction::RateLimited),
+        | Error::Rapidgator(rapidgator::Error::RateLimited(_))
+        | Error::Hosts(hosts::Error::RateLimited(_)) => Some(Restriction::RateLimited),
         Error::Pixeldrain(pixeldrain::Error::Blocked)
         | Error::Filester(filester::Error::Unavailable)
         | Error::Cyberfile(cyberfile::Error::Unavailable(_))
         | Error::Xfs(xfs::Error::Unavailable(_))
         | Error::Kvs(kvs::Error::Unavailable(_))
         | Error::Streamcash(streamcash::Error::Unavailable(_))
+        | Error::Templates(templates::Error::Unavailable(_))
+        | Error::Hosts(hosts::Error::Unavailable(_))
         | Error::Mediafire(mediafire::Error::Unavailable(_) | mediafire::Error::Malware)
         | Error::GoogleDrive(googledrive::Error::Infected)
         | Error::K2s(k2s::Error::Unavailable(_))
@@ -620,7 +661,9 @@ pub fn restriction(error: &Error) -> Option<Restriction> {
         | Error::Kvs(kvs::Error::Private)
         | Error::GoogleDrive(googledrive::Error::Private | googledrive::Error::Restricted)
         | Error::Mediafire(mediafire::Error::Private)
-        | Error::K2s(k2s::Error::Private) => Some(Restriction::Private),
+        | Error::K2s(k2s::Error::Private)
+        | Error::Templates(templates::Error::Private)
+        | Error::Hosts(hosts::Error::Private) => Some(Restriction::Private),
         Error::Cyberfile(cyberfile::Error::Unsupported)
         | Error::GoogleDrive(googledrive::Error::Limit)
         | Error::Mediafire(mediafire::Error::Limit)
@@ -629,13 +672,17 @@ pub fn restriction(error: &Error) -> Option<Restriction> {
         | Error::Xfs(xfs::Error::Unsupported | xfs::Error::Refused | xfs::Error::Limit)
         | Error::Kvs(kvs::Error::Unsupported)
         | Error::Streamcash(streamcash::Error::Unsupported)
-        | Error::Rapidgator(rapidgator::Error::Unsupported) => Some(Restriction::Unsupported),
+        | Error::Rapidgator(rapidgator::Error::Unsupported)
+        | Error::Templates(templates::Error::Unsupported)
+        | Error::Hosts(hosts::Error::Unsupported) => Some(Restriction::Unsupported),
         Error::Xfs(xfs::Error::Premium)
         | Error::K2s(k2s::Error::Premium)
         | Error::Turbobit(turbobit::Error::Premium)
-        | Error::Rapidgator(rapidgator::Error::PremiumOnly) => Some(Restriction::Premium),
+        | Error::Rapidgator(rapidgator::Error::PremiumOnly)
+        | Error::Hosts(hosts::Error::Premium) => Some(Restriction::Premium),
         Error::Rapidgator(rapidgator::Error::AccountRequired)
-        | Error::Mediafire(mediafire::Error::AccountRestriction) => Some(Restriction::Account),
+        | Error::Mediafire(mediafire::Error::AccountRestriction)
+        | Error::Hosts(hosts::Error::Account) => Some(Restriction::Account),
         _ => None,
     };
     typed.or_else(|| match Failure::classify(error).category {

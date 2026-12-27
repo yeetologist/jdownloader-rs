@@ -67,7 +67,9 @@ fn parse(value: &str, base: Option<&Url>) -> Option<Url> {
         return crate::googledrive::canonical(&url)
             .or_else(|| crate::mediafire::canonical(&url))
             .or_else(|| crate::rapidgator::canonical(&url))
-            .or_else(|| crate::k2s::canonical(&url));
+            .or_else(|| crate::k2s::canonical(&url))
+            .or_else(|| crate::templates::canonical(&url))
+            .or_else(|| crate::hosts::canonical(&url));
     }
     if !crate::pixeldrain::has_selected_item(&url) && !crate::pixeldrain::is_alt_album(&url) {
         url.set_fragment(None);

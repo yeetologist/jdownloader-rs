@@ -250,6 +250,8 @@ fn inbox_allowed(url: &Url) -> bool {
         || crate::pixeldrain::has_selected_item(url)
         || crate::googledrive::is_supported(url)
         || crate::mediafire::is_supported(url)
+        || crate::templates::is_file(url)
+        || crate::hosts::is_file(url)
 }
 
 #[must_use]

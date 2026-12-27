@@ -8,7 +8,8 @@ mod sites;
 pub use crawl::{Crawl, Entry, Failure, collect};
 pub use file::{File, Info, Variant, check};
 pub use sites::{
-    ALL_SITES, Content, Feature, Flavor, KATFILE, LULUSTREAM, MY3CLOUD, SITES, Site, UPLOADRAR,
+    ALL_SITES, Content, EXTRA_DOMAINS, Feature, Flavor, KATFILE, LULUSTREAM, MY3CLOUD, SITES, Site,
+    UPLOADRAR,
 };
 
 use crate::hostweb::text::{rx, url_name};
@@ -344,6 +345,22 @@ pub fn is_site_file(site: &Site, url: &Url) -> bool {
 #[must_use]
 pub fn is_site_folder(site: &Site, url: &Url) -> bool {
     on(site, url) && is_folder(url)
+}
+
+fn is_dedicated_site(url: &Url) -> bool {
+    url.host_str()
+        .and_then(site_of_host)
+        .is_some_and(|site| SITES.contains(&site))
+}
+
+#[must_use]
+pub fn is_extra_file(url: &Url) -> bool {
+    !is_dedicated_site(url) && is_file(url)
+}
+
+#[must_use]
+pub fn is_extra_folder(url: &Url) -> bool {
+    !is_dedicated_site(url) && is_folder(url)
 }
 
 #[must_use]

@@ -663,7 +663,10 @@ fn catalog_is_disjoint_and_complete() {
     let mut classes: HashSet<&str> = HashSet::new();
     let native = crate::providers::NATIVE
         .into_iter()
-        .filter(|spec| !SITES.iter().any(|site| site.domains == spec.domains))
+        .filter(|spec| {
+            spec.id != crate::providers::XFS.id
+                && !SITES.iter().any(|site| site.domains == spec.domains)
+        })
         .flat_map(|spec| spec.domains)
         .collect::<HashSet<_>>();
     assert_eq!(ALL_SITES.len(), 373);

@@ -26,6 +26,11 @@ pub enum Provider {
     Keep2Share,
     Turbobit,
     Rapidgator,
+    Xfs,
+    Kvs,
+    YetiShare,
+    Templates,
+    Hosts,
     Media,
 }
 
@@ -65,6 +70,11 @@ impl Provider {
             Self::Keep2Share => "keep2share",
             Self::Turbobit => "turbobit",
             Self::Rapidgator => "rapidgator",
+            Self::Xfs => "xfs",
+            Self::Kvs => "kvs",
+            Self::YetiShare => "yetishare",
+            Self::Templates => "templates",
+            Self::Hosts => "hosts",
             Self::Media => "media",
         }
     }
@@ -89,6 +99,11 @@ impl Provider {
             "keep2share" | "k2s" => Some(Self::Keep2Share),
             "turbobit" => Some(Self::Turbobit),
             "rapidgator" => Some(Self::Rapidgator),
+            "xfs" => Some(Self::Xfs),
+            "kvs" => Some(Self::Kvs),
+            "yetishare" | "yeti-share" | "yeti_share" => Some(Self::YetiShare),
+            "templates" => Some(Self::Templates),
+            "hosts" => Some(Self::Hosts),
             "media" => Some(Self::Media),
             _ => None,
         }
@@ -116,6 +131,11 @@ impl From<crate::collection::ProviderKind> for Provider {
             Kind::Keep2Share => Self::Keep2Share,
             Kind::Turbobit => Self::Turbobit,
             Kind::Rapidgator => Self::Rapidgator,
+            Kind::Xfs => Self::Xfs,
+            Kind::Kvs => Self::Kvs,
+            Kind::YetiShare => Self::YetiShare,
+            Kind::Templates => Self::Templates,
+            Kind::Hosts => Self::Hosts,
             Kind::Media => Self::Media,
         }
     }

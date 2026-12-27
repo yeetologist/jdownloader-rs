@@ -38,6 +38,7 @@ fn matches_page(host: &str, domains: &[&str]) -> bool {
 
 macro_rules! sites {
     ($($java:ident, [$host:literal $(, $alias:literal)*], [$($dead:literal),*], $resume:literal, $chunks:expr, $limit:expr, $www:literal, $info:literal;)*) => {
+        pub static EXTRA_DOMAINS: &[&str] = &[$($host, $($alias,)*)*];
         pub static ALL_SITES: &[Site] = &[$(Site {
             java: stringify!($java),
             host: $host,

@@ -173,6 +173,8 @@ macro_rules! catalog {
     ($([$($java:literal),+], [$host:literal $(, $alias:literal)*], $dead:expr, $folders:expr,
         $chunks:expr, $resume:expr, $cap:expr, $size:expr, $abuse:expr, $content:ident,
         [$($feature:ident),*];)*) => {
+        pub static EXTRA_DOMAINS: &[&str] = &[$($host, $($alias,)*)*];
+
         pub static ALL_SITES: &[&Site] = &[
             &UPLOADRAR, &KATFILE, &LULUSTREAM, &MY3CLOUD,
             $(&Site {

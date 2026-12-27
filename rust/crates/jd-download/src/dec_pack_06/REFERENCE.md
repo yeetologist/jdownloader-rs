@@ -1,0 +1,20 @@
+# Decrypter pack 06
+
+The references are the annotations, domain builders and `decryptIt` methods under `svn_trunk/src/jd/plugins/decrypter/`. Copyright (C) 2008, 2009, 2012, 2026 JD-Team support@jdownloader.org. GNU GPL version 3 or later where indicated. GenericNZBDecrypter, GenericRAMDecrypter, GenericWBoardDecrypter and GronkhTv have no individual license header.
+
+## Source paths and behavior
+
+* `routes.rs` lists 98 distinct site names and literal hostnames, including GTA locales. GenericF4MDecrypter, GenericM3u8Decrypter, GenericNZBDecrypter and GenericRAMDecrypter match HTTP(S) paths ending in .f4m, .m3u8, .nzb and .ram. M3U8 also accepts %3F and the m3u8:// wrapper. Their dispatch keys are excluded from ALL_DOMAINS. GenericKalturaVideoPlatformCrawler accepts the versioned mwEmbedFrame path on customer hosts.
+* `media.rs` follows GenericM3u8Decrypter.parseM3U8 and HlsContainer.collapseVideosByBandwidth for master variants, track combinations and media playlists. GenericF4MDecrypter.parse uses HDSContainer.getHDSQualities. GenericNZBDecrypter calls NZBSAXHandler.parseNZB. GenericRAMDecrypter collects RealMedia links. GenericKalturaVideoPlatformCrawler reads entryResult.contextData.flavorAssets. GronkhTv requests info and playlist before HLS. GglGrps reads file rows. HifToShortlinks returns the redirect and a Turbobit alias.
+* `cloud.rs` follows GoProCloudDecrypter.decryptSharedLinks and scanID for public collections, selections, parts and bursts. HideCx requests a container or posts a supplied password to unlock, then resolves missing hoster URLs. HidriveComCrawler requests share info, token and members. HighTailComDecrypter requests session, old link mapping, space and children, using hoster/HightailCom's download endpoint. GirlsReleasedCom uses the set and listing APIs.
+* `pages.rs` follows GenericWBoardDecrypter and GldSlTo for link lists, passwords and challenges, GirlswithmuscleCom for full-size links, GloriaTvDecrypt for public media, Gogoplay4Com for streaming and download mirrors, Gta5ModsCom for both button layouts and timed blocks, Hamburg1De for Telvi clips, HdPorn92Com for embeds and HighLivingDe for WPPA pages. HighpornNet and HighpornNetCrawler share video extraction with hoster/HighpornNet play responses. HitbdsmCom takes the first labeled quality. HomemadeVoyeurCom handles galleries and video sources with a referer.
+
+## Custom offline evidence
+
+A temporary Java harness compiled 25 original classes and matched 26 synthetic URLs from `tests.rs` with their annotation or getAnnotationUrls patterns, including both HLS forms. Legacy HighpornNet.java line 149 calls a missing hoster getPage method. Its static annotation matched /video/12 in a separate Java Pattern check. The newer HighpornNetCrawler covers the overlapping route.
+
+Original GglGrps.decryptIt with a loopback Browser returned https://files.example/a, Notes, 42000 bytes for the 42 KB row in `imports`. Original GenericRAMDecrypter.decryptIt combined the three lines in `playlists` into one invalid URL ending in .rm. Rust retains two distinct valid URLs and the .rmvb suffix to avoid corrupting the targets. Other extraction checks use synthetic responses through `dec_pack_06::run`. No live or full application replay.
+
+## Limits
+
+The shared output sanitizes names, deduplicates URLs and preserves partial results. Sessions use HTTPS for named sites. No account store, interactive CAPTCHA solver, API key setting or Java host-plugin properties are available here. Hide.cx offline links are omitted. HiDrive tokens stay in the request session. GoPro and HiDrive retain hoster link identities. NZB, HDS and alternate HLS track identities use URL fragments because Entry lacks segment and track fields. NZB sizes sum unique encoded segments without yEnc overhead adjustment. These entries still require downstream protocol support. Java quality preferences, media probing, authenticated libraries, legacy player fallbacks and exact generated filenames remain unverified. Provider registration and downloader integration are outside this pack.

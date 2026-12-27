@@ -23,6 +23,7 @@ pub mod dec_galleries_top;
 pub mod dec_hoster_folders;
 pub mod dec_protectors;
 pub mod dec_shorteners;
+pub mod dec_social_docs;
 pub mod destination;
 pub mod direct;
 pub mod engine;

@@ -1,0 +1,75 @@
+use super::{Error, HeaderMap, HeaderValue, LOOPBACK_VAR, Url, header};
+use crate::{hostweb, probe::Response};
+use std::{io, time::Duration};
+pub(super) fn get(
+    url: &Url,
+    headers: &HeaderMap,
+    cookie: Option<HeaderValue>,
+) -> io::Result<Response> {
+    if url.scheme() != "https"
+        || !matches!(url.host_str(), Some("vsco.co" | "www.vsco.co"))
+        || url.path() != "/api/3.0/medias/profile"
+        || url.port().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return Err(io::Error::other(Error::InvalidUrl));
+    }
+    let mut target = url.clone();
+    if let Some(port) = std::env::var(LOOPBACK_VAR)
+        .ok()
+        .and_then(|n| n.parse::<u16>().ok())
+        .filter(|p| *p != 0)
+    {
+        target = Url::parse(&format!(
+            "http://127.0.0.1:{port}{}",
+            &url[url::Position::BeforePath..]
+        ))
+        .map_err(io::Error::other)?;
+    }
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .spawn_scoped(scope, move || {
+                tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()?
+                    .block_on(request(target, headers, cookie))
+            })?
+            .join()
+            .map_err(|_| io::Error::other(Error::Network))?
+    })
+}
+async fn request(
+    url: Url,
+    headers: &HeaderMap,
+    cookie: Option<HeaderValue>,
+) -> io::Result<Response> {
+    let failed = |_: reqwest::Error| io::Error::other(Error::Network);
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .retry(reqwest::retry::never())
+        .timeout(Duration::from_secs(30))
+        .user_agent(hostweb::UA)
+        .build()
+        .map_err(failed)?;
+    let mut req = client
+        .get(url)
+        .headers(headers.clone())
+        .header(header::ACCEPT_ENCODING, "identity");
+    if let Some(c) = cookie {
+        req = req.header(header::COOKIE, c);
+    }
+    let mut r = req.send().await.map_err(failed)?;
+    let mut body = Vec::new();
+    while let Some(chunk) = r.chunk().await.map_err(failed)? {
+        if body.len() + chunk.len() > 4 << 20 {
+            return Err(io::Error::other(Error::Protocol));
+        }
+        body.extend_from_slice(&chunk);
+    }
+    let mut response = Response::new(Box::new(io::Cursor::new(body)));
+    *response.status_mut() = r.status();
+    *response.headers_mut() = r.headers().clone();
+    Ok(response)
+}

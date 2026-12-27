@@ -16,6 +16,7 @@ pub mod crawl;
 pub mod cyberfile;
 pub mod dec_cloud_folders;
 pub mod dec_engines;
+pub mod dec_protectors;
 pub mod destination;
 pub mod direct;
 pub mod engine;

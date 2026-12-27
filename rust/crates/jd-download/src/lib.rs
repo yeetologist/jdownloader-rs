@@ -19,6 +19,7 @@ pub mod dec_booru_manga;
 pub mod dec_cloud_folders;
 pub mod dec_engines;
 pub mod dec_galleries_top;
+pub mod dec_porn_embed;
 pub mod destination;
 pub mod direct;
 pub mod engine;

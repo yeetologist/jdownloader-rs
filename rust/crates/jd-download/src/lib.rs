@@ -29,6 +29,7 @@ pub mod hosts_archive_dev;
 pub mod hosts_classic;
 pub mod hosts_cloud;
 pub mod hosts_file;
+pub mod hosts_fresh_extra;
 pub mod hosts_fresh_files;
 pub mod hosts_fresh_media;
 pub mod hosts_fresh_pack_e;

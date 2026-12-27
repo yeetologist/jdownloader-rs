@@ -47,6 +47,7 @@ pub mod hosts_wave5_a;
 pub mod hosts_wave5_b;
 pub mod hosts_wave5_c;
 pub mod hosts_wave5_d;
+pub mod hosts_wave5_e;
 pub(crate) mod hostweb;
 pub mod insights;
 pub mod integrity;

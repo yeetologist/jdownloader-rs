@@ -15,6 +15,7 @@ pub mod contentrange;
 pub mod crawl;
 pub mod cyberfile;
 pub mod dec_archive_social;
+pub mod dec_audio_video;
 pub mod dec_booru_manga;
 pub mod dec_cloud_folders;
 pub mod dec_engines;

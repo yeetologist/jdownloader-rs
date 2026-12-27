@@ -37,6 +37,7 @@ pub mod hosts_image_audio;
 pub mod hosts_transfer;
 pub mod hosts_video;
 pub mod hosts_wave4_a;
+pub mod hosts_wave4_b;
 pub mod hosts_wave4_c;
 pub(crate) mod hostweb;
 pub mod insights;

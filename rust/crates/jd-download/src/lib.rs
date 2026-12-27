@@ -63,6 +63,7 @@ pub mod hosts_wave7_e;
 pub mod hosts_wave7_f;
 pub mod hosts_wave8_a;
 pub mod hosts_wave8_b;
+pub mod hosts_wave8_c;
 pub mod hosts_wave8_d;
 pub(crate) mod hostweb;
 pub mod insights;

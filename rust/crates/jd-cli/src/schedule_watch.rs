@@ -462,6 +462,8 @@ fn sanitize_watch_url(url: &Url) -> String {
 fn canonical_watch_url(url: Url) -> Url {
     if jd_download::pixeldrain::is_entry(&url) {
         jd_download::pixeldrain::canonical(&url).unwrap_or(url)
+    } else if let Some(canon) = jd_download::decrypters::canonical(&url) {
+        canon
     } else {
         url
     }

@@ -599,7 +599,7 @@ pub const CASES: &[Case] = &[
             "https://rapidgator.net/file/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
         )],
         invalid: &[
-            "https://rapidgator.net/folder/12345/demo.html",
+            "https://rapidgator.net/folder/not-numeric/demo.html",
             "https://rapidgator.net/article/premium",
             "https://rapidgator.net/file/short",
             "https://rapidgator.net.evil.test/file/0123456789abcdef0123456789abcdef",
@@ -768,6 +768,29 @@ pub const CASES: &[Case] = &[
             "https://1fichier.com/console/index.pl",
             "https://1fichier.com.evil.test/?abc123",
             "https://user@1fichier.com/?abc123",
+        ],
+    },
+    Case {
+        provider: "decrypters",
+        java: "PluginForDecrypt",
+        max_chunks: 20,
+        files: &[],
+        containers: &[
+            ("https://tinyurl.com/Synth01", "tinyurl.com://Synth01"),
+            ("https://ouo.io/Synth02", "ouo.io://Synth02"),
+        ],
+        aliases: &[
+            (
+                "https://tinyurl.com/Synth01",
+                "https://preview.tinyurl.com/Synth01",
+            ),
+            ("http://ouo.io/Synth02", "https://www.ouo.io/Synth02"),
+        ],
+        distinct: &[("https://tinyurl.com/Synth03", "https://tinyurl.com/Synth04")],
+        invalid: &[
+            "https://tinyurl.com/",
+            "https://tinyurl.com.evil.test/Synth01",
+            "https://user@tinyurl.com/Synth01",
         ],
     },
 ];

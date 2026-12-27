@@ -166,6 +166,8 @@ enum Error {
     #[error(transparent)]
     Hosts(#[from] jd_download::hosts::Error),
     #[error(transparent)]
+    Crawl(#[from] jd_download::crawl::Error),
+    #[error(transparent)]
     LegacyImport(#[from] jd_download::legacy_import::Error),
     #[error("{0}")]
     LegacyImportUsage(String),
@@ -580,6 +582,12 @@ impl Error {
             )
             | Self::Hosts(
                 jd_download::hosts::Error::Request | jd_download::hosts::Error::Cancelled,
+            )
+            | Self::Crawl(
+                jd_download::crawl::Error::Network
+                | jd_download::crawl::Error::Protocol
+                | jd_download::crawl::Error::Io
+                | jd_download::crawl::Error::Cancelled,
             ) => 72,
             Self::Xfs(Xfs::Invalid | Xfs::Unsupported)
             | Self::Kvs(jd_download::kvs::Error::Invalid | jd_download::kvs::Error::Unsupported)
@@ -592,16 +600,23 @@ impl Error {
             )
             | Self::Hosts(
                 jd_download::hosts::Error::Invalid | jd_download::hosts::Error::Unsupported,
+            )
+            | Self::Crawl(
+                jd_download::crawl::Error::InvalidUrl | jd_download::crawl::Error::Unsupported,
             ) => 73,
             Self::Xfs(Xfs::Missing)
             | Self::Kvs(jd_download::kvs::Error::Missing)
             | Self::Streamcash(jd_download::streamcash::Error::Missing)
             | Self::Templates(jd_download::templates::Error::Missing)
-            | Self::Hosts(jd_download::hosts::Error::Missing) => 74,
-            Self::Xfs(Xfs::Password) | Self::Hosts(jd_download::hosts::Error::Password) => 75,
-            Self::Xfs(Xfs::Empty) => 76,
+            | Self::Hosts(jd_download::hosts::Error::Missing)
+            | Self::Crawl(jd_download::crawl::Error::NotFound) => 74,
+            Self::Xfs(Xfs::Password)
+            | Self::Hosts(jd_download::hosts::Error::Password)
+            | Self::Crawl(jd_download::crawl::Error::PasswordRequired) => 75,
+            Self::Xfs(Xfs::Empty) | Self::Crawl(jd_download::crawl::Error::Empty) => 76,
             Self::Xfs(Xfs::RateLimited(_))
-            | Self::Hosts(jd_download::hosts::Error::RateLimited(_)) => 77,
+            | Self::Hosts(jd_download::hosts::Error::RateLimited(_))
+            | Self::Crawl(jd_download::crawl::Error::RateLimited(_)) => 77,
             Self::Xfs(Xfs::Unavailable(_))
             | Self::Kvs(jd_download::kvs::Error::Unavailable(_))
             | Self::Streamcash(jd_download::streamcash::Error::Unavailable(_))
@@ -616,12 +631,16 @@ impl Error {
                 jd_download::hosts::Error::Private
                 | jd_download::hosts::Error::Account
                 | jd_download::hosts::Error::Premium,
+            )
+            | Self::Crawl(
+                jd_download::crawl::Error::Restricted | jd_download::crawl::Error::AccountRequired,
             ) => 81,
             Self::Xfs(Xfs::Captcha)
             | Self::Kvs(jd_download::kvs::Error::Captcha)
             | Self::Streamcash(jd_download::streamcash::Error::Captcha)
             | Self::Templates(jd_download::templates::Error::Captcha)
-            | Self::Hosts(jd_download::hosts::Error::Captcha) => 82,
+            | Self::Hosts(jd_download::hosts::Error::Captcha)
+            | Self::Crawl(jd_download::crawl::Error::CaptchaRequired) => 82,
             Self::Xfs(Xfs::Partial(_)) => 83,
             Self::Xfs(Xfs::Refused) => 84,
             Self::Rapidgator(Rapidgator::Request) => 85,

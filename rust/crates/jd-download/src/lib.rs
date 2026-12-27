@@ -50,6 +50,7 @@ pub mod dec_shorteners;
 pub mod dec_social_docs;
 pub mod dec_streaming_media;
 pub mod dec_video_profiles;
+pub mod decrypters;
 pub mod destination;
 pub mod direct;
 pub mod engine;

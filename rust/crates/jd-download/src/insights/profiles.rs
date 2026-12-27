@@ -133,6 +133,7 @@ impl ProviderCaps {
             Provider::YetiShare => Self::from_spec(provider, &providers::YETISHARE),
             Provider::Templates => Self::from_spec(provider, &providers::TEMPLATES),
             Provider::Hosts => Self::from_spec(provider, &providers::HOSTS),
+            Provider::Decrypters => Self::from_spec(provider, &providers::DECRYPTERS),
             Provider::Direct | Provider::Media => Self {
                 provider,
                 max_connections: HARD_MAX_CHUNKS_DIRECT,

@@ -1,6 +1,6 @@
 use jd_download::{
-    cyberfile, filester, gofile, googledrive, grab, hosts, k2s, kvs, mediafire, pixeldrain,
-    rapidgator, streamcash, templates, turbobit, xfs,
+    cyberfile, decrypters, filester, gofile, googledrive, grab, hosts, k2s, kvs, mediafire,
+    pixeldrain, rapidgator, streamcash, templates, turbobit, xfs,
 };
 use std::{collections::BTreeSet, fmt};
 use url::Url;
@@ -36,6 +36,7 @@ pub enum Kind {
     RapidgatorFile,
     TemplateFile,
     HostFile,
+    DecrypterContainer,
 }
 
 #[must_use]
@@ -94,6 +95,8 @@ pub fn kind(url: &Url) -> Kind {
         Kind::TemplateFile
     } else if hosts::is_file(url) {
         Kind::HostFile
+    } else if decrypters::is_container(url) {
+        Kind::DecrypterContainer
     } else {
         Kind::Direct
     }
@@ -132,6 +135,9 @@ pub(crate) fn key(url: &Url) -> String {
         return id;
     }
     if let Some(id) = hosts::link_id(url) {
+        return id;
+    }
+    if let Some(id) = decrypters::link_id(url) {
         return id;
     }
     let raw = url.as_str();
@@ -187,7 +193,8 @@ impl Summary {
             | Kind::KvsFile
             | Kind::StreamcashFile
             | Kind::TemplateFile
-            | Kind::HostFile => self.xfs += 1,
+            | Kind::HostFile
+            | Kind::DecrypterContainer => self.xfs += 1,
             Kind::GoogleDriveFile | Kind::GoogleDriveFolder => self.googledrive += 1,
             Kind::MediafireFile | Kind::MediafireFolder => self.mediafire += 1,
             Kind::K2sFile | Kind::K2sFolder => self.keep2share += 1,
@@ -279,6 +286,7 @@ pub fn gather<E, T: Item>(
                 | Kind::MediafireFolder
                 | Kind::K2sFolder
                 | Kind::TurbobitFolder
+                | Kind::DecrypterContainer
         ) {
             out.summary.count(found);
             out.urls.push(T::from(url));
@@ -469,5 +477,38 @@ mod tests {
         });
         assert!(!called);
         assert_eq!(result.summary.direct, 1);
+    }
+
+    #[test]
+    fn decrypter_containers_classify_deduplicate_and_expand() {
+        assert_eq!(
+            kind(&url("https://tinyurl.com/Synth01")),
+            Kind::DecrypterContainer
+        );
+        assert_eq!(
+            kind(&url("https://rapidgator.net/folder/12345/demo.html")),
+            Kind::DecrypterContainer
+        );
+        assert_eq!(kind(&url("https://1fichier.com/?abc123")), Kind::HostFile);
+        let input = vec![
+            url("https://tinyurl.com/Synth01"),
+            url("https://preview.tinyurl.com/Synth01"),
+        ];
+        let mut calls = Vec::new();
+        let result = gather(input, |k, page| {
+            calls.push((k, page.as_str().to_owned()));
+            Ok::<_, ()>(vec![url("https://1fichier.com/?abc123")])
+        });
+        assert_eq!(
+            calls,
+            [(
+                Kind::DecrypterContainer,
+                "https://tinyurl.com/Synth01".to_owned()
+            )]
+        );
+        assert_eq!(result.urls, [url("https://1fichier.com/?abc123")]);
+        assert_eq!(result.summary.pages, 1);
+        assert_eq!(result.summary.duplicates, 1);
+        assert_eq!(result.summary.xfs, 1);
     }
 }

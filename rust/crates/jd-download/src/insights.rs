@@ -31,6 +31,7 @@ pub enum Provider {
     YetiShare,
     Templates,
     Hosts,
+    Decrypters,
     Media,
 }
 
@@ -75,6 +76,7 @@ impl Provider {
             Self::YetiShare => "yetishare",
             Self::Templates => "templates",
             Self::Hosts => "hosts",
+            Self::Decrypters => "decrypters",
             Self::Media => "media",
         }
     }
@@ -104,6 +106,7 @@ impl Provider {
             "yetishare" | "yeti-share" | "yeti_share" => Some(Self::YetiShare),
             "templates" => Some(Self::Templates),
             "hosts" => Some(Self::Hosts),
+            "decrypters" => Some(Self::Decrypters),
             "media" => Some(Self::Media),
             _ => None,
         }
@@ -136,6 +139,7 @@ impl From<crate::collection::ProviderKind> for Provider {
             Kind::YetiShare => Self::YetiShare,
             Kind::Templates => Self::Templates,
             Kind::Hosts => Self::Hosts,
+            Kind::Decrypters => Self::Decrypters,
             Kind::Media => Self::Media,
         }
     }

@@ -81,6 +81,7 @@ pub enum ProviderKind {
     YetiShare,
     Templates,
     Hosts,
+    Decrypters,
     Media,
 }
 
@@ -110,6 +111,7 @@ impl ProviderKind {
             Self::YetiShare => "yetishare",
             Self::Templates => "templates",
             Self::Hosts => "hosts",
+            Self::Decrypters => "decrypters",
             Self::Media => "media",
         }
     }
@@ -482,6 +484,7 @@ pub fn sanitize_url(url: &Url) -> Result<Url, CollectionError> {
         .or_else(|| crate::mediafire::canonical(&cleaned))
         .or_else(|| crate::templates::canonical(&cleaned))
         .or_else(|| crate::hosts::canonical(&cleaned))
+        .or_else(|| crate::decrypters::canonical(&cleaned))
     {
         cleaned = canon;
     } else if !is_media_handoff_url(&cleaned) {

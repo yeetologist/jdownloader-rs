@@ -254,4 +254,10 @@ from_wave_err!(
     hosts_wave8_d,
     hosts_wave8_e,
     hosts_wave8_f,
+    hosts_wave9_a,
+    hosts_wave9_b,
+    hosts_wave9_c,
+    hosts_wave9_d,
+    hosts_wave9_e,
+    hosts_wave9_f,
 );

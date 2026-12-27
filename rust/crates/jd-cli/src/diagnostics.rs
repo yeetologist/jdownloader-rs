@@ -47,6 +47,9 @@ pub(crate) fn provider_error(error: &io::Error) -> Option<Error> {
     if let Some(e) = inner.downcast_ref::<jd_download::hosts::Error>() {
         return Some((*e).into());
     }
+    if let Some(e) = inner.downcast_ref::<jd_download::crawl::Error>() {
+        return Some((*e).into());
+    }
     None
 }
 
@@ -309,6 +312,22 @@ impl Failure {
         }
     }
 
+    fn crawl(error: jd_download::crawl::Error) -> Self {
+        use jd_download::crawl::Error as Cr;
+        match error {
+            Cr::NotFound => Self::new(Category::NotFound, "removed"),
+            Cr::PasswordRequired => Self::new(Category::Password, "-"),
+            Cr::Restricted => Self::new(Category::Denied, "-"),
+            Cr::AccountRequired => Self::new(Category::Account, "-"),
+            Cr::CaptchaRequired => Self::new(Category::Captcha, "-"),
+            Cr::RateLimited(_) => Self::new(Category::RateLimited, "-"),
+            Cr::Network | Cr::Io => Self::new(Category::Network, "-"),
+            Cr::Protocol => Self::new(Category::Http, "html"),
+            Cr::Cancelled => Self::new(Category::Cancelled, "-"),
+            Cr::InvalidUrl | Cr::Empty | Cr::Unsupported => Self::new(Category::Link, "-"),
+        }
+    }
+
     fn hosts(error: jd_download::hosts::Error) -> Self {
         use jd_download::hosts::Error as Ho;
         match error {
@@ -472,6 +491,7 @@ impl Failure {
             Error::Streamcash(e) => Self::streamcash(*e),
             Error::Templates(e) => Self::templates(*e),
             Error::Hosts(e) => Self::hosts(*e),
+            Error::Crawl(e) => Self::crawl(*e),
             Error::GoogleDrive(e) => Self::googledrive(*e),
             Error::Mediafire(e) => Self::mediafire(*e),
             Error::K2s(e) => Self::k2s(*e),
@@ -598,6 +618,12 @@ pub fn detection(error: &Error) -> Option<jd_download::providers::Detection> {
                     .with_retry_after(Some(wait.as_secs())),
             );
         }
+        Error::Crawl(jd_download::crawl::Error::RateLimited(wait)) => {
+            return Some(
+                Detection::new(DetectionKind::RateLimited, error.to_string())
+                    .with_retry_after(wait.map(|d| d.as_secs())),
+            );
+        }
         Error::GoogleDrive(
             jd_download::googledrive::Error::Quota(secs)
             | jd_download::googledrive::Error::RateLimited(secs),
@@ -623,7 +649,8 @@ pub fn detection(error: &Error) -> Option<jd_download::providers::Detection> {
         | Error::K2s(jd_download::k2s::Error::Captcha)
         | Error::Turbobit(jd_download::turbobit::Error::Captcha)
         | Error::Templates(jd_download::templates::Error::Captcha)
-        | Error::Hosts(jd_download::hosts::Error::Captcha) => DetectionKind::PageChallenge,
+        | Error::Hosts(jd_download::hosts::Error::Captcha)
+        | Error::Crawl(jd_download::crawl::Error::CaptchaRequired) => DetectionKind::PageChallenge,
         _ => DetectionKind::from_restriction(restriction(error)?),
     };
     Some(Detection::new(kind, error.to_string()))
@@ -631,7 +658,7 @@ pub fn detection(error: &Error) -> Option<jd_download::providers::Detection> {
 
 pub fn restriction(error: &Error) -> Option<Restriction> {
     use jd_download::{
-        cyberfile, filester, gofile, googledrive, hosts, k2s, kvs, mediafire, pixeldrain,
+        crawl, cyberfile, filester, gofile, googledrive, hosts, k2s, kvs, mediafire, pixeldrain,
         rapidgator, streamcash, templates, turbobit, xfs,
     };
     let typed = match error {
@@ -641,7 +668,8 @@ pub fn restriction(error: &Error) -> Option<Restriction> {
         | Error::GoogleDrive(googledrive::Error::Quota(_) | googledrive::Error::RateLimited(_))
         | Error::Mediafire(mediafire::Error::RateLimited(_))
         | Error::Rapidgator(rapidgator::Error::RateLimited(_))
-        | Error::Hosts(hosts::Error::RateLimited(_)) => Some(Restriction::RateLimited),
+        | Error::Hosts(hosts::Error::RateLimited(_))
+        | Error::Crawl(crawl::Error::RateLimited(_)) => Some(Restriction::RateLimited),
         Error::Pixeldrain(pixeldrain::Error::Blocked)
         | Error::Filester(filester::Error::Unavailable)
         | Error::Cyberfile(cyberfile::Error::Unavailable(_))
@@ -663,7 +691,8 @@ pub fn restriction(error: &Error) -> Option<Restriction> {
         | Error::Mediafire(mediafire::Error::Private)
         | Error::K2s(k2s::Error::Private)
         | Error::Templates(templates::Error::Private)
-        | Error::Hosts(hosts::Error::Private) => Some(Restriction::Private),
+        | Error::Hosts(hosts::Error::Private)
+        | Error::Crawl(crawl::Error::Restricted) => Some(Restriction::Private),
         Error::Cyberfile(cyberfile::Error::Unsupported)
         | Error::GoogleDrive(googledrive::Error::Limit)
         | Error::Mediafire(mediafire::Error::Limit)
@@ -674,7 +703,8 @@ pub fn restriction(error: &Error) -> Option<Restriction> {
         | Error::Streamcash(streamcash::Error::Unsupported)
         | Error::Rapidgator(rapidgator::Error::Unsupported)
         | Error::Templates(templates::Error::Unsupported)
-        | Error::Hosts(hosts::Error::Unsupported) => Some(Restriction::Unsupported),
+        | Error::Hosts(hosts::Error::Unsupported)
+        | Error::Crawl(crawl::Error::Unsupported) => Some(Restriction::Unsupported),
         Error::Xfs(xfs::Error::Premium)
         | Error::K2s(k2s::Error::Premium)
         | Error::Turbobit(turbobit::Error::Premium)
@@ -682,7 +712,8 @@ pub fn restriction(error: &Error) -> Option<Restriction> {
         | Error::Hosts(hosts::Error::Premium) => Some(Restriction::Premium),
         Error::Rapidgator(rapidgator::Error::AccountRequired)
         | Error::Mediafire(mediafire::Error::AccountRestriction)
-        | Error::Hosts(hosts::Error::Account) => Some(Restriction::Account),
+        | Error::Hosts(hosts::Error::Account)
+        | Error::Crawl(crawl::Error::AccountRequired) => Some(Restriction::Account),
         _ => None,
     };
     typed.or_else(|| match Failure::classify(error).category {
@@ -1043,5 +1074,73 @@ mod tests {
             );
             assert_ne!(failure.category.action(), "");
         }
+    }
+
+    #[test]
+    fn crawl_errors_classify_and_detect_restrictions() {
+        use jd_download::crawl::Error as CrawlErr;
+        use jd_download::providers::{DetectionKind, Restriction};
+        use std::time::Duration;
+
+        for (err, cat, detail) in [
+            (
+                Error::Crawl(CrawlErr::NotFound),
+                Category::NotFound,
+                "removed",
+            ),
+            (
+                Error::Crawl(CrawlErr::PasswordRequired),
+                Category::Password,
+                "-",
+            ),
+            (
+                Error::Crawl(CrawlErr::CaptchaRequired),
+                Category::Captcha,
+                "-",
+            ),
+            (
+                Error::Crawl(CrawlErr::AccountRequired),
+                Category::Account,
+                "-",
+            ),
+            (Error::Crawl(CrawlErr::Restricted), Category::Denied, "-"),
+            (
+                Error::Crawl(CrawlErr::RateLimited(Some(Duration::from_secs(30)))),
+                Category::RateLimited,
+                "-",
+            ),
+            (Error::Crawl(CrawlErr::Cancelled), Category::Cancelled, "-"),
+            (
+                Error::Io(std::io::Error::other(CrawlErr::Protocol)),
+                Category::Http,
+                "html",
+            ),
+        ] {
+            let failure = Failure::classify(&err);
+            assert_eq!((failure.category, failure.detail.as_str()), (cat, detail));
+        }
+
+        let rate = Error::Crawl(CrawlErr::RateLimited(Some(Duration::from_secs(45))));
+        assert_eq!(restriction(&rate), Some(Restriction::RateLimited));
+        let det = detection(&rate);
+        assert_eq!(
+            det.as_ref().map(|d| d.kind),
+            Some(DetectionKind::RateLimited)
+        );
+        assert_eq!(det.and_then(|d| d.retry_after_secs), Some(45));
+
+        let cap = Error::Crawl(CrawlErr::CaptchaRequired);
+        assert_eq!(
+            detection(&cap).map(|d| d.kind),
+            Some(DetectionKind::PageChallenge)
+        );
+        assert_eq!(
+            restriction(&Error::Crawl(CrawlErr::AccountRequired)),
+            Some(Restriction::Account)
+        );
+        assert_eq!(
+            restriction(&Error::Crawl(CrawlErr::Restricted)),
+            Some(Restriction::Private)
+        );
     }
 }

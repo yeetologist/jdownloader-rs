@@ -6,8 +6,8 @@ mod family_domains;
 pub use detection::{Detection, DetectionKind};
 
 use crate::{
-    collection::ProviderKind, cyberfile, filester, gofile, googledrive, grab, hosts, k2s, kvs,
-    mediafire, pixeldrain, rapidgator, streamcash, templates, turbobit, xfs,
+    collection::ProviderKind, cyberfile, decrypters, filester, gofile, googledrive, grab, hosts,
+    k2s, kvs, mediafire, pixeldrain, rapidgator, streamcash, templates, turbobit, xfs,
 };
 use serde::{Deserialize, Serialize, Serializer, ser::SerializeStruct};
 use std::fmt;
@@ -505,7 +505,27 @@ pub const HOSTS: Spec = Spec {
     site_host: hosts::site_host,
 };
 
-pub const NATIVE: [&Spec; 21] = [
+pub const DECRYPTERS: Spec = Spec {
+    id: ProviderKind::Decrypters,
+    name: "Decrypters",
+    java: &["PluginForDecrypt"],
+    domains: decrypters::ALL_DOMAINS,
+    max_chunks: DIRECT_MAX_CHUNKS,
+    max_simultaneous: None,
+    features: &[
+        Feature::Folders,
+        Feature::NestedFolders,
+        Feature::Password,
+        Feature::CaptchaSurfaced,
+    ],
+    file: never,
+    container: decrypters::is_container,
+    link_id: decrypters::link_id,
+    passive_host: no_hint,
+    site_host: decrypters::site_host,
+};
+
+pub const NATIVE: [&Spec; 22] = [
     &GOFILE,
     &BUNKR,
     &PIXELDRAIN,
@@ -527,6 +547,7 @@ pub const NATIVE: [&Spec; 21] = [
     &YETISHARE,
     &TEMPLATES,
     &HOSTS,
+    &DECRYPTERS,
 ];
 
 pub const PASSIVE_MEDIA_HOSTS: [&str; 8] = [

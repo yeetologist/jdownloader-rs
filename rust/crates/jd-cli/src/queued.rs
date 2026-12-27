@@ -310,6 +310,11 @@ async fn remote_page(root: &Path, url: Url) -> Result {
     {
         return collect(root, vec![canon.into()], batch).await;
     }
+    if jd_download::decrypters::is_container(&url) {
+        let (items, partial) = decrypter_items(&url, batch)?;
+        collect(root, items, batch).await?;
+        return partial.map_or(Ok(()), Err);
+    }
     if grab::is_file_page(&url) {
         return collect(root, vec![resolve_page(url)?.stored.into()], batch).await;
     }
@@ -1616,6 +1621,9 @@ pub fn resolve_page(url: Url) -> Result<Resolved> {
         return Err(jd_download::mediafire::Error::Page.into());
     }
 
+    if jd_download::decrypters::is_container(&url) {
+        return Err(io::Error::other("crawler container page: use grab URL").into());
+    }
     let url = grab::canonical(&url).unwrap_or(url);
     if grab::is_album(&url) {
         return Err(io::Error::other("album page: use grab ALBUM_URL").into());
@@ -1658,6 +1666,7 @@ fn header_name(url: &Url) -> Option<PathBuf> {
         || jd_download::rapidgator::is_file(url)
         || jd_download::templates::is_file(url)
         || jd_download::hosts::is_file(url)
+        || jd_download::decrypters::is_container(url)
     {
         return None;
     }
@@ -1772,6 +1781,12 @@ async fn expand_online(
             }
             crate::unified::Kind::MediafireFolder => {
                 mediafire_items(url, &mut batch).map(|(items, failed)| {
+                    partial = partial.take().or(failed);
+                    items
+                })
+            }
+            crate::unified::Kind::DecrypterContainer => {
+                decrypter_items(url, &mut batch).map(|(items, failed)| {
                     partial = partial.take().or(failed);
                     items
                 })
@@ -2203,6 +2218,53 @@ async fn remember_cyberfile(root: &Path, entries: &[jd_download::cyberfile::Entr
     Ok(())
 }
 
+fn decrypter_items(
+    url: &Url,
+    batch: &mut crate::grabber::Batch,
+) -> Result<(Vec<Collected>, Option<Error>)> {
+    let label = url
+        .host_str()
+        .and_then(jd_download::providers::host_provider)
+        .map_or("decrypters", jd_download::collection::ProviderKind::label);
+    let output = jd_download::decrypters::crawl_recursive(
+        url,
+        &jd_download::crawl::Options::default(),
+        jd_download::decrypters::DEFAULT_MAX_DEPTH,
+        &CancelToken::default(),
+    )?;
+    let partial = output.partial.map(Error::from);
+    if let Some(ref err) = partial {
+        batch.fail(url, err);
+    }
+    let root_pkg = output.package.as_deref();
+    let items = output
+        .items
+        .into_iter()
+        .map(|entry| {
+            let mut folder_parts: Vec<String> = Vec::new();
+            if let Some(pkg) = entry.package.as_deref().or(root_pkg) {
+                folder_parts.push(pkg.to_owned());
+            }
+            if let Some(sub) = entry.subdir.as_deref() {
+                for seg in sub.split('/').filter(|s| !s.is_empty()) {
+                    folder_parts.push(seg.to_owned());
+                }
+            }
+            let mut meta = jd_download::linkmeta::Meta::listed(label, entry.name, entry.size)
+                .with_folder(&folder_parts)
+                .with_source(url)
+                .online();
+            meta.estimated = meta.size.is_some();
+            Collected {
+                folder: folder_of(&folder_parts),
+                url: entry.url,
+                meta: Some(meta),
+            }
+        })
+        .collect();
+    Ok((items, partial))
+}
+
 fn xfs_items(
     url: &Url,
     batch: &mut crate::grabber::Batch,
@@ -2387,8 +2449,9 @@ async fn collect(root: &Path, items: Vec<Collected>, batch: &mut crate::grabber:
             item.url.clone()
         } else if jd_download::pixeldrain::is_entry(&item.url) {
             jd_download::pixeldrain::canonical(&item.url).unwrap_or(item.url)
-        } else if let Some(canon) =
-            canonical_file(&item.url).filter(|_| !jd_download::xfs::is_folder(&item.url))
+        } else if let Some(canon) = canonical_file(&item.url)
+            .filter(|_| !jd_download::xfs::is_folder(&item.url))
+            .or_else(|| jd_download::decrypters::canonical(&item.url))
         {
             canon
         } else {

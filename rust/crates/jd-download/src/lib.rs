@@ -26,6 +26,7 @@ pub mod dec_porn_embed;
 pub mod dec_protectors;
 pub mod dec_shorteners;
 pub mod dec_social_docs;
+pub mod dec_video_profiles;
 pub mod destination;
 pub mod direct;
 pub mod engine;

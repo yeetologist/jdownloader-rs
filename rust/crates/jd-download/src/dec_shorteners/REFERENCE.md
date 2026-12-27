@@ -1,0 +1,15 @@
+# Shortener reference
+
+Sources in svn_trunk/src/jd/plugins/decrypter, copyright (C) 2009, 2014, 2015 JD-Team support@jdownloader.org, GPL-3.0-or-later.
+
+The original DecrypterPlugin.urls and getAnnotationUrls matched 407 plugin/domain pairs across 35 concrete classes in a custom Java reflection check. Each used HTTPS and Ab123 except shurt.pw/u/Ab123, google.com/share.google?q=Ab123 and ouo.today/?s=https://example.org. UiiIo and MightyScriptAdLinkFlyDefault both match pwrpa.cc. Prefer the UiiIo dead-domain rewrite.
+
+MightyScriptAdLinkFly.decryptIt validates mixed-case or numeric paths, handles redirects and pre-forms, evaluates captcha_shortlink and captcha_type, then submits the token or links/go form with AJAX, Origin and optional CSRF headers after the counter plus one second. findFinallink reads Location, JSON url or Get Link/Continue. Subclasses supply aliases, referrers, timestamp landing pages and additional steps. ShrtflyVip uses data.speed_token and data.final.
+
+AdfLy.decryptIt interleaves even and reversed odd characters, XORs digit pairs and removes symmetric padding after base64 decoding. BcVc.crawlBcbclive posts to ln.php and reads message.url or its cr payload. ShorteSt posts adSessionId to callbackUrl. OuoIo and ShinkMe use skip forms, ShortAm uses two timed submissions. AdfocUs follows click_url. TinyurlCom and both GoogleShortURL variants require Location. MFS_ShortUrlScript follows the interstitial frame and skip advert. Ez4shortCom and ShortxlinksCom navigate landing forms before links/go. ShrinkServiceIt reads the prototype/init destination.
+
+## Custom offline comparison
+
+The original Java classes ran in a temporary home with loopback responses. MightyScriptAdLinkFlyDefault received a before-captcha form followed by a counter of 2 and a go-link form. Java posted stage=yes, then _csrfToken=secret&_Token%5Bfields%5D=a%2Bb+%26amp%3B+c. The Rust dec_shorteners::run fixture in tests::adlinkfly checks those fields, three seconds of virtual wait, cookies, AJAX and CSRF headers. The same ysmm string in tests::embedded_and_ysmm, a TinyURL 302, UiiIo full and OuoIo s each yielded https://example.org/file in Java and Rust. Loopback authorities and paths differ from fixture routing. The remaining response tests use synthetic Rust fixtures. No live traffic, application registration or full Java gate.
+
+routes::route and normalize cover the 406 unique domains and accept the preview.tinyurl.com and up4cash.com/s/ rewrites in the Java method bodies. forms::check_page reports challenges even when the Java plugin would try skipping them. Context::resolve uses bounded requests, cancellable waits and HTTP(S) destinations without credentials or custom ports. Waits over two minutes return RateLimited. External redirects are returned without probing destinations or retrying with a guessed referrer. Form submissions stay on the current origin, except the fixed ShrinkServiceIt API. Arbitrary cross-site landing chains, packed JavaScript, browser verification, FTP and AdfLy’s fallback grab of unrelated page links are outside this implementation.

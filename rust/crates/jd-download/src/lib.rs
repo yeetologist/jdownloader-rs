@@ -26,6 +26,7 @@ pub mod dec_galleries_more;
 pub mod dec_galleries_top;
 pub mod dec_hoster_folders;
 pub mod dec_manga_comics_more;
+pub mod dec_pack_04;
 pub mod dec_porn_embed;
 pub mod dec_protectors;
 pub mod dec_shorteners;

@@ -21,6 +21,7 @@ pub mod dec_engines;
 pub mod dec_galleries_top;
 pub mod dec_hoster_folders;
 pub mod dec_shorteners;
+pub mod dec_video_profiles;
 pub mod destination;
 pub mod direct;
 pub mod engine;
